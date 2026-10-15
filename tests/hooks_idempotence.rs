@@ -212,7 +212,7 @@ fn hook_client_name_is_case_insensitive() {
             .stdin
             .take()
             .unwrap()
-            .write_all(br#"{"tool_name":"Shell","tool_input":{"command":"cargo test"}}"#)
+            .write_all(br#"{"tool_name":"Shell","tool_input":{"command":"git status"}}"#)
             .unwrap();
         let out = child.wait_with_output().unwrap();
         let reply: serde_json::Value = serde_json::from_slice(&out.stdout)

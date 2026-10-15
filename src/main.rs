@@ -3190,8 +3190,6 @@ fn run_inspected_command(
                 "native:observe".into(),
                 inspection_views::summarize(mode, &raw, captured.code),
             )
-        } else if successful_test_run(command, captured.code) {
-            ("lossless:test-success".to_string(), raw.clone())
         } else {
             filter_executed_command_output(command, &raw)
         }
@@ -3287,8 +3285,6 @@ fn run_exec_command(
         ("native:launch-error".to_string(), raw.clone())
     } else if raw_on_failure && exit_code != 0 {
         ("raw_on_failure".to_string(), raw.clone())
-    } else if successful_test_run(command, exit_code) {
-        ("lossless:test-success".to_string(), raw.clone())
     } else {
         filter_executed_command_output(command, &raw)
     };
@@ -3423,8 +3419,6 @@ fn process_captured_output(
     let keep_raw = raw_on_failure && exit_code != 0;
     let (filter, mut filtered) = if keep_raw {
         ("raw_on_failure".to_string(), raw.to_string())
-    } else if successful_test_run(command, exit_code) {
-        ("lossless:test-success".to_string(), raw.to_string())
     } else {
         filter_command_output(command, raw)
     };
@@ -3504,29 +3498,6 @@ fn process_captured_output(
         tee_hint: None,
         output,
     })
-}
-
-/// Un lanceur de tests (voir [`test_views::runner`]), direct ou seul derrière `sh -c`, s'est
-/// terminé par le code 0 : sa sortie est rendue intacte (`lossless:test-success`). Décision lue dans
-/// l'`argv` et le code de sortie, jamais dans le contenu de la sortie.
-fn successful_test_run(command: &[String], exit_code: i32) -> bool {
-    if exit_code != 0 {
-        return false;
-    }
-    if command.len() == 3
-        && matches!(
-            command_basename(&command[0]).as_str(),
-            "bash" | "sh" | "zsh"
-        )
-        && matches!(command[1].as_str(), "-c" | "-lc")
-    {
-        if let [ShellToken::Segment(segment)] = split_shell_operators(&command[2]).as_slice() {
-            if let Some(words) = split_shell_words(segment) {
-                return test_views::runner(&words).is_some();
-            }
-        }
-    }
-    test_views::runner(command).is_some()
 }
 
 /// Code de sortie du processus pour le code `code` de la commande. Sous Unix, seul l'octet bas
@@ -4229,12 +4200,11 @@ fn filter_command_output_as(command: &[String], raw: &str, executed: bool) -> (S
             }
         }
     }
-    // Lanceurs de tests : une seule reconnaissance, `test_views::runner`, la même que la porte
-    // « code 0 = brut ». Aucune route plus bas ne reconnaît un lanceur de tests.
-    if let Some(runner) = test_views::runner(command) {
-        if let Some(view) = test_runner_view(&runner, raw) {
-            return view;
-        }
+    // Un lanceur peut relayer un stdout arbitraire, même en échec, sans drapeau, et dont
+    // les lignes imitent son protocole. Ni le statut ni le texte ne prouvent sa provenance.
+    // Cette porte précède toutes les vues natives, les codecs et les filtres configurés.
+    if test_views::runner(command).is_some() {
+        return ("lossless:test-output".to_string(), raw.to_string());
     }
     if runs_a_user_script(command) {
         return ("lossless:script-runner".to_string(), raw.to_string());
@@ -4321,38 +4291,6 @@ fn guard_routed_output(name: String, raw: &str, output: String) -> (String, Stri
         return (name, raw.to_string());
     }
     (name, output)
-}
-
-/// Vue d'un lanceur de tests reconnu par [`test_views::runner`] : brut quand l'argv demande la
-/// sortie des tests ou que le lanceur n'a pas de capture ; brut pour un script de tests ; sinon la
-/// vue de sa famille, la même quel que soit le lanceur (`npx`, `npm exec`, `cargo.cmd`…). `None` :
-/// pas de vue dédiée, la sortie suit les autres routes (`gradle` : filtre `jvm-build`).
-fn test_runner_view(runner: &test_views::Runner, raw: &str) -> Option<(String, String)> {
-    use test_views::Kind;
-    if runner.shows_output() {
-        return Some(("lossless:test-output".to_string(), raw.to_string()));
-    }
-    let (name, candidate) = match runner.kind {
-        Kind::Script => return Some(("lossless:script-runner".to_string(), raw.to_string())),
-        Kind::Nextest => {
-            let nextest = ["cargo".to_string(), "nextest".to_string()];
-            let (name, output) = command_filters::filter(&nextest, raw)?;
-            return Some(guard_routed_output(name.to_string(), raw, output));
-        }
-        Kind::Cargo => ("native:cargo-test", test_views::cargo(raw)),
-        Kind::Pytest => ("native:pytest", test_views::pytest(raw)),
-        Kind::Go => ("native:go-test", test_views::go(raw)),
-        Kind::Js => ("native:js-test", test_views::javascript(raw)),
-        Kind::Dotnet => ("native:dotnet-test", test_views::dotnet(raw)),
-        Kind::Maven | Kind::Gradle | Kind::Ruby | Kind::Playwright | Kind::Other => return None,
-    };
-    // Même règle que les vues natives : une vue qui coûte plus de jetons que le brut est refusée.
-    let output = if candidate == raw || TokenCounts::measure(raw, &candidate).tokens_saved >= 0 {
-        candidate
-    } else {
-        raw.to_string()
-    };
-    Some((name.to_string(), output))
 }
 
 fn route_command_filter(command: &[String], raw: &str) -> (String, String) {
@@ -12021,7 +11959,7 @@ command = "node"
 
         let (filter, _text) =
             filter_command_output(&["cargo".into(), "test".into()], "test result: ok\n");
-        assert_eq!(filter, "native:cargo-test");
+        assert_eq!(filter, "lossless:test-output");
 
         let (filter, _text) =
             filter_command_output(&["rg".into(), "needle".into()], "src/main.rs:1:needle\n");
@@ -12053,9 +11991,9 @@ command = "node"
         assert!(report.changed);
         assert_eq!(
             report.rewritten,
-            "lm-resizer exec -- cargo test && lm-resizer exec -- git status"
+            "cargo test && lm-resizer exec -- git status"
         );
-        assert_eq!(report.rewrites.len(), 2);
+        assert_eq!(report.rewrites.len(), 1);
     }
 
     #[test]
@@ -12200,10 +12138,11 @@ command = "node"
         let command = vec!["cargo".into(), "nextest".into(), "run".into()];
         // Code 0 d'un lanceur de tests : la sortie passe intacte.
         let success = process_captured_output(&command, raw, 0, false, "", &store).unwrap();
-        assert_eq!(success.filter, "lossless:test-success");
+        assert_eq!(success.filter, "lossless:test-output");
         assert_eq!(success.output, raw);
         let reduced = process_captured_output(&command, raw, 1, false, "", &store).unwrap();
-        assert_eq!(reduced.filter, "cargo-nextest");
+        assert_eq!(reduced.filter, "lossless:test-output");
+        assert_eq!(reduced.output, raw);
         assert!(reduced.output.contains("app::bad"));
         assert!(reduced.output.contains("src/lib.rs:42:9"));
         if reduced.output != raw {
@@ -13116,7 +13055,10 @@ expected = "error: bad\n"
         ] {
             let command: Vec<String> = command.iter().map(|s| s.to_string()).collect();
             let (filter, text) = filter_command_output(&command, raw);
-            assert_eq!(filter, "lossless:script-runner", "{command:?}");
+            assert!(
+                filter == "lossless:script-runner" || filter == "lossless:test-output",
+                "{command:?}: {filter}"
+            );
             assert_eq!(text, raw, "{command:?}");
         }
         // Un harnais nommé dans l'argv garde sa vue.
@@ -13133,12 +13075,12 @@ expected = "error: bad\n"
             (
                 vec!["go", "test"],
                 "=== RUN test\n--- FAIL: TestThing\nFAIL\n",
-                "native:go-test",
+                "lossless:test-output",
             ),
             (
                 vec!["dotnet", "test"],
                 "noise\nTotal tests: 3. Passed: 2. Failed: 1\n",
-                "native:dotnet-test",
+                "lossless:test-output",
             ),
             (
                 // `mvn test` affiche la sortie des tests (brut) ; la compilation garde le filtre.
@@ -13205,12 +13147,11 @@ expected = "error: bad\n"
     }
 
     #[test]
-    fn exec_cargo_test_filter_summarizes_passes() {
+    fn exec_cargo_test_filter_keeps_the_complete_transcript() {
         let raw =
             "Compiling demo\nrunning 4 tests\ntest detailed::module::case_one ... ok\ntest detailed::module::case_two ... ok\ntest detailed::module::case_three ... ok\ntest detailed::module::case_004 ... ok\ntest detailed::module::case_005 ... ok\ntest detailed::module::case_006 ... ok\ntest detailed::module::case_007 ... ok\ntest detailed::module::case_008 ... ok\ntest detailed::module::case_009 ... ok\ntest detailed::module::case_010 ... ok\ntest detailed::module::case_011 ... ok\ntest detailed::module::case_012 ... ok\ntest detailed::module::case_013 ... ok\ntest detailed::module::case_014 ... ok\ntest detailed::module::case_015 ... ok\ntest detailed::module::case_016 ... ok\ntest detailed::module::case_017 ... ok\ntest detailed::module::case_018 ... ok\ntest detailed::module::case_019 ... ok\ntest detailed::module::case_020 ... ok\ntest detailed::module::case_021 ... ok\ntest detailed::module::case_022 ... ok\ntest detailed::module::case_023 ... ok\ntest detailed::module::case_024 ... ok\ntest detailed::module::case_025 ... ok\ntest detailed::module::case_026 ... ok\ntest detailed::module::case_027 ... ok\ntest detailed::module::case_028 ... ok\ntest detailed::module::case_029 ... ok\ntest result: ok. 4 passed; 0 failed\n";
-        let filtered = test_views::cargo(raw);
-        assert!(filtered.contains("test result: ok"));
-        assert!(!filtered.contains("Compiling demo"));
+        let (_, filtered) = filter_command_output(&["cargo".into(), "test".into()], raw);
+        assert_eq!(filtered, raw);
     }
 
     /// Un `docker build` BuildKit qui se termine bien.
@@ -13677,7 +13618,7 @@ Successfully tagged localhost/app:latest\n";
         let raw = " Test Files  1 passed (1)\n      Tests  3 passed (3)\n   Duration  10ms\n";
         let (name, filtered) = filter_command_output(&command, raw);
         // Une vue par famille de lanceur, quel que soit le lanceur : celle de `vitest run`.
-        assert_eq!(name, "native:js-test");
+        assert_eq!(name, "lossless:test-output");
         assert!(filtered.contains("Tests  3 passed (3)"));
         assert!(filtered.contains("Duration"));
     }
@@ -13772,7 +13713,7 @@ Successfully tagged localhost/app:latest\n";
         let ev = serde_json::json!({
             "hook_event_name": "PreToolUse",
             "tool_name": "Bash",
-            "tool_input": {"command": "vitest run", "description": "run tests"}
+            "tool_input": {"command": "git status", "description": "run tests"}
         });
         let out =
             pretooluse_rewrite_json(&ev, "/opt/lm-resizer", "PreToolUse").expect("should rewrite");
@@ -13780,7 +13721,7 @@ Successfully tagged localhost/app:latest\n";
             .pointer("/hookSpecificOutput/updatedInput/command")
             .and_then(|v| v.as_str())
             .unwrap();
-        assert_eq!(cmd, "\"/opt/lm-resizer\" exec -- vitest run");
+        assert_eq!(cmd, "\"/opt/lm-resizer\" exec -- git status");
         // preserves other tool_input fields (description)
         assert_eq!(
             out.pointer("/hookSpecificOutput/updatedInput/description")
@@ -13833,7 +13774,8 @@ Successfully tagged localhost/app:latest\n";
         // unsupported program → run raw
         assert!(rewrite_command_for_hook("echo hello", "/opt/lm").is_none());
         // supported single command → wrapped
-        assert!(rewrite_command_for_hook("vitest run", "/opt/lm").is_some());
+        assert!(rewrite_command_for_hook("vitest run", "/opt/lm").is_none());
+        assert!(rewrite_command_for_hook("git status", "/opt/lm").is_some());
     }
 
     #[test]
@@ -13869,7 +13811,7 @@ Successfully tagged localhost/app:latest\n";
                 "{command}"
             );
         }
-        for command in ["cargo test", "pytest tests", "docker ps", "vitest run"] {
+        for command in ["cargo build", "docker ps"] {
             assert!(
                 rewrite_command_for_hook(command, "/opt/lm").is_some(),
                 "{command}"
@@ -13899,6 +13841,9 @@ Successfully tagged localhost/app:latest\n";
     fn native_hook_never_wraps_prompting_or_long_running_commands() {
         let mut failures = Vec::new();
         for command in [
+            "cargo test",
+            "go test ./...",
+            "bash -c 'cargo test'",
             "git push",
             "git push origin main",
             "git -C repo pull --rebase",
@@ -13973,9 +13918,7 @@ Successfully tagged localhost/app:latest\n";
             "git status",
             "git log -n 3",
             "git diff HEAD~1",
-            "cargo test",
             "cargo build",
-            "go test ./...",
             "terraform plan -input=false",
             "kubectl get pods",
             "gh pr list",
@@ -13983,7 +13926,6 @@ Successfully tagged localhost/app:latest\n";
             "gh pr merge 12 --squash",
             "mvn -q compile",
             "gradle assemble",
-            "bash -c 'cargo test'",
         ] {
             if rewrite_command_for_hook(command, "/opt/lm").is_none() {
                 failures.push(format!("laissée : {command}"));
@@ -14001,6 +13943,13 @@ Successfully tagged localhost/app:latest\n";
     fn native_hook_wraps_only_finite_commands_that_a_view_reduces() {
         let mut failures = Vec::new();
         for command in [
+            "cargo test",
+            "go test ./...",
+            "pytest -q",
+            "jest",
+            "npx jest",
+            "dotnet test",
+            "gradle test",
             "docker compose exec -T app sh",
             "docker compose run -T app sh",
             "docker compose exec -d app sh",
@@ -14046,14 +13995,7 @@ Successfully tagged localhost/app:latest\n";
         for command in [
             "git status",
             "git log -n 3",
-            "cargo test",
             "cargo build",
-            "go test ./...",
-            "pytest -q",
-            "jest",
-            "npx jest",
-            "dotnet test",
-            "gradle test",
             "terraform plan -input=false",
             "kubectl get pods",
             "gh pr list",
@@ -14077,6 +14019,15 @@ Successfully tagged localhost/app:latest\n";
     #[test]
     fn native_hook_never_wraps_a_watcher_whatever_the_wrapper() {
         let watchers = [
+            "vitest run",
+            "npx vitest run",
+            "pytest -q",
+            "pytest -k foo",
+            "python -m pytest -q",
+            "uv run pytest -q",
+            "npx jest",
+            "jest",
+            "cargo test",
             "tsc -w",
             "tsc -w --pretty false",
             "tsc --watch",
@@ -14160,16 +14111,7 @@ Successfully tagged localhost/app:latest\n";
         // Témoins finis, qui ont une vue : ils restent enveloppés. `-w` n'est une veille que pour
         // les programmes où il veut dire « watch ».
         for line in [
-            "vitest run",
-            "npx vitest run",
-            "pytest -q",
-            "pytest -k foo",
-            "python -m pytest -q",
-            "uv run pytest -q",
             "tsc --noEmit",
-            "npx jest",
-            "jest",
-            "cargo test",
             "grep -w foo src",
             "git diff -w",
             "git log -n 3",
@@ -14260,8 +14202,8 @@ Successfully tagged localhost/app:latest\n";
         assert_eq!(report.command_outputs, 1);
         assert_eq!(report.rewritable_commands, 1);
         assert_eq!(report.candidates.len(), 1);
-        assert_eq!(report.candidates[0].filter, "native:cargo-test");
-        assert!(report.filtered_bytes < report.original_bytes);
+        assert_eq!(report.candidates[0].filter, "lossless:test-output");
+        assert_eq!(report.filtered_bytes, report.original_bytes);
     }
 
     #[test]
@@ -14283,7 +14225,7 @@ Successfully tagged localhost/app:latest\n";
         let report = discover_in_content(content, "codex.jsonl");
         assert_eq!(report.command_outputs, 1);
         assert_eq!(report.rewritable_commands, 1);
-        assert_eq!(report.candidates[0].filter, "native:cargo-test");
+        assert_eq!(report.candidates[0].filter, "lossless:test-output");
     }
 
     #[test]
@@ -14297,7 +14239,7 @@ Successfully tagged localhost/app:latest\n";
         report.estimated_tokens_saved = report.tokens.tokens_saved;
         let markdown = format_discover_markdown(&report);
         assert!(markdown.contains("# lm-resizer Discover Audit"));
-        assert!(markdown.contains("| `cargo test` | `native:cargo-test` |"));
+        assert!(markdown.contains("| `cargo test` | `lossless:test-output` |"));
     }
 
     #[test]
@@ -14341,7 +14283,7 @@ Successfully tagged localhost/app:latest\n";
     }
 
     #[test]
-    fn learn_recommends_rewrite_for_compressible_sessions() {
+    fn learn_does_not_recommend_rewriting_opaque_test_output() {
         let content = r#"{"command":"cargo test"}
 {"output":"Compiling demo\nrunning 4 tests\ntest detailed::module::case_one ... ok\ntest detailed::module::case_two ... ok\ntest detailed::module::case_three ... ok\ntest detailed::module::case_004 ... ok\ntest detailed::module::case_005 ... ok\ntest detailed::module::case_006 ... ok\ntest detailed::module::case_007 ... ok\ntest detailed::module::case_008 ... ok\ntest detailed::module::case_009 ... ok\ntest detailed::module::case_010 ... ok\ntest detailed::module::case_011 ... ok\ntest detailed::module::case_012 ... ok\ntest detailed::module::case_013 ... ok\ntest detailed::module::case_014 ... ok\ntest detailed::module::case_015 ... ok\ntest detailed::module::case_016 ... ok\ntest detailed::module::case_017 ... ok\ntest detailed::module::case_018 ... ok\ntest detailed::module::case_019 ... ok\ntest detailed::module::case_020 ... ok\ntest detailed::module::case_021 ... ok\ntest detailed::module::case_022 ... ok\ntest detailed::module::case_023 ... ok\ntest detailed::module::case_024 ... ok\ntest detailed::module::case_025 ... ok\ntest detailed::module::case_026 ... ok\ntest detailed::module::case_027 ... ok\ntest detailed::module::case_028 ... ok\ntest detailed::module::case_029 ... ok\ntest result: ok. 4 passed; 0 failed\n"}
 "#;
@@ -14351,12 +14293,12 @@ Successfully tagged localhost/app:latest\n";
         discover.estimated_tokens_saved = discover.tokens.tokens_saved;
 
         let recommendations = build_learn_recommendations(&discover, &json!({"commands": 0}));
-        assert!(recommendations
+        assert!(!recommendations
             .iter()
             .any(|rec| rec.instruction.contains("lm-resizer rewrite-shell")));
         let markdown = format_learn_markdown(&recommendations, &discover, &json!({"commands": 0}));
         assert!(markdown.contains("# lm-resizer Learned Agent Guidance"));
-        assert!(markdown.contains("Route noisy commands"));
+        assert!(!markdown.contains("Route noisy commands"));
     }
 
     #[test]
@@ -14410,7 +14352,7 @@ Successfully tagged localhost/app:latest\n";
         let report = run_eval(&[path], false).unwrap();
         assert!(report.pass);
         assert_eq!(report.command_outputs, 1);
-        assert!(report.estimated_bytes_saved > 0);
+        assert_eq!(report.estimated_bytes_saved, 0);
         assert!(format_eval_markdown(&report).contains("# lm-resizer Eval"));
     }
 

@@ -153,7 +153,13 @@ fn direct_mixed_streams_preserve_write_order_and_binary_bytes_beyond_ten_mib() {
             .unwrap();
         assert_eq!(out.status.code(), Some(3), "{:?}", out.stderr);
         let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
-        assert!(report["filter"].as_str().unwrap().starts_with("native:"));
+        assert_eq!(report["filter"], "lossless:test-output");
+        let body = report["output"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("[FAIL] Command failed (exit code: 3)\n")
+            .unwrap();
+        assert_eq!(body.as_bytes(), expected);
         assert_eq!(report["original_bytes"], expected.len());
         let key = report["tee_hint"]
             .as_str()
@@ -408,12 +414,12 @@ fn direct_failed_exec_reports_launch_errors_and_keeps_an_empty_raw() {
 }
 
 #[test]
-fn pipe_recovery_hint_resolves_through_the_lm_command() {
+fn raw_test_output_is_complete_and_its_json_recovery_hint_resolves() {
     use std::io::Write;
     use std::process::Stdio;
     let dir = tempfile::tempdir().unwrap();
-    // `pipe --filter git-log` ne raccourcit plus (aucun format fiable) ; un filtre qui raccourcit
-    // réellement suffit à ce test, dont l'objet est que le rappel `tee` se relit.
+    // Les tests ne sont plus raccourcis : pas de rappel dans la vue sans économie,
+    // mais le JSON donne encore la clé de l’archive exacte.
     let raw = (0..100)
         .map(|n| format!("test module::case_{n:03} ... ok\n"))
         .collect::<String>()
@@ -442,12 +448,17 @@ fn pipe_recovery_hint_resolves_through_the_lm_command() {
     assert_eq!(result.status.code(), Some(2));
     let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
     let output = report["output"].as_str().unwrap();
-    let key = output
-        .split("[tee:")
-        .nth(1)
+    assert_eq!(
+        output,
+        format!("[FAIL] Command failed (exit code: 2)\n{raw}")
+    );
+    assert!(!output.contains("[tee:"));
+    let key = report["tee_hint"]
+        .as_str()
         .unwrap()
-        .split(']')
-        .next()
+        .strip_prefix("[raw: ")
+        .unwrap()
+        .strip_suffix(']')
         .unwrap();
     let recovered = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
         .env("LM_RESIZER_STATE_DIR", dir.path())

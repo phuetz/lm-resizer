@@ -1351,7 +1351,7 @@ fn a_real_cargo_test_that_prints_git_log_comes_out_whole_when_output_is_requeste
         "--format=%s",
         &["cargo", "test", "--quiet", "--manifest-path", manifest],
     );
-    assert_eq!(filter, "lossless:test-success");
+    assert_eq!(filter, "lossless:test-output");
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 

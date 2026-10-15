@@ -18,11 +18,11 @@ fn cli(state: &std::path::Path, args: &[&str]) -> std::process::Output {
 fn exec_history_and_stats_count_final_output_including_recovery_hint() {
     let state = tempfile::tempdir().unwrap();
     use std::os::unix::fs::PermissionsExt;
-    // Une exécution en échec : le code 0 d'un lanceur de tests rendrait la sortie intacte.
-    let raw = "test measured_success ... ok\n".repeat(200)
-        + "test measured_failure ... FAILED\n\nfailures:\n\n---- measured_failure stdout ----\nassertion failed\n\nfailures:\n    measured_failure\n\ntest result: FAILED. 200 passed; 1 failed\n";
+    // Une vue de paquets raccourcit encore la progression ; les sorties de tests sont brutes.
+    let raw = "Progress: resolved 你好🦀aaaaaaaa\n".repeat(200)
+        + "added 12 packages\nwarning: audit failed\n";
     std::fs::write(state.path().join("raw"), &raw).unwrap();
-    let producer = state.path().join("cargo");
+    let producer = state.path().join("npm");
     std::fs::write(
         &producer,
         "#!/bin/sh\ncat \"$(dirname \"$0\")/raw\"\nexit 101\n",
@@ -31,7 +31,13 @@ fn exec_history_and_stats_count_final_output_including_recovery_hint() {
     std::fs::set_permissions(&producer, std::fs::Permissions::from_mode(0o755)).unwrap();
     let result = cli(
         state.path(),
-        &["exec", "--json", "--", producer.to_str().unwrap(), "test"],
+        &[
+            "exec",
+            "--json",
+            "--",
+            producer.to_str().unwrap(),
+            "install",
+        ],
     );
     assert_eq!(result.status.code(), Some(101), "{:?}", result.stderr);
     let report: Value = serde_json::from_slice(&result.stdout).unwrap();
@@ -133,14 +139,11 @@ fn generic_tool_output_and_gain_record_a_failed_command() {
 #[test]
 fn discover_and_eval_count_unicode_and_keep_existing_json_fields() {
     let state = tempfile::tempdir().unwrap();
-    let raw = format!(
-        "{}test result: ok. 1 passed; 0 failed\n",
-        "test 你好🦀aaaaaaaa ... ok\n".repeat(40)
-    );
+    let raw = "Progress: resolved 你好🦀aaaaaaaa\n".repeat(40) + "added 12 packages\n";
     let fixture = state.path().join("session.jsonl");
     std::fs::write(
         &fixture,
-        format!("{}\n", json!({"command":"cargo test", "output":raw})),
+        format!("{}\n", json!({"command":"npm install", "output":raw})),
     )
     .unwrap();
     let path = fixture.to_str().unwrap();

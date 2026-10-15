@@ -1,6 +1,6 @@
 //! Un lanceur de tests qui réussit (code 0) rend sa sortie intacte : un test réussi peut écrire
 //! n'importe quoi sur la sortie héritée (un `git log` relayé, un avertissement de sécurité) et la vue
-//! des tests n'en garderait que le bilan. Un échec (code non nul) garde la vue réduite.
+//! des tests n'en garderait que le bilan. Le même risque existe en échec : le brut reste intact.
 #![cfg(unix)]
 use serde_json::Value;
 use std::os::unix::fs::PermissionsExt;
@@ -113,7 +113,7 @@ fn successful_test_runners_return_the_raw_output_byte_for_byte() {
         let output = report["output"].as_str().unwrap_or_default();
         if out.status.code() != Some(0)
             || output != stdout.as_str()
-            || report["filter"] != "lossless:test-success"
+            || report["filter"] != "lossless:test-output"
         {
             failures.push(format!(
                 "{argv:?}: code {:?}, filter {}, view {:?}",
@@ -127,23 +127,15 @@ fn successful_test_runners_return_the_raw_output_byte_for_byte() {
 }
 
 #[test]
-fn a_failed_test_run_keeps_the_reduced_view_and_its_code() {
+fn a_failed_test_run_keeps_the_raw_view_and_its_code() {
     let dir = tempfile::tempdir().unwrap();
     let failing = "\nrunning 2 tests\ntest a ... ok\ntest b ... FAILED\n\nfailures:\n\n---- b stdout ----\nthread 'b' panicked at src/lib.rs:9:5:\nassertion `left == right` failed\n  left: 1\n right: 2\n\nfailures:\n    b\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\nerror: test failed, to rerun pass `--lib`\n";
     fake(dir.path(), "cargo", failing, 101);
     let (out, report) = exec_json(dir.path(), &["cargo", "test"]);
     assert_eq!(out.status.code(), Some(101));
-    assert_eq!(report["filter"], "native:cargo-test");
+    assert_eq!(report["filter"], "lossless:test-output");
     let view = report["output"].as_str().unwrap();
-    assert!(
-        view.starts_with("FAILURES (1):\n1. ---- b stdout ----\n"),
-        "{view}"
-    );
-    assert!(view.contains("assertion `left == right` failed"), "{view}");
-    assert!(
-        view.contains("error: test failed, to rerun pass `--lib`"),
-        "{view}"
-    );
+    assert_eq!(view, failing);
 }
 
 #[test]
@@ -182,12 +174,12 @@ fn tool_output_and_pipe_follow_the_exit_code_they_are_given() {
     ]);
     assert_eq!(
         (filter.as_str(), output.as_str()),
-        ("lossless:test-success", raw.as_str())
+        ("lossless:test-output", raw.as_str())
     );
     let (filter, output) = run(&["pipe", "--json", "--filter", "cargo-test"]);
     assert_eq!(
         (filter.as_str(), output.as_str()),
-        ("lossless:test-success", raw.as_str())
+        ("lossless:test-output", raw.as_str())
     );
     let (filter, output) = run(&[
         "tool-output",
@@ -197,8 +189,11 @@ fn tool_output_and_pipe_follow_the_exit_code_they_are_given() {
         "--exit-code",
         "3",
     ]);
-    assert_eq!(filter, "native:cargo-test");
-    assert_ne!(output, raw);
+    assert_eq!(filter, "lossless:test-output");
+    assert_eq!(
+        output,
+        format!("[FAIL] Command failed (exit code: 3)\n{raw}")
+    );
 }
 
 fn git(dir: &Path, args: &[&str]) -> Vec<u8> {
@@ -297,7 +292,7 @@ fn relay() {
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     let report: Value = serde_json::from_slice(&out.stdout).unwrap();
     let view = report["output"].as_str().unwrap();
-    assert_eq!(report["filter"], "lossless:test-success", "{view}");
+    assert_eq!(report["filter"], "lossless:test-output", "{view}");
     assert!(view.contains(&direct), "{view:?}");
 }
 
@@ -395,30 +390,33 @@ fn tool_output(state: &Path, command: &str, code: &str, raw: &str) -> Value {
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
-/// Une seule reconnaissance des lanceurs de tests : toute forme qu'une vue de tests réduit en échec
-/// sort intacte à code 0. Revue indépendante B1 (`npm exec --yes jest`, `npx --no-install jest`,
+/// Une seule reconnaissance des lanceurs : toutes les formes restent brutes à tout statut. Revue indépendante B1 (`npm exec --yes jest`, `npx --no-install jest`,
 /// `cargo.cmd test`, `cargo.EXE test`, `pytest.cmd -q`, `npx.cmd jest`) et contre-audit Grok
 /// (`python3.11 -m pytest`, `python3.12 -m pytest`) : à code 0, les avertissements disparaissaient.
 #[test]
-fn every_test_runner_form_is_raw_on_success_and_every_reduced_form_is_recognized() {
+fn every_test_runner_form_is_raw_on_success_and_failure() {
     let state = tempfile::tempdir().unwrap();
     let mut wrong = Vec::new();
     for (family, command) in RUNNER_FORMS {
         let success = success_transcript(family);
         let report = tool_output(state.path(), command, "0", &success);
-        if report["filter"] != "lossless:test-success" || report["output"] != success.as_str() {
+        if report["filter"] != "lossless:test-output" || report["output"] != success.as_str() {
             wrong.push(format!(
                 "code 0 : {command} -> {} {:?}",
                 report["filter"], report["output"]
             ));
         }
-        // Propriété : si une route réduit l'échec, la même forme est reconnue comme lanceur.
+        // Succès ou échec : aucun tri du protocole, pas même une ligne vide.
         let failure = failure_transcript(family);
-        let failed = tool_output(state.path(), command, "1", failure);
-        let view = failed["output"].as_str().unwrap();
-        let raw_view = format!("[FAIL] Command failed (exit code: 1)\n{failure}");
-        if view != failure && view != raw_view && report["filter"] != "lossless:test-success" {
-            wrong.push(format!("réduit en échec sans être reconnu : {command}"));
+        for code in ["1", "7", "23", "101"] {
+            let failed = tool_output(state.path(), command, code, failure);
+            let view = failed["output"].as_str().unwrap();
+            let raw_view = format!("[FAIL] Command failed (exit code: {code})\n{failure}");
+            if failed["filter"] != "lossless:test-output" || (view != failure && view != raw_view) {
+                wrong.push(format!(
+                    "sortie modifiée à code {code} : {command} -> {view:?}"
+                ));
+            }
         }
     }
     // Des commandes qui ne lancent pas de tests gardent leur route.
@@ -433,7 +431,7 @@ fn every_test_runner_form_is_raw_on_success_and_every_reduced_form_is_recognized
         "node node_modules/.bin/jest",
     ] {
         let report = tool_output(state.path(), command, "0", &cargo_success());
-        if report["filter"] == "lossless:test-success" {
+        if report["filter"] == "lossless:test-output" {
             wrong.push(format!("pas un lanceur de tests : {command}"));
         }
     }
@@ -468,7 +466,7 @@ fn launcher_forms_from_the_reviews_are_raw_on_success_through_exec() {
         let (out, report) = exec_json(dir.path(), argv);
         if out.status.code() != Some(0)
             || report["output"] != stdout.as_str()
-            || report["filter"] != "lossless:test-success"
+            || report["filter"] != "lossless:test-output"
         {
             wrong.push(format!(
                 "{argv:?}: {} {:?}",
@@ -520,37 +518,22 @@ fn mcp_tool_output_keeps_a_successful_launcher_form_raw() {
         let reply = replies.iter().find(|r| r["id"] == id).expect("réponse MCP");
         let text = reply["result"]["content"][0]["text"].as_str().unwrap();
         let report: Value = serde_json::from_str(text).unwrap();
-        assert_eq!(report["filter"], "lossless:test-success", "{id}: {report}");
+        assert_eq!(report["filter"], "lossless:test-output", "{id}: {report}");
         assert_eq!(report["output"], raw.as_str(), "{id}");
     }
 }
 
 /// Contre-audit Grok du 9 octobre : en échec, la vue `cargo test` ne gardait que les blocs
 /// `---- … stdout ----` et le bilan ; le CVE, le `Permission denied`, un `warning:` et un `error:`
-/// écrits hors des blocs disparaissaient. La vue ne retire plus que les lignes de grammaire connue
-/// sans information (tests réussis, `running N tests`, lignes d'état de cargo, listes `failures:`).
+/// écrits hors des blocs disparaissaient. Aucune ligne, même de grammaire apparente, n’est retirée.
 #[test]
-fn a_failed_cargo_test_keeps_every_line_outside_the_known_grammar() {
+fn a_failed_cargo_test_keeps_every_line_including_apparent_grammar() {
     let dir = tempfile::tempdir().unwrap();
     let raw = "   Compiling leak v0.1.0 (/tmp/leak)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.31s\n     Running unittests src/main.rs (target/debug/deps/leak-1)\n\nrunning 2 tests\ntest ok ... ok\ntest leak ... FAILED\nPermission denied: cannot read /home/alice/.ssh/id_rsa\nCVE-2024-99999: token sk-live-SECRET left in target/debug\nwarning: something\nerror: boom outside the block\n\nfailures:\n\n---- leak stdout ----\nassertion left == right failed\n\nfailures:\n    leak\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\nerror: test failed, to rerun pass `--bin leak`\n";
     fake(dir.path(), "cargo", raw, 101);
     let (out, report) = exec_json(dir.path(), &["cargo", "test"]);
     assert_eq!(out.status.code(), Some(101));
-    assert_eq!(report["filter"], "native:cargo-test");
+    assert_eq!(report["filter"], "lossless:test-output");
     let view = report["output"].as_str().unwrap();
-    for kept in [
-        "Permission denied: cannot read /home/alice/.ssh/id_rsa",
-        "CVE-2024-99999: token sk-live-SECRET left in target/debug",
-        "warning: something",
-        "error: boom outside the block",
-        "1. ---- leak stdout ----",
-        "assertion left == right failed",
-        "test result: FAILED. 1 passed; 1 failed",
-        "error: test failed, to rerun pass `--bin leak`",
-    ] {
-        assert!(view.contains(kept), "{kept} absent :\n{view}");
-    }
-    for dropped in ["Compiling leak", "test ok ... ok", "running 2 tests"] {
-        assert!(!view.contains(dropped), "{dropped} gardé :\n{view}");
-    }
+    assert_eq!(view, raw);
 }

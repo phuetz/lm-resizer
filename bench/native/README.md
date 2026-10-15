@@ -1,5 +1,7 @@
 # Filtres natifs — reprise du 3 octobre 2026
 
+> Mesure actuelle : [sorties de tests brutes, 15 octobre](test-output-raw-20261015.md) — médiane 0 %, moyenne 20,81 %, seuils existants non atteints. Les chiffres ci-dessous sont historiques.
+
 > Reprise suivante : les résultats de cette page sont conservés comme historique. Voir [la correction des patches et son rejeu](patch-revision.md) pour les chiffres actuels, les nouveaux écarts et la preuve de rejet du code précédent.
 
 **Objectif médian dépassé ; parité stricte partielle, 56/61.** Produit autonome : aucun moteur concurrent ni dépendance correspondante. Les filtres sont écrits dans l’architecture LM. La [matrice des 88 commandes](matrix.md) distingue disponibilité, mesure et limites ; elle ne revendique pas 88 parités.

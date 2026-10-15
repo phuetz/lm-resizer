@@ -2,7 +2,7 @@
 
 **Shorten noisy command output before it reaches your coding agent — and never lose a failure.** LM Resizer is a fast, local Rust CLI for developers who drive tests, builds, Git, containers and other tools through an AI coding agent such as Claude Code, Codex, Cursor, Gemini CLI, an MCP client or a custom pipeline. It runs a command, keeps a compact result for the agent, and stores the original for instant recall: the bytes and the order of each stream are exact, while the order between stdout and stderr is guaranteed only in the default mode (see [Recover the exact output](#recover-the-exact-output)).
 
-On a benchmark of 61 command captures it saves a mean of **27.61%** of tokens (median **4.87%**) with the raw recovery included, keeps the producer's exit code in **61/61** cases and starts in about **5 ms** (`lm-resizer --version`; an `exec` run also launches the wrapped command and takes about **20 ms**). Zero telemetry, 100% local, deterministic.
+On a benchmark of 61 command captures it saves a mean of **20.81%** of tokens (median **0.00%**) with the raw recovery included, keeps the producer's exit code in **61/61** cases and starts in about **5 ms** (`lm-resizer --version`; an `exec` run also launches the wrapped command and takes about **20 ms**). Zero telemetry, 100% local, deterministic.
 
 ![Example of LM Resizer processing command output](docs/lm-resizer-hero.png)
 
@@ -30,29 +30,27 @@ On Linux and macOS the installer prints the line to add when `~/.local/bin` is n
 
 ## See it work
 
-`tool-output` filters output that a host already captured. The reduced view keeps the failing test and points to the exact original:
+`tool-output` processes captured output. Test runners remain raw on success and failure because a test can print arbitrary text. Replay this bundled capture:
 
 ~~~console
-$ lm-resizer tool-output --command 'cargo test' --exit-code 101 --input bench/corpus/cargo_fail.txt
-FAILURES (1):
-1. ---- parse::reject_empty stdout ----
-thread 'parse::reject_empty' panicked at src/parser.rs:42:9:
-assertion `left == right` failed: expected=422 observed=200
+$ lm-resizer tool-output --command 'dotnet test' --input bench/corpus/dotnet_ok.txt
+  Atlas.Tests -> /tmp/lmr-dotnet-real/bin/Debug/net8.0/Atlas.Tests.dll
+Test run for /tmp/lmr-dotnet-real/bin/Debug/net8.0/Atlas.Tests.dll (.NETCoreApp,Version=v8.0)
+A total of 1 test files matched the specified pattern.
 
-test result: FAILED. 70 passed; 1 failed; finished in 0.09s
-[tee:78bf04f25902] lm-resizer tee read 78bf04f25902
+Passed!  - Failed:     0, Passed:    65, Skipped:     0, Total:    65, Duration: 41 ms - Atlas.Tests.dll (net8.0)
 ~~~
 
-The same command run on the 78-line file reports **792** original tokens and **80** compressed tokens. Four bundled captures, measured on this machine with `o200k_base`:
+This capture keeps all **111 tokens**. Measurements with `o200k_base`:
 
-| Capture (`bench/corpus/`) | `--command` | Original | Compressed |
+| Capture (`bench/corpus/`) | `--command` | Original | Output |
 |---|---|---:|---:|
-| `cargo_ok.txt` | `cargo test` | 837 | 24 |
-| `cargo_fail.txt` | `cargo test` | 792 | 80 |
-| `pytest_ok.txt` | `pytest` | 937 | 17 |
+| `cargo_ok.txt` | `cargo test` | 837 | 837 |
+| `cargo_fail.txt` | `cargo test` | 792 | 792 |
+| `pytest_ok.txt` | `pytest` | 937 | 937 |
 | `git_log.txt` | `git log` | 2320 | 2320 |
 
-Reproduce any row with `lm-resizer tool-output --command '<command>' --input <file> --json`: the JSON reports `original_tokens`, `compressed_tokens` and `tokens_saved` with `token_count_method: "exact"`. `git_log.txt` comes back unchanged: the `git log` view shows every commit, and on this history that saves no token, so the raw text is kept.
+Reproduce a row with `lm-resizer tool-output --command '<command>' --input <file> --json`. Supply `--exit-code N` to declare the producer’s actual status; the text is never used to guess it. The JSON reports `original_tokens`, `compressed_tokens` and `tokens_saved`.
 
 ## Why LM Resizer? (compared with a reference CLI filter and Headroom)
 
@@ -60,12 +58,12 @@ Two other tools are commonly used to shrink command output: a command-output fil
 
 | 61 command captures, `o200k_base` | LM Resizer 0.2.6 | Reference CLI filter, pinned | Headroom 0.39.1, general API |
 |---|---:|---:|---:|
-| Median tokens saved, raw recovery included | 4.87% | 15.81% | 0.00% |
-| Mean tokens saved, raw recovery included | 27.61% | 32.61% | 1.91% |
+| Median tokens saved, raw recovery included | 0.00% | 15.81% | 0.00% |
+| Mean tokens saved, raw recovery included | 20.81% | 32.61% | 1.91% |
 | Producer exit code preserved | 61/61 | 52/61 | not measured |
 | Byte-exact raw recoverable | 61/61 | partial or none | no |
 
-LM Resizer's replayed median (4.87%) and mean (27.61%) are both below the reference filter's (15.81% and 32.61%) on this corpus. Since 0.2.6 `git log` is shortened only in a simple direct call: `git [-C dir] log` run by `exec`, with only `--decorate`, `--all`, `-n N`, `-N`, revisions, ranges or `-- paths`, and no `format.*`/`log.*` key in the Git configuration. For any other option, wrapper, shell, script, recipe runner, `pipe` or `tool-output`, the body stays raw; a nonzero exit code may add a `[FAIL]` header, and a tee reminder may follow the output, where the reference filter still shows only the first commit (five captures that counted 91-97% saved now count 0%). A program without a native view keeps its raw body, except that a whole JSON document or at least twenty lines all prefixed with a log level may be re-encoded or folded. Recipe runners such as `make` and `npm run`/`npm test` keep their raw body too ([limits](docs/KNOWN-MISSES.md)). A test runner that exits with code 0 is returned raw as well: a passing test can print anything, a relayed `git log` or a security warning, that a summary would hide; a failing run keeps the reduced view. Long patches retain the opening diagnostic window and keep the complete original in tee; compiler diagnostics stay intact, and failing test views keep each failure block (their other losses are measured in [the limits](docs/KNOWN-MISSES.md)). The reference filter returns exit code 0 in **9** of the 61 captures where the producer failed; LM Resizer keeps the producer's code. On one capture LM Resizer returns 251 tokens against the reference filter's 40 because it states the **457** collection errors and lists the first ten failing files, which it omits. Headroom compresses LLM API context semantically and has no dedicated CLI tool filters, so its median saving on this command corpus is 0.00%. Strict view equality is 34/61; the twenty-seven differences and their reasons are listed in the benchmark file, and the benchmark's strict checker exits 1 by design. The numbers are replayed in one step with `bench/real/rejouer.sh` (isolated Python with tiktoken, comparison executable built from the pinned archive, replay in a fresh directory, summary of medians, recoveries and exit codes; network needed the first time, `--sans-headroom` skips the Headroom column); the benchmark's Python script alone needs its arguments, see [the benchmark](bench/native/README.md).
+LM Resizer’s median (0%) and mean (20.81%) are below the reference’s 15.81% / 32.61%. `git log` is shortened only in a simple direct call with a proven default format; scripts, wrappers, Git captures and test runners remain raw. All 61 originals and exit codes are preserved; 34/61 views equal the reference. Keeping test output raw lowers the previous figures (4.87% / 27.61%). **The replay fails the existing 4.87% / 27.60% thresholds, which remain unchanged.** See the [measurements and limits](bench/native/test-output-raw-20261015.md). `bench/real/rejouer.sh --sans-headroom` reproduces these figures; Headroom was not replayed for this correction.
 
 ## Try it on your project
 
@@ -97,11 +95,11 @@ For any producer, `lm-resizer err|test|summary -- <command>` keeps diagnostics o
 
 For scripts, use `lm-resizer gain --json`.
 
-`exec` preserves the producer's status (128 + signal on Unix). With `--stream` or `--raw-on-failure`, stdout and stderr are captured separately. Before filtering, the text contains stdout, then a `[stderr]` boundary, then stderr. Some views, including test and search views, remove that boundary, so the final view does not always identify each line’s stream. When both streams are present, a final annotation says that the displayed order is not chronological. JSON `streams` reports their byte counts; its `layout` describes the text before filtering, not necessarily the final view.
+`exec` preserves the producer's status (128 + signal on Unix). With `--stream` or `--raw-on-failure`, stdout and stderr are captured separately. Before filtering, the text contains stdout, then a `[stderr]` boundary, then stderr. Some views, including search views, remove that boundary, so the final view does not always identify each line’s stream. When both streams are present, a final annotation says that the displayed order is not chronological. JSON `streams` reports their byte counts; its `layout` describes the text before filtering, not necessarily the final view.
 
 ## The diagnostic guarantee
 
-LM Resizer shortens, it does not hide. Command views keep literal numbers, paths, identifiers and commit authors. A test runner that exits with code 0 is returned raw, byte for byte (rule validated on 9 October 2026): a passing test can print anything. A failing run keeps the runner's reduced view, which shows the failures but not every line: `cargo test` keeps every line outside its known grammar, while pytest and jest still drop lines outside their failure blocks ([measured limits](docs/KNOWN-MISSES.md)). When the command asks to display test output (`cargo test -- --nocapture`, `pytest -s`, `go test -v`…) or the runner has no capture (`rspec`, minitest, Maven test phases, `playwright test`), the output is returned raw ([limits](docs/KNOWN-MISSES.md)). If a compression step would omit a failure line, the filtered body is kept and, where the saving allows it, a `[tee:<id>]` line points to the untouched original. A view that contains a diagnostic can therefore show little or no saving — that is intentional. The internal step names (`diagnostic-guard`, `kept_filtered`, `diagnostic_reinjection`) and the `raw_on_failure` path are listed in [the CLI reference](docs/CLI-REFERENCE.md).
+Recognised test runners return their raw body (`lossless:test-output`), regardless of status, flags or content. Blank lines, direct child output and text resembling a summary remain intact. A nonzero status may add a `[FAIL]` header without changing the body. Summarisation remains available on explicit request with `lm-resizer summary -- <command>`. Other views can omit lines: recover the original with `tee read`; see the [limits](docs/KNOWN-MISSES.md) and [CLI reference](docs/CLI-REFERENCE.md).
 
 `lm-resizer expand -i view.txt` reconstructs reversible views, including `Patch v1` and `Patch v2` histories and diffs: shared file headers and identical runs are factored without dropping source or context lines.
 
@@ -157,7 +155,7 @@ New execution history records persist both counts. Stats keep existing byte coun
 
 The product uses its own Rust and TOML filters. Explicit inspection commands include `err`, `test`, `summary`, `json`, `deps`, `env`, `format`, `outline` and `dedup`. File reads remain literal. For a program without a native view only a whole JSON document (re-encoded as a table or compacted) and runs of at least twenty lines all prefixed with a log level are folded; other output from an unknown program and recipe runners keeps its raw body. A nonzero code may add a `[FAIL]` header, and a tee reminder may follow the output. Syntax outlines and exact repeated-message folding are opt-in.
 
-**Mean saving including tee: 27.61%.** Median saving is 4.87%; all 61 raw recoveries and producer exit codes pass, and startup measures about 5 ms for `lm-resizer --version` and about 20 ms for `lm-resizer exec -- echo hello` (median of 60 runs, Linux, release build, loaded machine). These corpus medians are not a claim about arbitrary live repositories. [Current measurements, exact differences and limitations](bench/native/windows-release/delivery.md).
+**Mean saving including tee: 20.81%.** Median saving is 0.00%; all 61 raw recoveries and producer exit codes pass, and startup measures about 5 ms for `lm-resizer --version` and about 20 ms for `lm-resizer exec -- echo hello` (median of 60 runs, Linux, release build, loaded machine). These corpus medians are not a claim about arbitrary live repositories. [Current measurements, exact differences and limitations](bench/native/windows-release/delivery.md).
 
 `env` masks names containing `PASSPHRASE` (including `PASSPHRASE_FILE`) and a `PASS` name component. This deliberately also masks benign names such as `PASS_COUNT`; filtering is conservative, based on names and credential URL shapes.
 

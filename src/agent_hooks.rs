@@ -74,7 +74,7 @@ mod tests {
     use super::*;
     #[test]
     fn only_codex_receives_a_permission_decision() {
-        let value = json!({"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"cargo test"}});
+        let value = json!({"hook_event_name":"PreToolUse","tool_name":"Bash","tool_input":{"command":"git status"}});
         for client in ["claude", "unknown", "claude-code"] {
             let out = rewrite(&value, "/opt/lm", "PreToolUse", client).unwrap();
             let output = out.get("hookSpecificOutput").unwrap();
@@ -87,7 +87,7 @@ mod tests {
                 output
                     .pointer("/updatedInput/command")
                     .and_then(Value::as_str),
-                Some("\"/opt/lm\" exec -- cargo test"),
+                Some("\"/opt/lm\" exec -- git status"),
                 "{client}"
             );
         }
@@ -105,13 +105,13 @@ mod tests {
     #[test]
     fn cursor_never_answers_allow() {
         for tool in ["Shell", "Bash"] {
-            let value = json!({"hook_event_name":"preToolUse","tool_name":tool,"tool_input":{"command":"cargo test","working_directory":"/tmp"}});
+            let value = json!({"hook_event_name":"preToolUse","tool_name":tool,"tool_input":{"command":"git status","working_directory":"/tmp"}});
             let out = rewrite(&value, "/opt/lm", "preToolUse", "cursor").unwrap();
             assert_eq!(out["permission"], "ask", "{tool}: {out}");
             assert_eq!(
                 out.pointer("/updated_input/command")
                     .and_then(Value::as_str),
-                Some("\"/opt/lm\" exec -- cargo test"),
+                Some("\"/opt/lm\" exec -- git status"),
                 "{tool}"
             );
             assert_eq!(out["updated_input"]["working_directory"], "/tmp");

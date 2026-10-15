@@ -1,8 +1,8 @@
 # LM Resizer
 
-**Raccourcissez les sorties de commande bruyantes avant qu'elles n'atteignent votre agent de code — sans jamais perdre un seul échec.** LM Resizer est un CLI Rust local et rapide, destiné aux développeurs qui pilotent tests, compilations, Git, conteneurs et autres outils depuis un agent de code comme Claude Code, Codex, Cursor, Gemini CLI, un client MCP ou un pipeline maison. Il lance une commande, garde un résultat compact pour l'agent et conserve l'original pour un rappel immédiat : les octets et l'ordre de chaque flux sont exacts, tandis que l'ordre entre stdout et stderr n'est garanti que dans le mode par défaut (voir [Récupérer la sortie exacte](#récupérer-la-sortie-exacte)).
+**Raccourcissez les sorties de commande bruyantes avant qu'elles n'atteignent votre agent de code — sans jamais perdre un seul échec.** LM Resizer est un CLI Rust local et rapide, destiné aux développeurs qui pilotent tests, compilations, Git, conteneurs et autres outils depuis un agent de code comme Claude Code, Codex, Cursor, Gemini CLI, un client MCP ou un pipeline maison. Il lance une commande, garde un résultat compact pour l'agent et conserve l'original pour un rappel immédiat : les octets et l'ordre de chaque flux sont exacts, tandis que l'ordre entre stdout et stderr n'est garanti que dans le mode par défaut (voir [Récupérer la sortie exacte](#recover-the-exact-output)).
 
-Sur un banc de 61 captures de commandes, il économise en moyenne **27,61 %** de jetons (médiane **4,87 %**), rappel du brut compris, conserve le code de sortie du producteur dans **61/61** cas et démarre en environ **5 ms** (`lm-resizer --version` ; un `exec` lance aussi la commande enveloppée et prend environ **20 ms**). Zéro télémétrie, 100 % local, déterministe.
+Sur un banc de 61 captures de commandes, il économise en moyenne **20,81 %** de jetons (médiane **0,00 %**), rappel du brut compris, conserve le code de sortie du producteur dans **61/61** cas et démarre en environ **5 ms** (`lm-resizer --version` ; un `exec` lance aussi la commande enveloppée et prend environ **20 ms**). Zéro télémétrie, 100 % local, déterministe.
 
 ![Exemple de traitement d'une sortie de commande par LM Resizer](docs/lm-resizer-hero.png)
 
@@ -30,29 +30,27 @@ Sur Linux et macOS, l'installeur affiche la ligne à ajouter quand `~/.local/bin
 
 ## Voyez le résultat
 
-`tool-output` filtre une sortie déjà capturée par un hôte. La vue réduite conserve le test en échec et pointe vers l'original exact :
+`tool-output` traite une sortie déjà capturée. Les lanceurs de tests restent bruts, succès comme échec, car un test peut imprimer n’importe quel texte. Exemple rejouable avec une capture fournie :
 
 ~~~console
-$ lm-resizer tool-output --command 'cargo test' --exit-code 101 --input bench/corpus/cargo_fail.txt
-FAILURES (1):
-1. ---- parse::reject_empty stdout ----
-thread 'parse::reject_empty' panicked at src/parser.rs:42:9:
-assertion `left == right` failed: expected=422 observed=200
+$ lm-resizer tool-output --command 'dotnet test' --input bench/corpus/dotnet_ok.txt
+  Atlas.Tests -> /tmp/lmr-dotnet-real/bin/Debug/net8.0/Atlas.Tests.dll
+Test run for /tmp/lmr-dotnet-real/bin/Debug/net8.0/Atlas.Tests.dll (.NETCoreApp,Version=v8.0)
+A total of 1 test files matched the specified pattern.
 
-test result: FAILED. 70 passed; 1 failed; finished in 0.09s
-[tee:78bf04f25902] lm-resizer tee read 78bf04f25902
+Passed!  - Failed:     0, Passed:    65, Skipped:     0, Total:    65, Duration: 41 ms - Atlas.Tests.dll (net8.0)
 ~~~
 
-La même commande sur le fichier de 78 lignes compte **792** jetons d'origine et **80** jetons compressés. Quatre captures fournies, mesurées sur cette machine avec `o200k_base` :
+Cette capture conserve ses **111 jetons**. Mesures avec `o200k_base` :
 
-| Capture (`bench/corpus/`) | `--command` | Origine | Compressé |
+| Capture (`bench/corpus/`) | `--command` | Origine | Sortie |
 |---|---|---:|---:|
-| `cargo_ok.txt` | `cargo test` | 837 | 24 |
-| `cargo_fail.txt` | `cargo test` | 792 | 80 |
-| `pytest_ok.txt` | `pytest` | 937 | 17 |
+| `cargo_ok.txt` | `cargo test` | 837 | 837 |
+| `cargo_fail.txt` | `cargo test` | 792 | 792 |
+| `pytest_ok.txt` | `pytest` | 937 | 937 |
 | `git_log.txt` | `git log` | 2320 | 2320 |
 
-Reproduisez n'importe quelle ligne avec `lm-resizer tool-output --command '<command>' --input <file> --json` : le JSON expose `original_tokens`, `compressed_tokens` et `tokens_saved` avec `token_count_method: "exact"`. `git_log.txt` revient inchangé : la vue de `git log` montre chaque commit et, sur cet historique, n'économise aucun jeton ; le brut est donc conservé.
+Reproduisez une ligne avec `lm-resizer tool-output --command '<command>' --input <file> --json`. Fournissez `--exit-code N` pour déclarer le statut réel du producteur ; le texte n’est pas utilisé pour deviner ce statut. Le JSON indique `original_tokens`, `compressed_tokens` et `tokens_saved`.
 
 ## Pourquoi LM Resizer ? (face à un filtre de référence et à Headroom)
 
@@ -60,18 +58,20 @@ Deux autres outils servent souvent à réduire les sorties de commande : un filt
 
 | 61 captures de commandes, `o200k_base` | LM Resizer 0.2.6 | Filtre de référence épinglé | Headroom 0.39.1, API générale |
 |---|---:|---:|---:|
-| Médiane de jetons économisés, rappel du brut compris | 4,87 % | 15,81 % | 0,00 % |
-| Moyenne de jetons économisés, rappel du brut compris | 27,61 % | 32,61 % | 1,91 % |
+| Médiane de jetons économisés, rappel du brut compris | 0,00 % | 15,81 % | 0,00 % |
+| Moyenne de jetons économisés, rappel du brut compris | 20,81 % | 32,61 % | 1,91 % |
 | Code de sortie du producteur conservé | 61/61 | 52/61 | non mesuré |
 | Brut exact récupérable | 61/61 | partiel ou absent | non |
 
-La médiane (4,87 %) et la moyenne (27,61 %) rejouées de LM Resizer sont toutes deux inférieures à celles du filtre de référence (15,81 % et 32,61 %) sur ce corpus. Depuis la 0.2.6, `git log` n'est raccourci qu'en appel direct simple : `git [-C dossier] log` lancé par `exec`, avec seulement `--decorate`, `--all`, `-n N`, `-N`, des révisions, des plages ou `-- chemins`, et aucune clé `format.*`/`log.*` dans la configuration de Git. Pour toute autre option, un wrapper, un shell, un script, un lanceur de recettes, `pipe` ou `tool-output`, le corps reste brut ; un code non nul peut ajouter un en-tête `[FAIL]`, et un rappel tee peut suivre la sortie, alors que le filtre de référence n'en montre toujours que le premier commit (cinq captures qui comptaient 91 à 97 % d'économie en comptent maintenant 0 %). Un programme sans vue native garde son corps brut, sauf un document JSON entier ou au moins vingt lignes toutes préfixées par un niveau de journal, qui peuvent être réencodés ou pliés. Les lanceurs de recettes comme `make` et `npm run`/`npm test` gardent aussi leur corps brut ([limites](docs/KNOWN-MISSES.fr.md)). Un lanceur de tests qui se termine par le code 0 est rendu brut lui aussi : un test réussi peut imprimer n'importe quoi, un `git log` relayé ou un avertissement de sécurité, qu'un bilan cacherait ; une exécution en échec garde la vue réduite. Les grands patchs gardent leur début diagnostique et leur brut intégral reste dans tee ; les diagnostics du compilateur restent entiers, et les vues de tests en échec gardent chaque bloc d'échec (leurs autres pertes sont mesurées dans [les limites](docs/KNOWN-MISSES.fr.md)). Le filtre de référence retourne le code de sortie 0 dans **9** des 61 captures où le producteur échoue ; LM Resizer conserve le code du producteur. Sur une capture, LM Resizer rend 251 jetons contre 40 chez le filtre de référence parce qu'il indique les **457** erreurs de collecte et liste les dix premiers fichiers en échec, ce qu'il omet. Headroom compresse sémantiquement le contexte d'API LLM et n'a pas de filtres dédiés aux outils CLI : sa médiane d'économie sur ce corpus de commandes est de 0,00 %. L'égalité stricte des vues est de 34/61 ; les vingt-sept écarts et leurs raisons sont listés dans le fichier du banc, et le contrôle strict du banc sort en code 1 par construction. Les chiffres se rejouent en une étape avec `bench/real/rejouer.sh` (Python isolé avec tiktoken, exécutable de comparaison construit depuis l'archive épinglée, rejeu dans un dossier neuf, synthèse des médianes, récupérations et codes de sortie ; réseau nécessaire la première fois, `--sans-headroom` omet la colonne Headroom) ; le script Python du banc seul exige ses arguments, voir [le banc](bench/native/README.md).
+La médiane (0 %) et la moyenne (20,81 %) de LM Resizer sont inférieures à celles de la référence (15,81 % / 32,61 %). `git log` n’est réduit qu’en appel direct simple et au format par défaut prouvé ; scripts, wrappers, captures Git et lanceurs de tests restent bruts. Les 61 bruts et codes de sortie sont conservés ; 34/61 vues sont égales à la référence. Le passage au brut des tests abaisse les résultats précédents (4,87 % / 27,61 %). **Le rejeu échoue aux seuils existants de 4,87 % / 27,60 %, laissés inchangés.** Voir les [mesures et limites](bench/native/test-output-raw-20261015.md). `bench/real/rejouer.sh --sans-headroom` reproduit ces chiffres ; Headroom n’a pas été rejoué dans cette correction.
 
 ## Essayez sur votre projet
 
 `exec` lance une commande, donne à l'agent la vue raccourcie et conserve l'original. Les exemples ci-dessous supposent que les outils enveloppés sont présents : `git` et un répertoire courant dans un dépôt Git (hors dépôt, Git échoue lui-même avec le code 128 et il n'y a rien à raccourcir), et un projet Rust avec Cargo pour `cargo test`. Si une commande enveloppée n'est pas installée, `exec` affiche `cannot execute <name>: command not found` et sort avec 127.
 
 Vérifiez que l'installation fonctionne partout, sans dépôt :
+
+Sous Windows, utilisez `lm-resizer exec -- cmd.exe /d /c echo hello` pour le premier exemple.
 
 ~~~bash
 lm-resizer --version
@@ -95,13 +95,15 @@ Pour toute commande, `lm-resizer err|test|summary -- <command>` garde les diagno
 
 Pour les scripts, utiliser `lm-resizer gain --json`.
 
-`exec` conserve le statut du producteur (128 + signal sous Unix). Avec `--stream` ou `--raw-on-failure`, stdout et stderr sont capturés séparément. Avant filtrage, le texte contient stdout, puis une frontière `[stderr]`, puis stderr. Certaines vues, dont celles de tests et de recherche, retirent cette frontière : la vue finale n’identifie donc pas toujours le flux de chaque ligne. Quand les deux flux sont présents, une annotation finale rappelle que l’ordre affiché n’est pas chronologique. Le champ JSON `streams` donne leurs nombres d’octets ; son champ `layout` décrit le texte avant filtrage, pas nécessairement la vue finale.
+`exec` conserve le statut du producteur (128 + signal sous Unix). Avec `--stream` ou `--raw-on-failure`, stdout et stderr sont capturés séparément. Avant filtrage, le texte contient stdout, puis une frontière `[stderr]`, puis stderr. Certaines vues, dont celles de recherche, retirent cette frontière : la vue finale n’identifie donc pas toujours le flux de chaque ligne. Quand les deux flux sont présents, une annotation finale rappelle que l’ordre affiché n’est pas chronologique. Le champ JSON `streams` donne leurs nombres d’octets ; son champ `layout` décrit le texte avant filtrage, pas nécessairement la vue finale.
 
 ## La garantie diagnostique
 
-LM Resizer raccourcit, il ne cache pas. Les vues de commandes conservent littéralement nombres, chemins, identifiants et auteurs de commit. Un lanceur de tests qui se termine par le code 0 est rendu brut, octet pour octet (règle validée le 9 octobre 2026) : un test réussi peut imprimer n'importe quoi. Une exécution en échec garde la vue réduite du lanceur, qui montre les échecs mais pas toutes les lignes : `cargo test` garde toute ligne hors de sa grammaire connue, pytest et jest perdent encore les lignes hors de leurs blocs d'échec ([limites mesurées](docs/KNOWN-MISSES.fr.md)). Quand la commande demande d'afficher la sortie des tests (`cargo test -- --nocapture`, `pytest -s`, `go test -v`…) ou que le lanceur n'a pas de capture (`rspec`, minitest, phases de test Maven, `playwright test`), la sortie est rendue brute ([limites](docs/KNOWN-MISSES.fr.md)). Si une étape de compression devait omettre une ligne d'échec, le corps filtré est conservé et, quand le gain le permet, une ligne `[tee:<id>]` pointe vers l'original intact. Une vue qui contient un diagnostic peut donc n'afficher presque aucun gain — c'est voulu. Les noms d'étapes internes (`diagnostic-guard`, `kept_filtered`, `diagnostic_reinjection`) et le chemin `raw_on_failure` sont listés dans [la référence de la ligne de commande](docs/CLI-REFERENCE.md).
+Les lanceurs de tests reconnus rendent leur corps brut (`lossless:test-output`), quel que soit le statut, les drapeaux ou le contenu. Les lignes vides, la sortie directe des processus enfants et le texte imitant un bilan restent intacts. Un code non nul peut ajouter un en-tête `[FAIL]` sans modifier le corps. Le résumé reste disponible sur demande explicite avec `lm-resizer summary -- <command>`. Les autres vues peuvent omettre des lignes : le brut se récupère par `tee read` ; voir les [limites](docs/KNOWN-MISSES.md) et la [référence CLI](docs/CLI-REFERENCE.md).
 
 `lm-resizer expand -i view.txt` reconstruit les vues réversibles, dont les historiques et diffs `Patch v1` et `Patch v2` : les en-têtes communs et répétitions sont factorisés sans retirer de ligne de source ni de contexte.
+
+<a id="recover-the-exact-output"></a>
 
 ## Récupérer la sortie exacte
 
@@ -139,7 +141,7 @@ Cette commande écrit les fichiers du projet et la configuration Codex de votre 
 
 ### Crochets et permissions
 
-Les crochets d'agent (`lm-resizer init-native-hooks`, `lm-resizer install-hooks`) réécrivent une commande Bash prise en charge en `lm-resizer exec -- <command>`. Pour Claude Code le crochet ne fait que réécrire : il n'accorde aucune permission, donc Claude Code demande l'accord pour la commande réécrite comme pour toute autre (vérifié sur Claude Code 2.1.294). Seul Codex exige que le crochet réponde `permissionDecision: allow`. Pour Cursor le crochet répond `permission: "ask"`, jamais `allow` ; Cursor documente `ask` comme non appliqué pour `preToolUse`, son effet n'y est donc pas vérifié. La commande réécrite ne correspond plus à une règle de permission écrite pour l'original : **une règle `deny` comme `Bash(cargo test)` n'arrête pas `lm-resizer exec -- cargo test`**. Ajoutez aussi une règle deny pour la forme enveloppée, par exemple `Bash(*exec -- cargo test*)`, ou n'installez pas le crochet. Seule une commande qu'une vue réduit vraiment est réécrite, et jamais une commande qui peut poser une question ou ne pas se terminer (`git push|pull|fetch`, `git credential`, `npm test`, `npm run server`, `make run-server`, `docker run`, `docker compose exec -T`, `ssh`, `sudo`, Terraform sans `-input=false`…) : `exec` retiendrait son invite ou son journal jusqu'à la fin ([liste](docs/KNOWN-MISSES.fr.md)). Voir [SECURITY.md](SECURITY.md).
+Les crochets d'agent (`lm-resizer init-native-hooks`, `lm-resizer install-hooks`) réécrivent une commande Bash prise en charge en `lm-resizer exec -- <command>`. Pour Claude Code le crochet ne fait que réécrire : il n'accorde aucune permission, donc Claude Code demande l'accord pour la commande réécrite comme pour toute autre (vérifié sur Claude Code 2.1.294). Seul Codex exige que le crochet réponde `permissionDecision: allow`. Pour Cursor le crochet répond `permission: "ask"`, jamais `allow` ; Cursor documente `ask` comme non appliqué pour `preToolUse`, son effet n'y est donc pas vérifié. La commande réécrite ne correspond plus à une règle de permission écrite pour l'original : **une règle `deny` comme `Bash(cargo test)` n'arrête pas `lm-resizer exec -- cargo test`**. Ajoutez aussi une règle deny pour la forme enveloppée, par exemple `Bash(*exec -- cargo test*)`, ou n'installez pas le crochet. Seule une commande qu'une vue réduit vraiment est réécrite, et jamais une commande qui peut poser une question ou ne pas se terminer (`git push|pull|fetch`, `git credential`, `npm test`, `npm run server`, `make run-server`, `docker run`, `docker compose exec -T`, `ssh`, `sudo`, Terraform sans `-input=false`…) : `exec` retiendrait son invite ou son journal jusqu'à la fin ([liste](docs/KNOWN-MISSES.md)). Voir [SECURITY.md](SECURITY.md).
 
 Le crochet ne réécrit une commande que si c'est une commande simple. Avec `cd <dir> && …`, un tube comme `| tail`, une redirection ou `&&`, il laisse la ligne brute : rien n'est raccourci et rien ne casse. Les agents écrivent souvent `cd <dir> && cargo test 2>&1 | tail` ; pour profiter du crochet, demandez-leur de lancer `cargo test` seul depuis le dossier du projet.
 
@@ -155,7 +157,7 @@ Les nouvelles entrées d'historique conservent les deux comptes. Les statistique
 
 Le produit utilise ses propres filtres Rust et TOML. Les commandes d'inspection explicites incluent `err`, `test`, `summary`, `json`, `deps`, `env`, `format`, `outline` et `dedup`. Les lectures de fichiers restent littérales. Pour un programme sans vue native, seuls un document JSON entier (réencodé en table ou compacté) et des suites d’au moins vingt lignes toutes préfixées par un niveau de journal sont pliés ; les autres sorties d’un programme inconnu et les lanceurs de recettes gardent leur corps brut. Un code non nul peut ajouter un en-tête `[FAIL]`, et un rappel tee peut suivre la sortie. Le contour syntaxique et la déduplication de blocs sont explicites.
 
-**Moyenne tee compris : 27,61 %.** La médiane est de 4,87 % ; les 61 récupérations du brut et les codes de sortie du producteur passent tous, et le démarrage mesure environ 5 ms pour `lm-resizer --version` et environ 20 ms pour `lm-resizer exec -- echo hello` (médiane de 60 lancements, Linux, build release, machine chargée). Ces médianes de corpus ne sont pas une affirmation sur des dépôts vivants arbitraires. [Mesures actuelles, écarts exacts et limites](bench/native/windows-release/delivery.md).
+**Moyenne tee compris : 20,81 %.** La médiane est de 0,00 % ; les 61 récupérations du brut et les codes de sortie du producteur passent tous, et le démarrage mesure environ 5 ms pour `lm-resizer --version` et environ 20 ms pour `lm-resizer exec -- echo hello` (médiane de 60 lancements, Linux, build release, machine chargée). Ces médianes de corpus ne sont pas une affirmation sur des dépôts vivants arbitraires. [Mesures actuelles, écarts exacts et limites](bench/native/windows-release/delivery.md).
 
 `env` masque les noms contenant `PASSPHRASE` (y compris `PASSPHRASE_FILE`) et un composant de nom `PASS`. Cela masque volontairement aussi des noms inoffensifs comme `PASS_COUNT` ; le filtrage est prudent, fondé sur les noms et les formes d'URL à identifiants.
 

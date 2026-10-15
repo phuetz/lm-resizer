@@ -10,11 +10,9 @@ fn first_readme_example_is_the_real_output() {
         let block = &text[start..text[start..].find("~~~").unwrap() + start];
         let (command, expected) = block.split_once('\n').unwrap();
         let command = command.strip_prefix("$ lm-resizer ").unwrap();
-        // `tool-output --command 'cargo test' --exit-code 101 --input <fichier>` : pas de shell,
-        // découpage à la main. Le code est celui d'un `cargo test` en échec : un code 0 rendrait la
-        // sortie d'un lanceur de tests intacte.
+        // Rejeu de la capture telle quelle : le README ne promet plus un résumé de tests.
         let (head, input) = command.split_once(" --input ").unwrap();
-        assert_eq!(head, "tool-output --command 'cargo test' --exit-code 101");
+        assert_eq!(head, "tool-output --command 'dotnet test'");
         let state = tempfile::tempdir().unwrap();
         let out = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
             .current_dir(env!("CARGO_MANIFEST_DIR"))
@@ -23,9 +21,7 @@ fn first_readme_example_is_the_real_output() {
             .args([
                 "tool-output",
                 "--command",
-                "cargo test",
-                "--exit-code",
-                "101",
+                "dotnet test",
                 "--input",
                 input.trim(),
             ])
