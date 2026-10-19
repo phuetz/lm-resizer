@@ -198,13 +198,24 @@ fn uninstall_from_another_binary_path_removes_the_generated_hooks() {
     let copy = home.join("ailleurs").join("lm-resizer");
     std::fs::create_dir_all(copy.parent().unwrap()).unwrap();
     std::fs::copy(env!("CARGO_BIN_EXE_lm-resizer"), &copy).unwrap();
-    let out = Command::new(&copy)
-        .current_dir(project)
-        .env("HOME", home)
-        .env("LM_RESIZER_STATE_DIR", home.join("state"))
-        .args(["uninstall-hooks", "--client", "all", "--project-dir", dir])
-        .output()
-        .unwrap();
+    // Une copie écrite à l'instant peut ne pas démarrer (ETXTBSY) quand un test parallèle fait un
+    // fork qui hérite un moment de son descripteur d'écriture : seul ce cas est rejoué.
+    let mut attempts = 0;
+    let out = loop {
+        match Command::new(&copy)
+            .current_dir(project)
+            .env("HOME", home)
+            .env("LM_RESIZER_STATE_DIR", home.join("state"))
+            .args(["uninstall-hooks", "--client", "all", "--project-dir", dir])
+            .output()
+        {
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && attempts < 5 => {
+                attempts += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            result => break result.unwrap(),
+        }
+    };
     assert!(out.status.success(), "{out:?}");
     let left: Vec<_> = [
         ".cursor/hooks.json",
