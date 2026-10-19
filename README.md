@@ -32,27 +32,39 @@ On Linux and macOS the installer prints the line to add when `~/.local/bin` is n
 
 ## See it work
 
-`tool-output` processes captured output. Test runners remain raw on success and failure because a test can print arbitrary text. Replay this bundled capture:
+`tool-output` processes output that a host already captured (`exec` runs the command and applies the same view). A JSON array of objects becomes a table, and the exact original stays one command away. Replay this bundled capture, the last eight tags of `serde-rs/json` from the public GitHub API (3,731 bytes):
 
 ~~~console
-$ lm-resizer tool-output --command 'dotnet test' --input bench/corpus/dotnet_ok.txt
-  Atlas.Tests -> /tmp/lmr-dotnet-real/bin/Debug/net8.0/Atlas.Tests.dll
-Test run for /tmp/lmr-dotnet-real/bin/Debug/net8.0/Atlas.Tests.dll (.NETCoreApp,Version=v8.0)
-A total of 1 test files matched the specified pattern.
-
-Passed!  - Failed:     0, Passed:    65, Skipped:     0, Total:    65, Duration: 41 ms - Atlas.Tests.dll (net8.0)
+$ lm-resizer tool-output --command 'curl -s https://api.github.com/repos/serde-rs/json/tags?per_page=8' --input fixtures/json-real/github-tags.json
+[lm-resizer compact JSON v1: same data as the JSON output (3731 bytes), not its bytes; exact original: lm-resizer tee read e66f04e5ad57. Tables: each row gives the "# rows" cells, then key=value where it differs from "# default"; ~ = key absent. a.b = key b inside object a. "# prefix" columns omit that prefix.]
+# columns: name zipball_url tarball_url commit.sha commit.url node_id
+# objects: commit
+# prefix: zipball_url=https://api.github.com/repos/serde-rs/json/zipball/refs/tags/ tarball_url=https://api.github.com/repos/serde-rs/json/tarball/refs/tags/ commit.url=https://api.github.com/repos/serde-rs/json/commits/
+# rows: name zipball_url tarball_url commit.sha commit.url node_id
+v1.0.154 v1.0.154 v1.0.154 20572a6d066958542d79cdd6cf1a7cd9f0c8e1f8 20572a6d066958542d79cdd6cf1a7cd9f0c8e1f8 MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTU0
+v1.0.153 v1.0.153 v1.0.153 4b2d7264cef72ef297058ef7d731e7d77574cf3e 4b2d7264cef72ef297058ef7d731e7d77574cf3e MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTUz
+v1.0.152 v1.0.152 v1.0.152 c9f1e3b0216328591262889d9a1c2771f3dd5fff c9f1e3b0216328591262889d9a1c2771f3dd5fff MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTUy
+v1.0.151 v1.0.151 v1.0.151 de8500740cdcabffb9734f503e4889def823cf10 de8500740cdcabffb9734f503e4889def823cf10 MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTUx
+v1.0.150 v1.0.150 v1.0.150 a1ae73ac6a6940a4a57c673aebaa13ed4dfe3e8c a1ae73ac6a6940a4a57c673aebaa13ed4dfe3e8c MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTUw
+v1.0.149 v1.0.149 v1.0.149 4f6dbfac79647d032b0997b5ab73022340c6dab7 4f6dbfac79647d032b0997b5ab73022340c6dab7 MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTQ5
+v1.0.148 v1.0.148 v1.0.148 8b291c4c5620476d6834c69fbfb24d13a24d4596 8b291c4c5620476d6834c69fbfb24d13a24d4596 MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTQ4
+v1.0.147 v1.0.147 v1.0.147 62d6e8d6158ccc1608fb57d9a8a73cc8d15f5b2a 62d6e8d6158ccc1608fb57d9a8a73cc8d15f5b2a MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTQ3
 ~~~
 
-This capture keeps all **111 tokens**. Measurements with `o200k_base`:
+The JSON reports **1585** original tokens and **967** in the view, header included. The view holds the same data, not the same bytes: `lm-resizer tee read e66f04e5ad57` returns the original byte for byte (`lm-resizer tee read e66f04e5ad57 | cmp - fixtures/json-real/github-tags.json` prints nothing).
 
-| Capture (`bench/corpus/`) | `--command` | Original | Output |
-|---|---|---:|---:|
-| `cargo_ok.txt` | `cargo test` | 837 | 837 |
-| `cargo_fail.txt` | `cargo test` | 792 | 792 |
-| `pytest_ok.txt` | `pytest` | 937 | 937 |
-| `git_log.txt` | `git log` | 2320 | 2320 |
+Test runners are the opposite case. Since 0.2.7 they come back raw, on success and on failure, because a test can print anything (a relayed `git log`, a security warning) that a summary would hide. Bundled captures, replayed with the 0.2.7 binary and `o200k_base`:
 
-Reproduce a row with `lm-resizer tool-output --command '<command>' --input <file> --json`. Supply `--exit-code N` to declare the producer’s actual status; the text is never used to guess it. The JSON reports `original_tokens`, `compressed_tokens` and `tokens_saved`.
+| Capture | `--command`, `--exit-code` | Original | Output | Why |
+|---|---|---:|---:|---|
+| `fixtures/json-real/github-tags.json` | `curl -s https://api.github.com/repos/serde-rs/json/tags?per_page=8`, `0` | 1585 | 967 | JSON table, original in tee |
+| `fixtures/json-real/cargo-metadata.json` | `cargo metadata --format-version 1 --no-deps`, `0` | 9075 | 3322 | JSON table, original in tee |
+| `bench/corpus/cargo_fail.txt` | `cargo test`, `101` | 792 | 792 | test runner: raw, even when it fails |
+| `bench/corpus/cargo_ok.txt` | `cargo test`, `0` | 837 | 837 | test runner: raw |
+| `bench/corpus/pytest_ok.txt` | `pytest`, `0` | 937 | 937 | test runner: raw |
+| `bench/corpus/git_log.txt` | `git log`, `0` | 2320 | 2320 | `git log` is shortened only by `exec` in a simple direct call |
+
+Reproduce any row with `lm-resizer tool-output --command '<command>' --exit-code <code> --input <file> --json`: the JSON reports `original_tokens`, `compressed_tokens` and `tokens_saved` with `token_count_method: "exact"`. `--exit-code N` declares the producer's actual status; the text is never used to guess it. `tests/readme_example.rs` replays the example and every row of this table.
 
 ## Why LM Resizer? (compared with a reference CLI filter and Headroom)
 
@@ -66,6 +78,40 @@ Two other tools are commonly used to shrink command output: a command-output fil
 | Byte-exact raw recoverable | 61/61 | partial or none | no |
 
 LM Resizer’s median (0%) and mean (20.81%) are below the reference’s 15.81% / 32.61%. `git log` is shortened only in a simple direct call with a proven default format; scripts, wrappers, Git captures and test runners remain raw. All 61 originals and exit codes are preserved; 34/61 views equal the reference. Keeping test output raw lowers the previous figures (4.87% / 27.61%). **The replay fails the existing 4.87% / 27.60% thresholds, which remain unchanged.** See the [measurements and limits](bench/native/test-output-raw-20261015.md). `bench/real/rejouer.sh --sans-headroom` reproduces these figures; Headroom was not replayed for this correction.
+
+### JSON and mixed outputs: the 19 October benchmark with Headroom 0.41
+
+A second, smaller corpus measures the JSON view: 10 frozen cases, 47,477 `o200k_base` tokens and 38 facts ("markers", such as an identifier, a time or an error code) that must still be in the output. Seven cases are synthetic (two JSON API responses, `rg --json`, container logs, a vitest failure, a build failure, a CSV file, a short prose file); three are real outputs from another project (dependencies, `git log`, `rg`). Headroom 0.41.0 (`headroom-ai`, versions pinned in `python-lock.txt`) is only executed, in two modes. This is a different Headroom version (0.41.0, here) from the 61-capture table above (0.39.1). Replayed on 19 October 2026 with the 0.2.7 binary (`bench/headroom-2026-10-19/resultats/apres-b8b8b63/`):
+
+| 10 cases, 47,477 tokens | Output tokens | Saved | Markers kept |
+|---|---:|---:|---:|
+| LM Resizer 0.2.7 (`tool-output`) | 29,709 | 37.42% | 38/38 |
+| Headroom 0.41.0, agent mode | 32,685 | 31.16% | 38/38 |
+| Headroom 0.41.0, history mode without ML | 21,545 | 54.62% | 36/38 |
+
+| Case | Original | LM Resizer | Headroom agent | Headroom history |
+|---|---:|---:|---:|---:|
+| `json-jobs` (API response) | 12,735 | 1,340 | 3,662 | 4,111 |
+| `json-search` (`rg --json`) | 8,105 | 1,912 | 2,386 | 3,619 |
+| `logs-incident` (`docker logs`) | 12,626 | 12,626 | 12,626 | 184, 2 markers lost |
+| `vitest-failure` | 3,790 | 3,790 | 3,790 | 3,790 |
+| `build-failure` (`npm run build`, exit 2) | 3,545 | 3,557 | 3,545 | 3,545 |
+| `csv-quotas` | 3,517 | 3,517 | 3,517 | 3,517 |
+| `dense-prose` | 39 | 39 | 39 | 39 |
+| `real-deps` | 704 | 612 | 704 | 612 |
+| `real-git-history` | 998 | 998 | 998 | 998 |
+| `real-structural-search` (`rg -n`) | 1,418 | 1,318 | 1,418 | 1,130 |
+
+All of LM Resizer's lead comes from the two JSON cases, whose views are reversible: `tee read` returned both originals byte for byte (`tee-recovery.json`). It saves nothing on five cases (logs, test failure, CSV, prose, `git log`): the output comes back unchanged. On `build-failure` it costs 12 tokens more than the original, the `[FAIL] Command failed (exit code: 2)` header. Headroom's history mode compresses more overall (54.62%) and more on `real-structural-search` (1,130 tokens against 1,318), but it turns the 12,626 tokens of logs into 184 and loses 2 of the 38 markers there (`14:43 UTC`, `B-615`). These results hold for this corpus only.
+
+Replay (Headroom installed in a virtual environment from `python-lock.txt`, for example `uv venv --python 3.11 hr && uv pip install --python hr/bin/python -r bench/headroom-2026-10-19/python-lock.txt`):
+
+~~~bash
+cargo build --release
+HEADROOM_PY=$PWD/hr/bin/python LM_RESIZER_BIN=target/release/lm-resizer bench/headroom-2026-10-19/rejouer.sh my-replay
+~~~
+
+The script copies the corpus (`bench/headroom-2026-10-19/corpus/`, SHA-256 per case in `manifest.json`) to `_qa/`, runs the three tools with isolated `HOME` and `TMPDIR`, prints the three totals and per-case results, and writes nothing into the checkout without `--publier`. Details: [`bench/headroom-2026-10-19/README.md`](bench/headroom-2026-10-19/README.md).
 
 ## Try it on your project
 

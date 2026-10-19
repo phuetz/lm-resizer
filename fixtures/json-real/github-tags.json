@@ -1,0 +1,82 @@
+[
+  {
+    "name": "v1.0.154",
+    "zipball_url": "https://api.github.com/repos/serde-rs/json/zipball/refs/tags/v1.0.154",
+    "tarball_url": "https://api.github.com/repos/serde-rs/json/tarball/refs/tags/v1.0.154",
+    "commit": {
+      "sha": "20572a6d066958542d79cdd6cf1a7cd9f0c8e1f8",
+      "url": "https://api.github.com/repos/serde-rs/json/commits/20572a6d066958542d79cdd6cf1a7cd9f0c8e1f8"
+    },
+    "node_id": "MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTU0"
+  },
+  {
+    "name": "v1.0.153",
+    "zipball_url": "https://api.github.com/repos/serde-rs/json/zipball/refs/tags/v1.0.153",
+    "tarball_url": "https://api.github.com/repos/serde-rs/json/tarball/refs/tags/v1.0.153",
+    "commit": {
+      "sha": "4b2d7264cef72ef297058ef7d731e7d77574cf3e",
+      "url": "https://api.github.com/repos/serde-rs/json/commits/4b2d7264cef72ef297058ef7d731e7d77574cf3e"
+    },
+    "node_id": "MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTUz"
+  },
+  {
+    "name": "v1.0.152",
+    "zipball_url": "https://api.github.com/repos/serde-rs/json/zipball/refs/tags/v1.0.152",
+    "tarball_url": "https://api.github.com/repos/serde-rs/json/tarball/refs/tags/v1.0.152",
+    "commit": {
+      "sha": "c9f1e3b0216328591262889d9a1c2771f3dd5fff",
+      "url": "https://api.github.com/repos/serde-rs/json/commits/c9f1e3b0216328591262889d9a1c2771f3dd5fff"
+    },
+    "node_id": "MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTUy"
+  },
+  {
+    "name": "v1.0.151",
+    "zipball_url": "https://api.github.com/repos/serde-rs/json/zipball/refs/tags/v1.0.151",
+    "tarball_url": "https://api.github.com/repos/serde-rs/json/tarball/refs/tags/v1.0.151",
+    "commit": {
+      "sha": "de8500740cdcabffb9734f503e4889def823cf10",
+      "url": "https://api.github.com/repos/serde-rs/json/commits/de8500740cdcabffb9734f503e4889def823cf10"
+    },
+    "node_id": "MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTUx"
+  },
+  {
+    "name": "v1.0.150",
+    "zipball_url": "https://api.github.com/repos/serde-rs/json/zipball/refs/tags/v1.0.150",
+    "tarball_url": "https://api.github.com/repos/serde-rs/json/tarball/refs/tags/v1.0.150",
+    "commit": {
+      "sha": "a1ae73ac6a6940a4a57c673aebaa13ed4dfe3e8c",
+      "url": "https://api.github.com/repos/serde-rs/json/commits/a1ae73ac6a6940a4a57c673aebaa13ed4dfe3e8c"
+    },
+    "node_id": "MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTUw"
+  },
+  {
+    "name": "v1.0.149",
+    "zipball_url": "https://api.github.com/repos/serde-rs/json/zipball/refs/tags/v1.0.149",
+    "tarball_url": "https://api.github.com/repos/serde-rs/json/tarball/refs/tags/v1.0.149",
+    "commit": {
+      "sha": "4f6dbfac79647d032b0997b5ab73022340c6dab7",
+      "url": "https://api.github.com/repos/serde-rs/json/commits/4f6dbfac79647d032b0997b5ab73022340c6dab7"
+    },
+    "node_id": "MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTQ5"
+  },
+  {
+    "name": "v1.0.148",
+    "zipball_url": "https://api.github.com/repos/serde-rs/json/zipball/refs/tags/v1.0.148",
+    "tarball_url": "https://api.github.com/repos/serde-rs/json/tarball/refs/tags/v1.0.148",
+    "commit": {
+      "sha": "8b291c4c5620476d6834c69fbfb24d13a24d4596",
+      "url": "https://api.github.com/repos/serde-rs/json/commits/8b291c4c5620476d6834c69fbfb24d13a24d4596"
+    },
+    "node_id": "MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTQ4"
+  },
+  {
+    "name": "v1.0.147",
+    "zipball_url": "https://api.github.com/repos/serde-rs/json/zipball/refs/tags/v1.0.147",
+    "tarball_url": "https://api.github.com/repos/serde-rs/json/tarball/refs/tags/v1.0.147",
+    "commit": {
+      "sha": "62d6e8d6158ccc1608fb57d9a8a73cc8d15f5b2a",
+      "url": "https://api.github.com/repos/serde-rs/json/commits/62d6e8d6158ccc1608fb57d9a8a73cc8d15f5b2a"
+    },
+    "node_id": "MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTQ3"
+  }
+]

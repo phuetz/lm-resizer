@@ -28,3 +28,8 @@ compilé depuis `git archive b2163b1` (SHA-256 `9c5e7803…`, identique à une c
 
 Le lanceur a été validé contre la référence : avec le binaire 0.2.6 de la veille (SHA-256 `91ee3ea6…`), il
 redonne 38 951 / 32 685 / 21 545 jetons, comme `reference-veille/compression-summary.json`.
+
+Venv reconstruite le 19/10/2026 (préparation 0.2.7) : `uv venv --python 3.11 hr && uv pip install --python hr/bin/python
+-r bench/headroom-2026-10-19/python-lock.txt` installe `headroom-ai` 0.41.0 ; avec cette venv neuve et sans cache
+tiktoken, le lanceur redonne les mêmes jetons et marqueurs, cas par cas, que `resultats/apres-b8b8b63/` (binaire 0.2.7,
+SHA-256 `fc3456b5…`).
