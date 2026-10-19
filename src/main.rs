@@ -4243,7 +4243,8 @@ fn filter_command_output_as(command: &[String], raw: &str, executed: bool) -> (S
     if let Some(result) = command_views::filter(command, raw) {
         // Une vue native qui rend le brut tel quel (`rg --json` mesuré ; `kubectl get -o json` non
         // mesuré) laisse place au codec JSON sans perte, qui ne s'applique qu'à un document entier.
-        if result.1 == raw {
+        // Jamais pour le texte d'un fichier (`git show RÉV:fichier.json`).
+        if result.1 == raw && !reads_file_text(command) {
             if let Some((name, view)) = structured_views::lossless_json(raw) {
                 return (format!("lossless:{name}"), view);
             }
@@ -4266,7 +4267,9 @@ fn filter_command_output_as(command: &[String], raw: &str, executed: bool) -> (S
     // JSON, au moins vingt lignes toutes préfixées par un niveau de journal) prend un codec où chaque
     // ligne distincte reste visible. Les plis de chemins, le retrait des lignes `index` d'un diff et le
     // contour de code réécrivent ou retirent des lignes : brut.
-    if command_views::direct_args(command).is_none() {
+    if reads_file_text(command) {
+        // Le texte d'un fichier reste exact : la règle d'identité `file-read` plus bas le rend.
+    } else if command_views::direct_args(command).is_none() {
         if let Some((name, view)) = structured_views::compress(raw) {
             if matches!(
                 name,
@@ -4275,13 +4278,9 @@ fn filter_command_output_as(command: &[String], raw: &str, executed: bool) -> (S
                 return (format!("lossless:{name}"), view);
             }
         }
-    } else if command
-        .first()
-        .is_some_and(|program| command_basename(program) != "cat")
-    {
+    } else {
         // Producteur connu sans vue native pour ce document (`cargo metadata`, `docker inspect`) :
-        // seul le codec JSON sans perte s'applique, jamais les plis de lignes. `cat` lit un
-        // fichier que l'agent va souvent éditer : il en garde le texte exact.
+        // seul le codec JSON sans perte s'applique, jamais les plis de lignes.
         if let Some((name, view)) = structured_views::lossless_json(raw) {
             return (format!("lossless:{name}"), view);
         }
@@ -5280,6 +5279,33 @@ fn truncate_chars(line: &str, max: usize) -> String {
     let mut out = line.chars().take(keep).collect::<String>();
     out.push_str("...");
     out
+}
+
+/// Commande qui rend le texte d'un fichier : `cat`, `head`, `tail` (règle d'identité `file-read`),
+/// les lecteurs `bat`, `less`, `more`, `nl`, `tac`, `sed -n` (plage de lignes), `git show RÉV:chemin`
+/// et `git cat-file`. L'agent relit souvent ce texte pour l'analyser ou le
+/// réécrire : aucun codec structuré ne s'y applique, même sur un document JSON. `head` et `tail`
+/// n'étant pas des producteurs natifs, ils atteignaient avant les codecs des producteurs inconnus.
+fn reads_file_text(command: &[String]) -> bool {
+    let Some(program) = command.first() else {
+        return false;
+    };
+    match command_basename(program).as_str() {
+        "cat" | "head" | "tail" | "bat" | "batcat" | "less" | "more" | "nl" | "tac" => true,
+        // `sed -n '1,200p' f` lit une plage ; une substitution sans `-n` transforme le texte.
+        "sed" => command[1..].iter().any(|arg| {
+            matches!(arg.as_str(), "-n" | "--quiet" | "--silent")
+                || (arg.len() > 1
+                    && arg.starts_with('-')
+                    && !arg.starts_with("--")
+                    && arg[1..].chars().all(|c| c.is_ascii_alphabetic())
+                    && arg.contains('n'))
+        }),
+        "git" => command_views::git_without_globals(command).is_some_and(|plain| {
+            matches!(plain.get(1).map(String::as_str), Some("show" | "cat-file"))
+        }),
+        _ => false,
+    }
 }
 
 fn command_basename(command: &str) -> String {
@@ -13660,6 +13686,43 @@ Successfully tagged localhost/app:latest\n";
         assert!(!sortie.contains("docker build: completed"));
         assert!(sortie.contains("service-0"));
         assert!(sortie.contains("service-39"));
+    }
+
+    #[test]
+    fn file_reads_keep_a_json_file_exact_while_producers_get_the_codec() {
+        // Relecture du 19/10 : `git show RÉV:fichier.json`, `head` et `tail` rendaient une vue
+        // compacte (ou du JSON minifié) au lieu du fichier.
+        let rows: Vec<Value> = (0..40)
+            .map(|i| json!({"path": format!("src/f{i}.rs"), "mode": "100644", "type": "blob"}))
+            .collect();
+        let raw = serde_json::to_string_pretty(&rows).unwrap();
+        let words = |line: &str| -> Vec<String> { line.split(' ').map(str::to_string).collect() };
+        for line in [
+            "cat f.json",
+            "head -n 5000 f.json",
+            "tail -n +1 f.json",
+            "git show HEAD:f.json",
+            "git -C . show HEAD:f.json",
+            "git cat-file -p HEAD:f.json",
+            "/usr/bin/head f.json",
+            "sed -n 1,400p f.json",
+            "sed -En 1,400p f.json",
+            "bat --plain f.json",
+            "nl f.json",
+        ] {
+            let (name, output) = filter_command_output(&words(line), &raw);
+            assert_eq!(output, raw, "{line} → {name}");
+        }
+        for line in [
+            "rg --json x src",
+            "jq . f.json",
+            "cargo metadata --format-version 1",
+            "sed s/a/b/ f.json",
+        ] {
+            let (name, output) = filter_command_output(&words(line), &raw);
+            assert_eq!(name, "lossless:json-columns", "{line}");
+            assert!(output.len() < raw.len());
+        }
     }
 
     #[test]
