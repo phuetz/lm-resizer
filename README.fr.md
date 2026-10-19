@@ -4,7 +4,7 @@
 
 **Raccourcissez les sorties de commande bruyantes avant qu'elles n'atteignent votre agent de code — sans jamais perdre un seul échec.** LM Resizer est un CLI Rust local et rapide, destiné aux développeurs qui pilotent tests, compilations, Git, conteneurs et autres outils depuis un agent de code comme Claude Code, Codex, Cursor, Gemini CLI, un client MCP ou un pipeline maison. Il lance une commande, garde un résultat compact pour l'agent et conserve l'original pour un rappel immédiat : les octets et l'ordre de chaque flux sont exacts, tandis que l'ordre entre stdout et stderr n'est garanti que dans le mode par défaut (voir [Récupérer la sortie exacte](#recover-the-exact-output)).
 
-Sur un banc de 61 captures de commandes, il économise en moyenne **20,81 %** de jetons (médiane **0,00 %**), rappel du brut compris, conserve le code de sortie du producteur dans **61/61** cas et démarre en environ **5 ms** (`lm-resizer --version` ; un `exec` lance aussi la commande enveloppée et prend environ **20 ms**). Zéro télémétrie, 100 % local, déterministe.
+Sur un banc de 61 captures de commandes, il économise en moyenne **20,81 %** de jetons (médiane **0,00 %**), rappel du brut compris, conserve le code de sortie du producteur dans **61/61** cas et démarre en environ **5 ms** (`lm-resizer --version` ; un `exec` lance aussi la commande enveloppée et prend environ **20 ms**). Sur un second corpus de 10 sorties JSON et mixtes, il économise **37,42 %** et garde les 38 faits contrôlés ([banc avec Headroom 0.41](#sorties-json-et-mixtes--le-banc-du-19-octobre-avec-headroom-041)). Zéro télémétrie, 100 % local, déterministe.
 
 ![Exemple de traitement d'une sortie de commande par LM Resizer](docs/lm-resizer-hero.png)
 
@@ -70,14 +70,14 @@ Reproduisez une ligne avec `lm-resizer tool-output --command '<commande>' --exit
 
 Deux autres outils servent souvent à réduire les sorties de commande : un filtre de sorties de commandes (la référence épinglée, nommée dans [le banc](bench/native/README.md)) et Headroom. Leurs chiffres publiés sont reproduits dans [`bench/native/windows-release/delivery.md`](bench/native/windows-release/delivery.md) sur les mêmes 61 captures, tokenisées avec `o200k_base`, rappel du brut compris :
 
-| 61 captures de commandes, `o200k_base` | LM Resizer 0.2.6 | Filtre de référence épinglé | Headroom 0.39.1, API générale |
+| 61 captures de commandes, `o200k_base` | LM Resizer 0.2.7 | Filtre de référence épinglé | Headroom 0.39.1, API générale |
 |---|---:|---:|---:|
 | Médiane de jetons économisés, rappel du brut compris | 0,00 % | 15,81 % | 0,00 % |
 | Moyenne de jetons économisés, rappel du brut compris | 20,81 % | 32,61 % | 1,91 % |
 | Code de sortie du producteur conservé | 61/61 | 52/61 | non mesuré |
 | Brut exact récupérable | 61/61 | partiel ou absent | non |
 
-La médiane (0 %) et la moyenne (20,81 %) de LM Resizer sont inférieures à celles de la référence (15,81 % / 32,61 %). `git log` n’est réduit qu’en appel direct simple et au format par défaut prouvé ; scripts, wrappers, captures Git et lanceurs de tests restent bruts. Les 61 bruts et codes de sortie sont conservés ; 34/61 vues sont égales à la référence. Le passage au brut des tests abaisse les résultats précédents (4,87 % / 27,61 %). **Le rejeu échoue aux seuils existants de 4,87 % / 27,60 %, laissés inchangés.** Voir les [mesures et limites](bench/native/test-output-raw-20261015.md). `bench/real/rejouer.sh --sans-headroom` reproduit ces chiffres ; Headroom n’a pas été rejoué dans cette correction.
+La médiane (0 %) et la moyenne (20,81 %) de LM Resizer sont inférieures à celles de la référence (15,81 % / 32,61 %). `git log` n’est réduit qu’en appel direct simple et au format par défaut prouvé ; scripts, wrappers, captures Git et lanceurs de tests restent bruts. Les 61 bruts et codes de sortie sont conservés ; 34/61 vues sont égales à la référence. Le passage au brut des tests abaisse les résultats précédents (4,87 % / 27,61 %). **Le rejeu échoue aux seuils existants de 4,87 % / 27,60 %, laissés inchangés.** Voir les [mesures et limites](bench/native/test-output-raw-20261015.md). `bench/real/rejouer.sh --sans-headroom` reproduit ces chiffres : rejoué le 19 octobre 2026 avec le binaire 0.2.7, il donne la même médiane, la même moyenne, 34/61 vues égales et 61/61 bruts et codes conservés que le 15 octobre, et sort en code 1 sur les seuils. La colonne Headroom (0.39.1) n’a pas été rejouée pour la 0.2.7.
 
 ### Sorties JSON et mixtes : le banc du 19 octobre avec Headroom 0.41
 

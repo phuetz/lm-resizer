@@ -4,7 +4,7 @@
 
 **Shorten noisy command output before it reaches your coding agent — and never lose a failure.** LM Resizer is a fast, local Rust CLI for developers who drive tests, builds, Git, containers and other tools through an AI coding agent such as Claude Code, Codex, Cursor, Gemini CLI, an MCP client or a custom pipeline. It runs a command, keeps a compact result for the agent, and stores the original for instant recall: the bytes and the order of each stream are exact, while the order between stdout and stderr is guaranteed only in the default mode (see [Recover the exact output](#recover-the-exact-output)).
 
-On a benchmark of 61 command captures it saves a mean of **20.81%** of tokens (median **0.00%**) with the raw recovery included, keeps the producer's exit code in **61/61** cases and starts in about **5 ms** (`lm-resizer --version`; an `exec` run also launches the wrapped command and takes about **20 ms**). Zero telemetry, 100% local, deterministic.
+On a benchmark of 61 command captures it saves a mean of **20.81%** of tokens (median **0.00%**) with the raw recovery included, keeps the producer's exit code in **61/61** cases and starts in about **5 ms** (`lm-resizer --version`; an `exec` run also launches the wrapped command and takes about **20 ms**). On a second corpus of 10 JSON and mixed outputs it saves **37.42%** and keeps all 38 checked facts ([benchmark with Headroom 0.41](#json-and-mixed-outputs-the-19-october-benchmark-with-headroom-041)). Zero telemetry, 100% local, deterministic.
 
 ![Example of LM Resizer processing command output](docs/lm-resizer-hero.png)
 
@@ -70,14 +70,14 @@ Reproduce any row with `lm-resizer tool-output --command '<command>' --exit-code
 
 Two other tools are commonly used to shrink command output: a command-output filter (the pinned reference, named in [the benchmark](bench/native/README.md)) and Headroom. Their own published numbers are reproduced in [`bench/native/windows-release/delivery.md`](bench/native/windows-release/delivery.md) on the same 61 captures, tokenized with `o200k_base`, raw recovery included:
 
-| 61 command captures, `o200k_base` | LM Resizer 0.2.6 | Reference CLI filter, pinned | Headroom 0.39.1, general API |
+| 61 command captures, `o200k_base` | LM Resizer 0.2.7 | Reference CLI filter, pinned | Headroom 0.39.1, general API |
 |---|---:|---:|---:|
 | Median tokens saved, raw recovery included | 0.00% | 15.81% | 0.00% |
 | Mean tokens saved, raw recovery included | 20.81% | 32.61% | 1.91% |
 | Producer exit code preserved | 61/61 | 52/61 | not measured |
 | Byte-exact raw recoverable | 61/61 | partial or none | no |
 
-LM Resizer’s median (0%) and mean (20.81%) are below the reference’s 15.81% / 32.61%. `git log` is shortened only in a simple direct call with a proven default format; scripts, wrappers, Git captures and test runners remain raw. All 61 originals and exit codes are preserved; 34/61 views equal the reference. Keeping test output raw lowers the previous figures (4.87% / 27.61%). **The replay fails the existing 4.87% / 27.60% thresholds, which remain unchanged.** See the [measurements and limits](bench/native/test-output-raw-20261015.md). `bench/real/rejouer.sh --sans-headroom` reproduces these figures; Headroom was not replayed for this correction.
+LM Resizer’s median (0%) and mean (20.81%) are below the reference’s 15.81% / 32.61%. `git log` is shortened only in a simple direct call with a proven default format; scripts, wrappers, Git captures and test runners remain raw. All 61 originals and exit codes are preserved; 34/61 views equal the reference. Keeping test output raw lowers the previous figures (4.87% / 27.61%). **The replay fails the existing 4.87% / 27.60% thresholds, which remain unchanged.** See the [measurements and limits](bench/native/test-output-raw-20261015.md). `bench/real/rejouer.sh --sans-headroom` reproduces these figures: replayed on 19 October 2026 with the 0.2.7 binary, it gives the same median, mean, 34/61 equal views and 61/61 recoveries and exit codes as on 15 October, and exits 1 on the thresholds. The Headroom column (0.39.1) was not replayed for 0.2.7.
 
 ### JSON and mixed outputs: the 19 October benchmark with Headroom 0.41
 

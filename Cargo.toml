@@ -60,7 +60,7 @@ clap = { workspace = true }
 flate2 = "1"
 futures-util = "0.3"
 image = { version = "0.24.9", default-features = false, features = ["png", "jpeg"] }
-lm-resizer-core = { path = "crates/lm-resizer-core" }
+lm-resizer-core = { path = "crates/lm-resizer-core", version = "0.2.7" }
 rayon = "1"
 rusqlite = { version = "0.32", features = ["bundled"] }
 reqwest = { workspace = true }
