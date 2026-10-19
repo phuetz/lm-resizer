@@ -1,0 +1,107 @@
+57 matches in 24F:
+
+[file] src/agent/execution/context-pipeline.ts (5):
+    21: import { repairToolCallPairs } from '../../context/transcript-repair.js';
+    22: import { sanitizeModelOutput, stripInvisibleChars } from '../../utils/output-sanitizer.js';
+   176: if (transcriptNeedsToolRepair(prepared)) return repairToolCallPairs(prepared);
+   189: ? repairToolCallPairs(messages)
+   605: return stripInvisibleChars(sanitizeModelOutput(raw));
+
+[file] src/agent/facades/message-history-manager.ts (2):
+    15: import { repairToolCallPairs } from '../../context/transcript-repair.js';
+   185: return repairToolCallPairs(this.messages);
+
+[file] src/agent/message-processor.ts (1):
+    76: export { sanitizeModelOutput as sanitizeLLMOutput } from '../utils/output-sanitizer.js';
+
+[file] src/cli/headless-options.ts (2):
+     1: import { sanitizeModelOutput } from '../utils/output-sanitizer.js';
+    24: return sanitizeModelOutput(resultText ?? '').trim();
+
+[file] src/codebuddy/provider-handoff.ts (3):
+    10: import { repairToolCallPairs } from '../context/transcript-repair.js';
+   335: const repaired = repairToolCallPairs(messages);
+   350: const closed = repairToolCallPairs(compacted);
+
+[file] src/cognition/llm-specialist.ts (2):
+     1: import { sanitizeModelOutput } from '../utils/output-sanitizer.js';
+   101: const summary = sanitizeModelOutput(response.content).replace(/\s+/g, ' ').trim().slice(0, 700);
+
+[file] src/companion/attached-image-grounding.ts (2):
+    14: import { sanitizeModelOutput, stripInvisibleChars } from '../utils/output-sanitizer.js';
+    50: const clean = stripInvisibleChars(sanitizeModelOutput(value))
+
+[file] src/companion/visual-grounding.ts (2):
+    23: import { sanitizeModelOutput, stripInvisibleChars } from '../utils/output-sanitizer.js';
+   238: const compact = stripInvisibleChars(sanitizeModelOutput(value))
+
+[file] src/context/compression.ts (5):
+    11: import { repairToolCallPairs } from './transcript-repair.js';
+    91: messages: repairToolCallPairs(currentSet),
+   136: messages: repairToolCallPairs(currentSet),
+   214: return repairToolCallPairs([...systemMessages, ...nonSystem]);
+   217: return repairToolCallPairs(result);
+
+[file] src/context/context-manager-v2.ts (2):
+    26: import { repairToolCallPairs } from './transcript-repair.js';
+   703: output = repairToolCallPairs(output);
+
+[file] src/context/context-manager-v3.ts (2):
+    22: import { repairToolCallPairs } from './transcript-repair.js';
+   164: return repairToolCallPairs(messages);
+
+[file] src/context/enhanced-compression.ts (2):
+    28: import { repairToolCallPairs } from './transcript-repair.js';
+   256: compressed = repairToolCallPairs(compressed);
+
+[file] src/context/transcript-repair.ts (1):
+    36: export function repairToolCallPairs(messages: CodeBuddyMessage[]): CodeBuddyMessage[] {
+
+[file] src/conversation/relationship-safety.ts (2):
+     2: import { sanitizeModelOutput, stripInvisibleChars } from '../utils/output-sanitizer.js';
+   163: sanitizeModelOutput(decodeHtmlCharacterReferences(value)),
+
+[file] src/conversation/semantic-response-runtime.ts (2):
+    16: import { sanitizeModelOutput, stripInvisibleChars } from '../utils/output-sanitizer.js';
+   492: ? stripInvisibleChars(sanitizeModelOutput(text)).trim()
+
+[file] src/council/council-engine.ts (3):
+    42: import { sanitizeModelOutput } from '../utils/output-sanitizer.js';
+   137: const text = sanitizeModelOutput(resp.content).trim();
+   259: const content = sanitizeModelOutput(resp.content);
+
+[file] src/council/triage.ts (3):
+    29: import { sanitizeModelOutput } from '../utils/output-sanitizer.js';
+   181: const decision = parseTriageDecision(sanitizeModelOutput(classifyResp.content));
+   194: const content = sanitizeModelOutput(answerResp.content).trim();
+
+[file] src/daemon/ollama-task-executor.ts (2):
+    18: import { sanitizeModelOutput } from '../utils/output-sanitizer.js';
+    91: const content = sanitizeModelOutput(data.choices?.[0]?.message?.content ?? '').trim();
+
+[file] src/fleet/peer-text-sanitizer.ts (3):
+    28: import { sanitizeModelOutput, stripInvisibleChars } from '../utils/output-sanitizer.js';
+    33: * Strips model control/leakage tokens (`sanitizeModelOutput`) AND invisible
+    43: return stripInvisibleChars(sanitizeModelOutput(text));
+
+[file] src/persistence/session-history.ts (4):
+     3: import { repairToolCallPairs } from '../context/transcript-repair.js';
+     4: import { sanitizeModelOutput } from '../utils/output-sanitizer.js';
+    19: messages.push({ role: 'assistant', content: sanitizeModelOutput(entry.content),
+    41: return repairToolCallPairs(messages);
+
+[file] src/sensory/speech-sanitizer.ts (2):
+    21: import { sanitizeModelOutput, stripInvisibleChars } from '../utils/output-sanitizer.js';
+   127: let t = sanitizeModelOutput(raw);
+
+[file] src/utils/index.ts (1):
+   249: sanitizeModelOutput,
+
+[file] src/utils/output-sanitizer.ts (1):
+   114: export function sanitizeModelOutput(text: string): string {
+
+[file] src/utils/sanitize.ts (3):
+     7: import { sanitizeModelOutput, stripInvisibleChars } from './output-sanitizer.js';
+   341: let sanitized = sanitizeModelOutput(content);
+   369: export { sanitizeModelOutput, stripInvisibleChars } from './output-sanitizer.js';
+
