@@ -49,6 +49,7 @@ mod conversation_views;
 mod diagnostic_views;
 mod file_views;
 mod inspection_views;
+mod json_columns;
 mod lossless_filters;
 mod mcp_proxy;
 mod outline_view;
@@ -3233,6 +3234,8 @@ fn run_inspected_command(
     let tee_hint = archive_raw_bytes(&captured.raw)?;
     if let Some(hint) = &tee_hint {
         append_recovery_instruction(&mut output, hint, &raw);
+    } else {
+        drop_unrecoverable_json_view(&mut output, &raw, captured.code);
     }
     let report = ExecReport {
         streams: None,
@@ -3383,6 +3386,8 @@ fn run_exec_command(
     }
     if let Some(hint) = &tee_hint {
         append_recovery_instruction(&mut final_output, hint, &raw);
+    } else {
+        drop_unrecoverable_json_view(&mut final_output, &raw, exit_code);
     }
     prepend_failure_status(&mut final_output, exit_code);
 
@@ -4236,6 +4241,13 @@ fn filter_command_output_as(command: &[String], raw: &str, executed: bool) -> (S
         }
     }
     if let Some(result) = command_views::filter(command, raw) {
+        // Une vue native qui rend le brut tel quel (`rg --json`, `kubectl get -o json`…) laisse
+        // place au codec JSON sans perte : il ne s'applique qu'à un document JSON complet.
+        if result.1 == raw {
+            if let Some((name, view)) = structured_views::lossless_json(raw) {
+                return (format!("lossless:{name}"), view);
+            }
+        }
         return result;
     }
     // An explicitly wrapped native producer is already filtered too. Retain its
@@ -4256,9 +4268,22 @@ fn filter_command_output_as(command: &[String], raw: &str, executed: bool) -> (S
     // contour de code réécrivent ou retirent des lignes : brut.
     if command_views::direct_args(command).is_none() {
         if let Some((name, view)) = structured_views::compress(raw) {
-            if matches!(name, "json-table" | "json-compact" | "log-runs") {
+            if matches!(
+                name,
+                "json-columns" | "json-table" | "json-compact" | "log-runs"
+            ) {
                 return (format!("lossless:{name}"), view);
             }
+        }
+    } else if command
+        .first()
+        .is_some_and(|program| command_basename(program) != "cat")
+    {
+        // Producteur connu sans vue native pour ce document (`cargo metadata`, `docker inspect`) :
+        // seul le codec JSON sans perte s'applique, jamais les plis de lignes. `cat` lit un
+        // fichier que l'agent va souvent éditer : il en garde le texte exact.
+        if let Some((name, view)) = structured_views::lossless_json(raw) {
+            return (format!("lossless:{name}"), view);
         }
     }
     if command_requests_json(command) && serde_json::from_str::<Value>(raw).is_ok() {
@@ -5649,17 +5674,44 @@ fn append_omitted(mut lines: Vec<String>, skipped: usize) -> String {
 fn attach_report_recovery(raw: &str, report: &mut ExecReport) -> Result<()> {
     report.tee_hint = tee_raw_output_if_useful(raw, &report.output)?;
     if let Some(hint) = &report.tee_hint {
-        if !report.output.contains("lm-resizer tee read ") {
+        if json_columns::contains_view(&report.output)
+            || !report.output.contains("lm-resizer tee read ")
+        {
             append_recovery_instruction(&mut report.output, hint, raw);
         }
-        report.tokens = TokenCounts::measure(raw, &report.output);
-        report.compressed_bytes = report.output.len();
-        report.bytes_saved = raw.len().saturating_sub(report.output.len());
+    } else if json_columns::contains_view(&report.output) {
+        drop_unrecoverable_json_view(&mut report.output, raw, report.exit_code);
+        report.cache_keys.clear();
+    } else {
+        return Ok(());
     }
+    report.tokens = TokenCounts::measure(raw, &report.output);
+    report.compressed_bytes = report.output.len();
+    report.bytes_saved = raw.len().saturating_sub(report.output.len());
     Ok(())
 }
 
+/// Sans archive (`LM_RESIZER_TEE=0`, état non inscriptible), une vue JSON compacte annoncerait
+/// une commande `tee read` qui ne rendrait rien : la sortie redevient le brut.
+fn drop_unrecoverable_json_view(output: &mut String, raw: &str, exit_code: i32) {
+    if json_columns::contains_view(output) {
+        *output = raw.to_string();
+        prepend_failure_status(output, exit_code);
+    }
+}
+
 fn append_recovery_instruction(output: &mut String, hint: &str, raw: &str) {
+    // Une vue JSON compacte porte la commande de récupération dans son en-tête : elle y
+    // désigne l'identifiant réellement archivé, sans ligne finale en double.
+    if json_columns::contains_view(output) {
+        if let Some(id) = hint
+            .strip_prefix("[raw: ")
+            .and_then(|s| s.strip_suffix(']'))
+        {
+            json_columns::rebind_recovery(output, id);
+        }
+        return;
+    }
     // Unchanged output cannot pay for a trailer. Avoid tokenizing a candidate
     // which the contract would always reject; final metrics still count raw.
     if raw == output {

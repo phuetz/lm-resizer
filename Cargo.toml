@@ -78,6 +78,7 @@ walkdir = "2"
 rustix = { version = "1", features = ["fs", "process"] }
 
 [dev-dependencies]
+proptest = "1"
 tempfile = "3"
 
 [[example]]

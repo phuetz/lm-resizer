@@ -84,7 +84,7 @@ fn structured_views_use_native_names() {
     let state = tempfile::tempdir().unwrap();
     let json = serde_json::to_string(&vec![serde_json::json!({"package": "long_name", "version": "1.0", "description": "ordinary package metadata"}); 50]).unwrap();
     let logs = "INFO request accepted service=worker\n".repeat(500);
-    for (raw, expected) in [(json, "lossless:json-table"), (logs, "lossless:log-runs")] {
+    for (raw, expected) in [(json, "lossless:json-columns"), (logs, "lossless:log-runs")] {
         let mut child = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
             .env("LM_RESIZER_STATE_DIR", state.path())
             .args(["tool-output", "--json", "--command", "fixture"])

@@ -1442,6 +1442,7 @@ dependencies = [
  "image",
  "lm-resizer-core",
  "proc-macro2",
+ "proptest",
  "rayon",
  "regex",
  "reqwest",

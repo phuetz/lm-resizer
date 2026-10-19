@@ -4,9 +4,7 @@
 use serde_json::{json, Value};
 
 pub fn compress(raw: &str) -> Option<(&'static str, String)> {
-    let candidate = json_table(raw)
-        .map(|s| ("json-table", s))
-        .or_else(|| json_compact(raw).map(|s| ("json-compact", s)))
+    let candidate = json_view(raw)
         .or_else(|| log_runs(raw).map(|s| ("log-runs", s)))
         .or_else(|| diff_metadata(raw).map(|s| ("diff-metadata", s)))
         .or_else(|| crate::reversible_views::fold(raw, true).map(|s| ("match-fold", s)))
@@ -16,8 +14,35 @@ pub fn compress(raw: &str) -> Option<(&'static str, String)> {
     (candidate.1.len() < raw.len() && counts.tokens_saved > 0).then_some(candidate)
 }
 
+/// Codecs JSON sans perte : la vue en colonnes réversible, la table positionnelle et la
+/// suppression des blancs. Le moins coûteux en jetons l'emporte ; à égalité, l'ordre ci-dessous.
+pub fn json_view(raw: &str) -> Option<(&'static str, String)> {
+    [
+        ("json-columns", crate::json_columns::encode(raw)),
+        ("json-table", json_table(raw)),
+        ("json-compact", json_compact(raw)),
+    ]
+    .into_iter()
+    .filter_map(|(name, view)| view.map(|view| (name, view)))
+    .min_by_key(|(_, view)| crate::token_metrics::TokenCounts::measure(raw, view).compressed_tokens)
+}
+
+/// Codec JSON retenu seulement s'il est plus court que le brut, en octets et en jetons.
+pub fn lossless_json(raw: &str) -> Option<(&'static str, String)> {
+    let (name, view) = json_view(raw)?;
+    let counts = crate::token_metrics::TokenCounts::measure(raw, &view);
+    (view.len() < raw.len() && counts.tokens_saved > 0).then_some((name, view))
+}
+
 fn json_table(raw: &str) -> Option<String> {
     let value: Value = serde_json::from_str(raw).ok()?;
+    // Les cellules sont réécrites depuis la valeur analysée : `-0` ou `1E3` y changeraient, et
+    // une clé dupliquée y disparaîtrait.
+    if !crate::json_columns::numbers_keep_lexemes(raw, &value)
+        || crate::json_columns::has_duplicate_keys(raw)
+    {
+        return None;
+    }
     let items = value.as_array()?;
     if items.len() < 5 {
         return None;
@@ -219,7 +244,14 @@ mod tests {
             })
             .collect();
         let raw = serde_json::to_string_pretty(&rows).unwrap();
-        let (_, view) = compress(&raw).unwrap();
+        // La vue retenue est la plus courte : ici la vue en colonnes, qui se décode à l'identique.
+        let (name, view) = compress(&raw).unwrap();
+        assert_eq!(name, "json-columns");
+        assert_eq!(
+            crate::json_columns::decode(&view).unwrap(),
+            Value::Array(rows.clone())
+        );
+        let view = json_table(&raw).unwrap();
         let table: Value = serde_json::from_str(view.split_once('\n').unwrap().1).unwrap();
         for (expected, cells) in rows.iter().zip(table["rows"].as_array().unwrap()) {
             for (key, value) in table["columns"]
@@ -250,6 +282,17 @@ mod tests {
     #[test]
     fn heterogeneous_json_is_not_tabularized() {
         assert!(json_table(r#"[{"a":1},{"b":2},{"a":3},{"a":4},{"a":5}]"#).is_none());
+    }
+    #[test]
+    fn rewritten_json_views_never_hide_duplicate_keys_or_number_lexemes() {
+        let duplicate = format!("[{}]", vec![r#"{"a": 1, "a": 2}"#; 20].join(", "));
+        let lexeme = format!("[{}]", vec![r#"{"a": 1E3, "b": -0}"#; 20].join(", "));
+        for raw in [duplicate, lexeme] {
+            assert!(json_table(&raw).is_none());
+            let (name, view) = json_view(&raw).unwrap();
+            assert_eq!(name, "json-compact");
+            assert!(view.contains(r#""a":1,"a":2"#) || view.contains(r#""a":1E3,"b":-0"#));
+        }
     }
     #[test]
     fn log_runs_keep_error_multiplicity_and_order() {

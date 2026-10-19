@@ -1,0 +1,849 @@
+{
+  "sha": "8c535a260ce561eaab4111aafc29038eb9f77ff3",
+  "url": "https://api.github.com/repos/serde-rs/json/git/trees/8c535a260ce561eaab4111aafc29038eb9f77ff3",
+  "tree": [
+    {
+      "path": ".github",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "f5e82c38d8078ca03dd7f38db823fffe0773d63b",
+      "url": "https://api.github.com/repos/serde-rs/json/git/trees/f5e82c38d8078ca03dd7f38db823fffe0773d63b"
+    },
+    {
+      "path": ".github/workflows",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "dd9d4b58f0dd7124ef4b5080c5d2ac72655158e0",
+      "url": "https://api.github.com/repos/serde-rs/json/git/trees/dd9d4b58f0dd7124ef4b5080c5d2ac72655158e0"
+    },
+    {
+      "path": ".github/workflows/ci.yml",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b8f2e93a3fdddb32f45e2d9be42bcc3978ad6a89",
+      "size": 5656,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/b8f2e93a3fdddb32f45e2d9be42bcc3978ad6a89"
+    },
+    {
+      "path": ".gitignore",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e9e21997b1aca0707f8749ea13c09aec66c899d2",
+      "size": 21,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/e9e21997b1aca0707f8749ea13c09aec66c899d2"
+    },
+    {
+      "path": "CONTRIBUTING.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "26e15783a1c6b5eee12cc6292ff321c54c551954",
+      "size": 1733,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/26e15783a1c6b5eee12cc6292ff321c54c551954"
+    },
+    {
+      "path": "Cargo.toml",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "059ac2957d93da5de73e6203fdbf720b4e417dd0",
+      "size": 3666,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/059ac2957d93da5de73e6203fdbf720b4e417dd0"
+    },
+    {
+      "path": "LICENSE-APACHE",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "1b5ec8b78e237b5c3b3d812a7c0a6589d0f7161d",
+      "size": 9723,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/1b5ec8b78e237b5c3b3d812a7c0a6589d0f7161d"
+    },
+    {
+      "path": "LICENSE-MIT",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "31aa79387f27e730e33d871925e152e35e428031",
+      "size": 1023,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/31aa79387f27e730e33d871925e152e35e428031"
+    },
+    {
+      "path": "README.md",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e19dc62c3b1bd74cfee628a02241cadbd6390cdb",
+      "size": 14043,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/e19dc62c3b1bd74cfee628a02241cadbd6390cdb"
+    },
+    {
+      "path": "build.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f57ecde6c0447d7cac0d63d7bd36cd393765a52e",
+      "size": 1883,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/f57ecde6c0447d7cac0d63d7bd36cd393765a52e"
+    },
+    {
+      "path": "fuzz",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "e575f9d5f30ab34f273c7045294e78a891542a0c",
+      "url": "https://api.github.com/repos/serde-rs/json/git/trees/e575f9d5f30ab34f273c7045294e78a891542a0c"
+    },
+    {
+      "path": "fuzz/.gitignore",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4bc31dc394135fc1aa166b499d5f346bc0abfc2d",
+      "size": 53,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/4bc31dc394135fc1aa166b499d5f346bc0abfc2d"
+    },
+    {
+      "path": "fuzz/Cargo.toml",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a3c84452651f3a3bb58e24cad9eff6ad92a51e5e",
+      "size": 281,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/a3c84452651f3a3bb58e24cad9eff6ad92a51e5e"
+    },
+    {
+      "path": "fuzz/fuzz_targets",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "055f9734da55ca911f46ef90f0b7b52f693bf2d8",
+      "url": "https://api.github.com/repos/serde-rs/json/git/trees/055f9734da55ca911f46ef90f0b7b52f693bf2d8"
+    },
+    {
+      "path": "fuzz/fuzz_targets/from_slice.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "28bb3ee019ff2914e522a00405ad7d38af8574df",
+      "size": 151,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/28bb3ee019ff2914e522a00405ad7d38af8574df"
+    },
+    {
+      "path": "src",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "94513f4cfa4c310f0c767068e40625cecb572e32",
+      "url": "https://api.github.com/repos/serde-rs/json/git/trees/94513f4cfa4c310f0c767068e40625cecb572e32"
+    },
+    {
+      "path": "src/de.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d353b2d3ecb3146ef7f3ceb5a05a8d3a47144ea9",
+      "size": 86855,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/d353b2d3ecb3146ef7f3ceb5a05a8d3a47144ea9"
+    },
+    {
+      "path": "src/error.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b74f4449eff68917bf2f4149e4cb971ce48b8df0",
+      "size": 17221,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/b74f4449eff68917bf2f4149e4cb971ce48b8df0"
+    },
+    {
+      "path": "src/io",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "bb7492dcb4cac0e5c0b900991834e1d7e1f6904b",
+      "url": "https://api.github.com/repos/serde-rs/json/git/trees/bb7492dcb4cac0e5c0b900991834e1d7e1f6904b"
+    },
+    {
+      "path": "src/io/core.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "54c8ddfda40aaab5b8ae29e44cccf97b278a4441",
+      "size": 1739,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/54c8ddfda40aaab5b8ae29e44cccf97b278a4441"
+    },
+    {
+      "path": "src/io/mod.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "9dee4a06853c23fe3fa09623d8e6ac5e369e396b",
+      "size": 684,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/9dee4a06853c23fe3fa09623d8e6ac5e369e396b"
+    },
+    {
+      "path": "src/iter.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "9792916dcc3068b08d67924167b89648af5cfa44",
+      "size": 1848,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/9792916dcc3068b08d67924167b89648af5cfa44"
+    },
+    {
+      "path": "src/lexical",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "6b6f2ec85e9058f092f586a753f252dcc47fd3d5",
+      "url": "https://api.github.com/repos/serde-rs/json/git/trees/6b6f2ec85e9058f092f586a753f252dcc47fd3d5"
+    },
+    {
+      "path": "src/lexical/algorithm.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "2148ad520800ac13305401cb2c5507d7fd93a843",
+      "size": 6117,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/2148ad520800ac13305401cb2c5507d7fd93a843"
+    },
+    {
+      "path": "src/lexical/bhcomp.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e52b1c9b9dbf1f5d7b264e66c412c65ba08c6159",
+      "size": 7035,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/e52b1c9b9dbf1f5d7b264e66c412c65ba08c6159"
+    },
+    {
+      "path": "src/lexical/bignum.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "4fa7eed6dda7ef32d8f5014975399561b8cdfdf8",
+      "size": 679,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/4fa7eed6dda7ef32d8f5014975399561b8cdfdf8"
+    },
+    {
+      "path": "src/lexical/cached.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "ef5a9fe54d060dd620a24a8027b3adfedb1037bf",
+      "size": 2156,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/ef5a9fe54d060dd620a24a8027b3adfedb1037bf"
+    },
+    {
+      "path": "src/lexical/cached_float80.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "9beda3ddb1d8dcf2617229916137dca977ad4aa9",
+      "size": 5782,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/9beda3ddb1d8dcf2617229916137dca977ad4aa9"
+    },
+    {
+      "path": "src/lexical/digit.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3d150a1afe7ffa76605dc797e0c345c9e9b6324c",
+      "size": 444,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/3d150a1afe7ffa76605dc797e0c345c9e9b6324c"
+    },
+    {
+      "path": "src/lexical/errors.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f4f41cdc5ab8613045046dc35c2c476109343dfd",
+      "size": 5082,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/f4f41cdc5ab8613045046dc35c2c476109343dfd"
+    },
+    {
+      "path": "src/lexical/exponent.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "5e27de893f91e116d44945bb8aec7685def9d602",
+      "size": 1562,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/5e27de893f91e116d44945bb8aec7685def9d602"
+    },
+    {
+      "path": "src/lexical/float.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "2d434a29cb0f0d428d0e7f0069424af5887f15b8",
+      "size": 5482,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/2d434a29cb0f0d428d0e7f0069424af5887f15b8"
+    },
+    {
+      "path": "src/lexical/large_powers.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "af2c8a6a9747225ca20ad496674877721aabe401",
+      "size": 250,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/af2c8a6a9747225ca20ad496674877721aabe401"
+    },
+    {
+      "path": "src/lexical/large_powers32.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "eb8582f5f0f5e472b1add44d51d45e1443e22d55",
+      "size": 15362,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/eb8582f5f0f5e472b1add44d51d45e1443e22d55"
+    },
+    {
+      "path": "src/lexical/large_powers64.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "96554eac1c37aab55b96ae92bd2703eedca3b665",
+      "size": 15879,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/96554eac1c37aab55b96ae92bd2703eedca3b665"
+    },
+    {
+      "path": "src/lexical/math.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "51df8908d0f75b0a3069cd331cf05ea0ae82b187",
+      "size": 26223,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/51df8908d0f75b0a3069cd331cf05ea0ae82b187"
+    },
+    {
+      "path": "src/lexical/mod.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "aeed4065e97ca82f186216a40a16b97b8faa7567",
+      "size": 1059,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/aeed4065e97ca82f186216a40a16b97b8faa7567"
+    },
+    {
+      "path": "src/lexical/num.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3f3914021435051543fb9201616733fa78e130be",
+      "size": 11179,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/3f3914021435051543fb9201616733fa78e130be"
+    },
+    {
+      "path": "src/lexical/parse.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e3d7f1e871040bf6e02bb266ec00a99a05569669",
+      "size": 2241,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/e3d7f1e871040bf6e02bb266ec00a99a05569669"
+    },
+    {
+      "path": "src/lexical/rounding.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "63448752271693c605b0da1603bf50c535ebb0b8",
+      "size": 7388,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/63448752271693c605b0da1603bf50c535ebb0b8"
+    },
+    {
+      "path": "src/lexical/shift.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a0bae01e0f44287baea8b05b4c18fa4e2838e097",
+      "size": 1235,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/a0bae01e0f44287baea8b05b4c18fa4e2838e097"
+    },
+    {
+      "path": "src/lexical/small_powers.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "29b83a159c51eba955e104801c9035cda0400037",
+      "size": 1345,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/29b83a159c51eba955e104801c9035cda0400037"
+    },
+    {
+      "path": "src/lib.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8cdb5b0481f5ac8ef343e5daa76f3c3fd9a4f5a3",
+      "size": 14527,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/8cdb5b0481f5ac8ef343e5daa76f3c3fd9a4f5a3"
+    },
+    {
+      "path": "src/macros.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "2955e4a530c3bcc4bc6a140b42d71c8d71a3156b",
+      "size": 10361,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/2955e4a530c3bcc4bc6a140b42d71c8d71a3156b"
+    },
+    {
+      "path": "src/map.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "2c32bbff13eb6fcfba1a86bc6b54cc5eebce1f3a",
+      "size": 35610,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/2c32bbff13eb6fcfba1a86bc6b54cc5eebce1f3a"
+    },
+    {
+      "path": "src/number.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a056f9912ed0dbcc24753a0f1ca18cdba64c41d6",
+      "size": 25420,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/a056f9912ed0dbcc24753a0f1ca18cdba64c41d6"
+    },
+    {
+      "path": "src/raw.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "01aa4d300cc2d597c9e998a3370a61e9e07e9257",
+      "size": 23498,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/01aa4d300cc2d597c9e998a3370a61e9e07e9257"
+    },
+    {
+      "path": "src/read.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "3041f701480cf1d8e6b1704b4f3a1260d319e22a",
+      "size": 35091,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/3041f701480cf1d8e6b1704b4f3a1260d319e22a"
+    },
+    {
+      "path": "src/ser.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "053f95a29080e58316d7d52011f97fe02424387f",
+      "size": 63877,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/053f95a29080e58316d7d52011f97fe02424387f"
+    },
+    {
+      "path": "src/value",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "e5c3087fe41bd21b5a81768394760512397d89b5",
+      "url": "https://api.github.com/repos/serde-rs/json/git/trees/e5c3087fe41bd21b5a81768394760512397d89b5"
+    },
+    {
+      "path": "src/value/de.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "9c3b35be60bef7d59a49db6f76af1528037efe38",
+      "size": 41251,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/9c3b35be60bef7d59a49db6f76af1528037efe38"
+    },
+    {
+      "path": "src/value/from.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "df4b2038cd9e3127c7bd2847357bd90fae2aa6c3",
+      "size": 6357,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/df4b2038cd9e3127c7bd2847357bd90fae2aa6c3"
+    },
+    {
+      "path": "src/value/index.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7b001100460d589d60be8309e294561ed5a4b711",
+      "size": 8734,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/7b001100460d589d60be8309e294561ed5a4b711"
+    },
+    {
+      "path": "src/value/mod.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7c562f82ddbc395a368ed83d1d14d1ff4b4853a2",
+      "size": 30963,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/7c562f82ddbc395a368ed83d1d14d1ff4b4853a2"
+    },
+    {
+      "path": "src/value/partial_eq.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8626eed7f1036cf3244ece6cc6f6cf8f8d9e368d",
+      "size": 2267,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/8626eed7f1036cf3244ece6cc6f6cf8f8d9e368d"
+    },
+    {
+      "path": "src/value/ser.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d5e2e84f6ef7b2afd71c27fb1e666b2f11c3573e",
+      "size": 28223,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/d5e2e84f6ef7b2afd71c27fb1e666b2f11c3573e"
+    },
+    {
+      "path": "tests",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "d19e6a30cd2dd2ba2dee8fff7e52abd6b7558b2d",
+      "url": "https://api.github.com/repos/serde-rs/json/git/trees/d19e6a30cd2dd2ba2dee8fff7e52abd6b7558b2d"
+    },
+    {
+      "path": "tests/compiletest.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "23a6a065ec960a031726c8c26222b0405d4f5851",
+      "size": 214,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/23a6a065ec960a031726c8c26222b0405d4f5851"
+    },
+    {
+      "path": "tests/crate",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "b4eb6bb997a4e84b3d32e01f81ca0d43a1fab0b4",
+      "url": "https://api.github.com/repos/serde-rs/json/git/trees/b4eb6bb997a4e84b3d32e01f81ca0d43a1fab0b4"
+    },
+    {
+      "path": "tests/crate/.gitignore",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e9e21997b1aca0707f8749ea13c09aec66c899d2",
+      "size": 21,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/e9e21997b1aca0707f8749ea13c09aec66c899d2"
+    },
+    {
+      "path": "tests/crate/Cargo.toml",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6b4adcaf36010ec3b4b7bf0e00137c8eff2ddd44",
+      "size": 508,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/6b4adcaf36010ec3b4b7bf0e00137c8eff2ddd44"
+    },
+    {
+      "path": "tests/crate/test.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "83f18a42d467cf40b70486903dd21c05ff4b4b28",
+      "size": 35,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/83f18a42d467cf40b70486903dd21c05ff4b4b28"
+    },
+    {
+      "path": "tests/debug.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b804d8d5704c4b84c740824d0b3647e1e937527e",
+      "size": 2038,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/b804d8d5704c4b84c740824d0b3647e1e937527e"
+    },
+    {
+      "path": "tests/lexical.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "77967956cc0dda026402215cdebb84cfddc56c12",
+      "size": 1027,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/77967956cc0dda026402215cdebb84cfddc56c12"
+    },
+    {
+      "path": "tests/lexical",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "0c858e0189db4f8db9d449efa7c08a5025860cfb",
+      "url": "https://api.github.com/repos/serde-rs/json/git/trees/0c858e0189db4f8db9d449efa7c08a5025860cfb"
+    },
+    {
+      "path": "tests/lexical/algorithm.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7f3a2c6241a58c3e8ad25fe7e6de4660f06e8227",
+      "size": 3867,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/7f3a2c6241a58c3e8ad25fe7e6de4660f06e8227"
+    },
+    {
+      "path": "tests/lexical/exponent.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "c109ff07dfb868f90a4726db44f3c3c7b3441fe9",
+      "size": 1288,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/c109ff07dfb868f90a4726db44f3c3c7b3441fe9"
+    },
+    {
+      "path": "tests/lexical/float.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "ed01643de8da414ee01a35bab32f3c8a4740aa0f",
+      "size": 14165,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/ed01643de8da414ee01a35bab32f3c8a4740aa0f"
+    },
+    {
+      "path": "tests/lexical/math.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "454eaa60654d750964b83ccdb821f3a2efa26f3d",
+      "size": 5436,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/454eaa60654d750964b83ccdb821f3a2efa26f3d"
+    },
+    {
+      "path": "tests/lexical/num.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e7d08652e8b0ff7e3e55866ebed4b828c8c7f499",
+      "size": 1602,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/e7d08652e8b0ff7e3e55866ebed4b828c8c7f499"
+    },
+    {
+      "path": "tests/lexical/parse.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "a6b4922ccfeee8be95b4caceb2288971c94e0ea4",
+      "size": 17132,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/a6b4922ccfeee8be95b4caceb2288971c94e0ea4"
+    },
+    {
+      "path": "tests/lexical/rounding.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7ea17716c3846e57275cb0ee7959ad74d73749ae",
+      "size": 9038,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/7ea17716c3846e57275cb0ee7959ad74d73749ae"
+    },
+    {
+      "path": "tests/macros",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "0e429b508f55fbbef2976691b9f356ec94270153",
+      "url": "https://api.github.com/repos/serde-rs/json/git/trees/0e429b508f55fbbef2976691b9f356ec94270153"
+    },
+    {
+      "path": "tests/macros/mod.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "aaf820f07453f164157b6eab970f745ef679ab09",
+      "size": 1511,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/aaf820f07453f164157b6eab970f745ef679ab09"
+    },
+    {
+      "path": "tests/map.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "aa3cb25494fb76eaed95f1f892b34f248d2dd958",
+      "size": 1603,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/aa3cb25494fb76eaed95f1f892b34f248d2dd958"
+    },
+    {
+      "path": "tests/regression.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "315bb1545f42e0153b9abc959f253e409a45fe47",
+      "size": 130,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/315bb1545f42e0153b9abc959f253e409a45fe47"
+    },
+    {
+      "path": "tests/regression",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "66fae83e97ef18ecb83a89aac94d63db9068e023",
+      "url": "https://api.github.com/repos/serde-rs/json/git/trees/66fae83e97ef18ecb83a89aac94d63db9068e023"
+    },
+    {
+      "path": "tests/regression/issue1004.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "c09fb961085f5fefcfacc7ab4971f49c043c29e7",
+      "size": 362,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/c09fb961085f5fefcfacc7ab4971f49c043c29e7"
+    },
+    {
+      "path": "tests/regression/issue1083.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "f70acc4ef42270d3f143df28463b5318b7367475",
+      "size": 2613,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/f70acc4ef42270d3f143df28463b5318b7367475"
+    },
+    {
+      "path": "tests/regression/issue520.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "730ecc60a8ae3f6cad9c1d1f56477028683889ef",
+      "size": 401,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/730ecc60a8ae3f6cad9c1d1f56477028683889ef"
+    },
+    {
+      "path": "tests/regression/issue795.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "411e8af5d3d33aef1b1bdcd3fc37180fc68937bd",
+      "size": 1646,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/411e8af5d3d33aef1b1bdcd3fc37180fc68937bd"
+    },
+    {
+      "path": "tests/regression/issue845.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "7b6564dadb467c9b1a4637f170142cfee0ca2db9",
+      "size": 1919,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/7b6564dadb467c9b1a4637f170142cfee0ca2db9"
+    },
+    {
+      "path": "tests/regression/issue953.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "771aa5287c079ffd992ff9b11b3ea6e29d3c2a8b",
+      "size": 236,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/771aa5287c079ffd992ff9b11b3ea6e29d3c2a8b"
+    },
+    {
+      "path": "tests/regression/issue979.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e17359a39446c60b83d2b71fc0634db3ce9cf332",
+      "size": 758,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/e17359a39446c60b83d2b71fc0634db3ce9cf332"
+    },
+    {
+      "path": "tests/stream.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "fa52cedeb26a161db7d3426cad5441afa97bb746",
+      "size": 5089,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/fa52cedeb26a161db7d3426cad5441afa97bb746"
+    },
+    {
+      "path": "tests/test.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b8b084e7597404f536b3d04d17bfec7070be24ec",
+      "size": 79904,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/b8b084e7597404f536b3d04d17bfec7070be24ec"
+    },
+    {
+      "path": "tests/ui",
+      "mode": "040000",
+      "type": "tree",
+      "sha": "6a09fa33642a76809d6d3a876c4d84312529d83e",
+      "url": "https://api.github.com/repos/serde-rs/json/git/trees/6a09fa33642a76809d6d3a876c4d84312529d83e"
+    },
+    {
+      "path": "tests/ui/missing_colon.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d93b7b907d8e36e3af2d915ef36dbf5f500cf61b",
+      "size": 57,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/d93b7b907d8e36e3af2d915ef36dbf5f500cf61b"
+    },
+    {
+      "path": "tests/ui/missing_colon.stderr",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d5f6466e43102ab76d5959b32e8785d4ff7d0250",
+      "size": 456,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/d5f6466e43102ab76d5959b32e8785d4ff7d0250"
+    },
+    {
+      "path": "tests/ui/missing_comma.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "8818c3e60c4c5e8721f744f41ff546b803db2601",
+      "size": 69,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/8818c3e60c4c5e8721f744f41ff546b803db2601"
+    },
+    {
+      "path": "tests/ui/missing_comma.stderr",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b0f0e4bd46ab9ddc202ceb26c82d5b3676ece602",
+      "size": 367,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/b0f0e4bd46ab9ddc202ceb26c82d5b3676ece602"
+    },
+    {
+      "path": "tests/ui/missing_value.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0ba14e22c2987c5ef93945e4d616559b917b5afd",
+      "size": 59,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/0ba14e22c2987c5ef93945e4d616559b917b5afd"
+    },
+    {
+      "path": "tests/ui/missing_value.stderr",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "69f6ca361fab03b5a099ae1257a159d78fb25ea1",
+      "size": 460,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/69f6ca361fab03b5a099ae1257a159d78fb25ea1"
+    },
+    {
+      "path": "tests/ui/not_found.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "2df6870dc35c46cb6812da4b121f2ee56bc822f9",
+      "size": 61,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/2df6870dc35c46cb6812da4b121f2ee56bc822f9"
+    },
+    {
+      "path": "tests/ui/not_found.stderr",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "6fec1804096358bc004d7fe1092eba2e7c351d90",
+      "size": 162,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/6fec1804096358bc004d7fe1092eba2e7c351d90"
+    },
+    {
+      "path": "tests/ui/parse_expr.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e7f1805b1ee9d01cab3001ac45627171464d7a09",
+      "size": 61,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/e7f1805b1ee9d01cab3001ac45627171464d7a09"
+    },
+    {
+      "path": "tests/ui/parse_expr.stderr",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "70cd7416200fff8ede4e4089e4249aa08e05f1ec",
+      "size": 295,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/70cd7416200fff8ede4e4089e4249aa08e05f1ec"
+    },
+    {
+      "path": "tests/ui/parse_key.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "858bd71692131d9cad716fdcbf9128875a850ded",
+      "size": 65,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/858bd71692131d9cad716fdcbf9128875a850ded"
+    },
+    {
+      "path": "tests/ui/parse_key.stderr",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "15662dc507eee6dd39ada97dc5ed1232b765b9a8",
+      "size": 153,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/15662dc507eee6dd39ada97dc5ed1232b765b9a8"
+    },
+    {
+      "path": "tests/ui/unexpected_after_array_element.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "226c58cf173315642a99318d666dae232a75fa78",
+      "size": 61,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/226c58cf173315642a99318d666dae232a75fa78"
+    },
+    {
+      "path": "tests/ui/unexpected_after_array_element.stderr",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "b848e4dbd4015dd4a009ac7220c99aef96d09987",
+      "size": 231,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/b848e4dbd4015dd4a009ac7220c99aef96d09987"
+    },
+    {
+      "path": "tests/ui/unexpected_after_map_entry.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "0dfb7315594e3143344c6f6a3f2b8f1c9630e813",
+      "size": 66,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/0dfb7315594e3143344c6f6a3f2b8f1c9630e813"
+    },
+    {
+      "path": "tests/ui/unexpected_after_map_entry.stderr",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "9f77c07299340f234a960c7211e0dcc8b7a54a4a",
+      "size": 237,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/9f77c07299340f234a960c7211e0dcc8b7a54a4a"
+    },
+    {
+      "path": "tests/ui/unexpected_colon.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e767ea6f7d9324eb92b8283a16b7ce630681f0a8",
+      "size": 60,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/e767ea6f7d9324eb92b8283a16b7ce630681f0a8"
+    },
+    {
+      "path": "tests/ui/unexpected_colon.stderr",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "d47e88161c949458ca8ca8fd04dd155f6d6b3fde",
+      "size": 209,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/d47e88161c949458ca8ca8fd04dd155f6d6b3fde"
+    },
+    {
+      "path": "tests/ui/unexpected_comma.rs",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "338874ed8f8a83f746232404624956b19883bb23",
+      "size": 69,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/338874ed8f8a83f746232404624956b19883bb23"
+    },
+    {
+      "path": "tests/ui/unexpected_comma.stderr",
+      "mode": "100644",
+      "type": "blob",
+      "sha": "e30827453d69b7088bc2179fcd6d944acb9968b1",
+      "size": 222,
+      "url": "https://api.github.com/repos/serde-rs/json/git/blobs/e30827453d69b7088bc2179fcd6d944acb9968b1"
+    }
+  ],
+  "truncated": false
+}
