@@ -1,5 +1,12 @@
 # Changelog
 
+## [Non publié] - chantier du 2026-10-19
+
+### Sorties JSON
+- **Vue JSON compacte et réversible, `lossless:json-columns`.** Un document JSON, ou au moins trois lignes NDJSON, devient des lignes indentées. Un tableau d'objets y est une table : `# columns` (ordre des clés), valeurs communes (`# every row`) et majoritaires (`# default`) factorisées, écarts en `clé=valeur`, `~` pour une clé absente ; objets de même forme en table à clés (`*`), objets imbriqués aplatis (`# objects`, `a.b`), longue base d'URL ou de chemin factorisée (`# prefix`), élément hors table gardé tel quel (`= valeur`). L'en-tête dit que la vue est compacte et donne la commande `lm-resizer tee read <id>` de l'original ; sans archive, la sortie redevient le brut. `encode` décode sa propre vue et la compare à la valeur (ordre des clés compris), sinon pas de vue. Le moins coûteux en jetons de `json-columns`, `json-table` et `json-compact` l'emporte, seulement s'il est plus court. Banc de la veille du 19/10 (`bench/headroom-2026-10-19/`) : 47 477 → 29 709 jetons (−37,42 %, 38/38 marqueurs), contre 38 951 (−17,96 %) avant.
+- **Routage.** Une vue native qui rend le brut tel quel (`rg --json`) et un producteur connu sans vue native pour un document JSON (`cargo metadata`, `docker inspect`) passent par ces codecs ; `cat` garde son texte exact.
+- **`json-table` ne cache plus une clé dupliquée ni un nombre réécrit.** `serde_json` relit `-0` en `0` et `1E3` en `1e+3`, même avec `arbitrary_precision`, et garde la dernière de deux clés égales : `json-table` et `json-columns` refusent alors ce document, et `json-compact` (retrait des blancs) garde le texte.
+
 ## [0.2.6] - préparation du 2026-10-08
 
 La 0.2.5 est publiée. Cette version corrige deux failles de sécurité relevées par un audit, ajoute le résumé syntaxique local de `smart`, corrige les vues `git log` et pytest, retire les chemins du constructeur du binaire et documente le rejeu du banc en une commande.

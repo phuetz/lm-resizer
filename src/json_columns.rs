@@ -1248,6 +1248,8 @@ mod tests {
         "% 50",
         "^1.2",
         "# columns: a",
+        "= x",
+        "[lm-resizer compact JSON v1: x; exact original: lm-resizer tee read 000000000000.]",
         "\u{0}nul",
         "\u{1b}[31m",
         "a\u{301}",

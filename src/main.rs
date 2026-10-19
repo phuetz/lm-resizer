@@ -4241,8 +4241,8 @@ fn filter_command_output_as(command: &[String], raw: &str, executed: bool) -> (S
         }
     }
     if let Some(result) = command_views::filter(command, raw) {
-        // Une vue native qui rend le brut tel quel (`rg --json`, `kubectl get -o json`…) laisse
-        // place au codec JSON sans perte : il ne s'applique qu'à un document JSON complet.
+        // Une vue native qui rend le brut tel quel (`rg --json` mesuré ; `kubectl get -o json` non
+        // mesuré) laisse place au codec JSON sans perte, qui ne s'applique qu'à un document entier.
         if result.1 == raw {
             if let Some((name, view)) = structured_views::lossless_json(raw) {
                 return (format!("lossless:{name}"), view);
