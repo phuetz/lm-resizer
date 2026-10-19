@@ -4,7 +4,7 @@
 
 **Shorten noisy command output before it reaches your coding agent — and never lose a failure.** LM Resizer is a fast, local Rust CLI for developers who drive tests, builds, Git, containers and other tools through an AI coding agent such as Claude Code, Codex, Cursor, Gemini CLI, an MCP client or a custom pipeline. It runs a command, keeps a compact result for the agent, and stores the original for instant recall: the bytes and the order of each stream are exact, while the order between stdout and stderr is guaranteed only in the default mode (see [Recover the exact output](#recover-the-exact-output)).
 
-On a benchmark of 61 command captures it saves a mean of **20.81%** of tokens (median **0.00%**) with the raw recovery included, keeps the producer's exit code in **61/61** cases and starts in about **5 ms** (`lm-resizer --version`; an `exec` run also launches the wrapped command and takes about **20 ms**). On a second corpus of 10 JSON and mixed outputs it saves **37.42%** and keeps all 38 checked facts ([benchmark with Headroom 0.41](#json-and-mixed-outputs-the-19-october-benchmark-with-headroom-041)). Zero telemetry, 100% local, deterministic.
+On a benchmark of 61 command captures it saves a mean of **20.81%** of tokens (median **0.00%**) with the raw recovery included, keeps the producer's exit code in **61/61** cases and starts in about **5 ms** (`lm-resizer --version`; an `exec` run also launches the wrapped command and takes about **20 ms**). On a second corpus of 10 JSON and mixed outputs it saves **37.42%** and keeps all 38 checked facts ([benchmark with Headroom 0.41](bench/headroom-2026-10-19/README.md)). Zero telemetry, 100% local, deterministic.
 
 ![Example of LM Resizer processing command output](docs/lm-resizer-hero.png)
 
@@ -32,7 +32,7 @@ On Linux and macOS the installer prints the line to add when `~/.local/bin` is n
 
 ## See it work
 
-`tool-output` processes output that a host already captured (`exec` runs the command and applies the same view). A JSON array of objects becomes a table, and the exact original stays one command away. Replay this bundled capture, the last eight tags of `serde-rs/json` from the public GitHub API (3,731 bytes):
+`tool-output` processes output that a host already captured (`exec` runs the command and applies the same view). A JSON array of objects becomes a table, and the exact original stays one command away. Replay this bundled capture, the last eight tags of `serde-rs/json` from the public GitHub API (3731 bytes):
 
 ~~~console
 $ lm-resizer tool-output --command 'curl -s https://api.github.com/repos/serde-rs/json/tags?per_page=8' --input fixtures/json-real/github-tags.json
@@ -81,34 +81,34 @@ LM Resizer’s median (0%) and mean (20.81%) are below the reference’s 15.81% 
 
 ### JSON and mixed outputs: the 19 October benchmark with Headroom 0.41
 
-A second, smaller corpus measures the JSON view: 10 frozen cases, 47,477 `o200k_base` tokens and 38 facts ("markers", such as an identifier, a time or an error code) that must still be in the output. Seven cases are synthetic (two JSON API responses, `rg --json`, container logs, a vitest failure, a build failure, a CSV file, a short prose file); three are real outputs from another project (dependencies, `git log`, `rg`). Headroom 0.41.0 (`headroom-ai`, versions pinned in `python-lock.txt`) is only executed, in two modes. This is a different Headroom version (0.41.0, here) from the 61-capture table above (0.39.1). Replayed on 19 October 2026 with the 0.2.7 binary (`bench/headroom-2026-10-19/resultats/apres-b8b8b63/`):
+A second, smaller corpus measures the JSON view: 10 frozen cases, 47477 `o200k_base` tokens and 38 facts ("markers", such as an identifier, a time or an error code) that must still be in the output. Seven cases are synthetic (two JSON API responses, `rg --json`, container logs, a vitest failure, a build failure, a CSV file, a short prose file); three are real outputs from another project (dependencies, `git log`, `rg`). Headroom 0.41.0 (`headroom-ai`, versions pinned in `python-lock.txt`) is only executed, in two modes. This is a different Headroom version (0.41.0, here) from the 61-capture table above (0.39.1). Replayed on 19 October 2026 with the 0.2.7 binary (`bench/headroom-2026-10-19/resultats/apres-b8b8b63/`):
 
-| 10 cases, 47,477 tokens | Output tokens | Saved | Markers kept |
+| 10 cases, 47477 tokens | Output tokens | Saved | Markers kept |
 |---|---:|---:|---:|
-| LM Resizer 0.2.7 (`tool-output`) | 29,709 | 37.42% | 38/38 |
-| Headroom 0.41.0, agent mode | 32,685 | 31.16% | 38/38 |
-| Headroom 0.41.0, history mode without ML | 21,545 | 54.62% | 36/38 |
+| LM Resizer 0.2.7 (`tool-output`) | 29709 | 37.42% | 38/38 |
+| Headroom 0.41.0, agent mode | 32685 | 31.16% | 38/38 |
+| Headroom 0.41.0, history mode without ML | 21545 | 54.62% | 36/38 |
 
 | Case | Original | LM Resizer | Headroom agent | Headroom history |
 |---|---:|---:|---:|---:|
-| `json-jobs` (API response) | 12,735 | 1,340 | 3,662 | 4,111 |
-| `json-search` (`rg --json`) | 8,105 | 1,912 | 2,386 | 3,619 |
-| `logs-incident` (`docker logs`) | 12,626 | 12,626 | 12,626 | 184, 2 markers lost |
-| `vitest-failure` | 3,790 | 3,790 | 3,790 | 3,790 |
-| `build-failure` (`npm run build`, exit 2) | 3,545 | 3,557 | 3,545 | 3,545 |
-| `csv-quotas` | 3,517 | 3,517 | 3,517 | 3,517 |
+| `json-jobs` (API response) | 12735 | 1340 | 3662 | 4111 |
+| `json-search` (`rg --json`) | 8105 | 1912 | 2386 | 3619 |
+| `logs-incident` (`docker logs`) | 12626 | 12626 | 12626 | 184, 2 markers lost |
+| `vitest-failure` | 3790 | 3790 | 3790 | 3790 |
+| `build-failure` (`npm run build`, exit 2) | 3545 | 3557 | 3545 | 3545 |
+| `csv-quotas` | 3517 | 3517 | 3517 | 3517 |
 | `dense-prose` | 39 | 39 | 39 | 39 |
 | `real-deps` | 704 | 612 | 704 | 612 |
 | `real-git-history` | 998 | 998 | 998 | 998 |
-| `real-structural-search` (`rg -n`) | 1,418 | 1,318 | 1,418 | 1,130 |
+| `real-structural-search` (`rg -n`) | 1418 | 1318 | 1418 | 1130 |
 
-All of LM Resizer's lead comes from the two JSON cases, whose views are reversible: `tee read` returned both originals byte for byte (`tee-recovery.json`). It saves nothing on five cases (logs, test failure, CSV, prose, `git log`): the output comes back unchanged. On `build-failure` it costs 12 tokens more than the original, the `[FAIL] Command failed (exit code: 2)` header. Headroom's history mode compresses more overall (54.62%) and more on `real-structural-search` (1,130 tokens against 1,318), but it turns the 12,626 tokens of logs into 184 and loses 2 of the 38 markers there (`14:43 UTC`, `B-615`). These results hold for this corpus only.
+All of LM Resizer's lead comes from the two JSON cases, whose views are reversible: `tee read` returned both originals byte for byte (`tee-recovery.json`). It saves nothing on five cases (logs, test failure, CSV, prose, `git log`): the output comes back unchanged. On `build-failure` it costs 12 tokens more than the original, the `[FAIL] Command failed (exit code: 2)` header. Headroom's history mode compresses more overall (54.62%) and more on `real-structural-search` (1130 tokens against 1318), but it turns the 12626 tokens of logs into 184 and loses 2 of the 38 markers there (`14:43 UTC`, `B-615`). These results hold for this corpus only.
 
 Replay (Headroom installed in a virtual environment from `python-lock.txt`, for example `uv venv --python 3.11 hr && uv pip install --python hr/bin/python -r bench/headroom-2026-10-19/python-lock.txt`):
 
 ~~~bash
 cargo build --release
-HEADROOM_PY=$PWD/hr/bin/python LM_RESIZER_BIN=target/release/lm-resizer bench/headroom-2026-10-19/rejouer.sh my-replay
+HEADROOM_PY=$PWD/hr/bin/python LM_RESIZER_BIN=target/release/lm-resizer bench/headroom-2026-10-19/rejouer.sh replay-1
 ~~~
 
 The script copies the corpus (`bench/headroom-2026-10-19/corpus/`, SHA-256 per case in `manifest.json`) to `_qa/`, runs the three tools with isolated `HOME` and `TMPDIR`, prints the three totals and per-case results, and writes nothing into the checkout without `--publier`. Details: [`bench/headroom-2026-10-19/README.md`](bench/headroom-2026-10-19/README.md).

@@ -4,7 +4,7 @@
 
 **Raccourcissez les sorties de commande bruyantes avant qu'elles n'atteignent votre agent de code — sans jamais perdre un seul échec.** LM Resizer est un CLI Rust local et rapide, destiné aux développeurs qui pilotent tests, compilations, Git, conteneurs et autres outils depuis un agent de code comme Claude Code, Codex, Cursor, Gemini CLI, un client MCP ou un pipeline maison. Il lance une commande, garde un résultat compact pour l'agent et conserve l'original pour un rappel immédiat : les octets et l'ordre de chaque flux sont exacts, tandis que l'ordre entre stdout et stderr n'est garanti que dans le mode par défaut (voir [Récupérer la sortie exacte](#recover-the-exact-output)).
 
-Sur un banc de 61 captures de commandes, il économise en moyenne **20,81 %** de jetons (médiane **0,00 %**), rappel du brut compris, conserve le code de sortie du producteur dans **61/61** cas et démarre en environ **5 ms** (`lm-resizer --version` ; un `exec` lance aussi la commande enveloppée et prend environ **20 ms**). Sur un second corpus de 10 sorties JSON et mixtes, il économise **37,42 %** et garde les 38 faits contrôlés ([banc avec Headroom 0.41](#sorties-json-et-mixtes--le-banc-du-19-octobre-avec-headroom-041)). Zéro télémétrie, 100 % local, déterministe.
+Sur un banc de 61 captures de commandes, il économise en moyenne **20,81 %** de jetons (médiane **0,00 %**), rappel du brut compris, conserve le code de sortie du producteur dans **61/61** cas et démarre en environ **5 ms** (`lm-resizer --version` ; un `exec` lance aussi la commande enveloppée et prend environ **20 ms**). Sur un second corpus de 10 sorties JSON et mixtes, il économise **37,42 %** et garde les 38 faits contrôlés ([banc avec Headroom 0.41](bench/headroom-2026-10-19/README.md)). Zéro télémétrie, 100 % local, déterministe.
 
 ![Exemple de traitement d'une sortie de commande par LM Resizer](docs/lm-resizer-hero.png)
 
@@ -64,7 +64,7 @@ Les lanceurs de tests sont le cas inverse. Depuis la 0.2.7, ils sortent bruts, s
 | `bench/corpus/pytest_ok.txt` | `pytest`, `0` | 937 | 937 | lanceur de tests : brut |
 | `bench/corpus/git_log.txt` | `git log`, `0` | 2320 | 2320 | `git log` n'est réduit que par `exec`, en appel direct simple |
 
-Reproduisez une ligne avec `lm-resizer tool-output --command '<commande>' --exit-code <code> --input <fichier> --json` : le JSON donne `original_tokens`, `compressed_tokens` et `tokens_saved` avec `token_count_method: "exact"`. `--exit-code N` déclare le statut réel du producteur ; le texte n'est jamais utilisé pour le deviner. `tests/readme_example.rs` rejoue l'exemple et chaque ligne de ce tableau.
+Reproduisez une ligne avec `lm-resizer tool-output --command '<command>' --exit-code <code> --input <file> --json` : le JSON donne `original_tokens`, `compressed_tokens` et `tokens_saved` avec `token_count_method: "exact"`. `--exit-code N` déclare le statut réel du producteur ; le texte n'est jamais utilisé pour le deviner. `tests/readme_example.rs` rejoue l'exemple et chaque ligne de ce tableau.
 
 ## Pourquoi LM Resizer ? (face à un filtre de référence et à Headroom)
 
@@ -108,7 +108,7 @@ Rejeu (Headroom installé dans un environnement virtuel depuis `python-lock.txt`
 
 ~~~bash
 cargo build --release
-HEADROOM_PY=$PWD/hr/bin/python LM_RESIZER_BIN=target/release/lm-resizer bench/headroom-2026-10-19/rejouer.sh mon-rejeu
+HEADROOM_PY=$PWD/hr/bin/python LM_RESIZER_BIN=target/release/lm-resizer bench/headroom-2026-10-19/rejouer.sh replay-1
 ~~~
 
 Le script copie le corpus (`bench/headroom-2026-10-19/corpus/`, SHA-256 par cas dans `manifest.json`) sous `_qa/`, lance les trois outils avec `HOME` et `TMPDIR` isolés, affiche les trois totaux et le détail par cas, et n'écrit rien dans le checkout sans `--publier`. Détail : [`bench/headroom-2026-10-19/README.md`](bench/headroom-2026-10-19/README.md).
