@@ -22,7 +22,8 @@
 //!   `# objects:`, `# prefix:` (préfixe omis des cellules d'une colonne), `# every row:` et
 //!   `# default:` (paires `clé=valeur`), enfin `# rows:` (colonnes positionnelles) et une ligne par
 //!   objet : ses cellules positionnelles, puis `clé=valeur` pour chaque écart au défaut ;
-//!   `~` = clé absente ;
+//!   `~` = clé absente ; `= valeur` = élément gardé tel quel à sa place (pas un objet, ou clés
+//!   dans un ordre que la table ne peut pas rendre) ;
 //! - valeur : nombre (lexème d'origine), `true`/`false`/`null`, chaîne nue, sinon JSON standard
 //!   (chaîne entre guillemets, objet ou tableau minifié). Une chaîne n'est nue que si elle ne
 //!   peut se lire ni comme nombre, littéral ou absence, ni contenir un séparateur de la grammaire.
@@ -60,6 +61,7 @@ struct Legend {
     keyed: bool,
     objects: bool,
     prefixes: bool,
+    verbatim: bool,
 }
 
 impl Legend {
@@ -68,6 +70,7 @@ impl Legend {
         self.keyed |= other.keyed;
         self.objects |= other.objects;
         self.prefixes |= other.prefixes;
+        self.verbatim |= other.verbatim;
     }
 
     fn text(self) -> String {
@@ -83,6 +86,9 @@ impl Legend {
         }
         if self.prefixes {
             out.push_str(" \"# prefix\" columns omit that prefix.");
+        }
+        if self.verbatim {
+            out.push_str(" A row \"= …\" is an item kept as is.");
         }
         out
     }
@@ -147,29 +153,36 @@ fn header_start(output: &str) -> Option<usize> {
         .then_some(second)
 }
 
-pub fn contains_view(output: &str) -> bool {
-    header_start(output).is_some()
+/// Position de l'identifiant `tee` dans l'en-tête.
+fn recovery_id_range(output: &str) -> Option<std::ops::Range<usize>> {
+    let line_start = header_start(output)?;
+    let line_end = output[line_start..]
+        .find('\n')
+        .map_or(output.len(), |offset| line_start + offset);
+    let start = output[line_start..line_end]
+        .find(RECOVERY_PREFIX)
+        .map(|offset| line_start + offset + RECOVERY_PREFIX.len())?;
+    let end = output[start..line_end]
+        .find('.')
+        .map_or(line_end, |offset| start + offset);
+    Some(start..end)
+}
+
+/// Vrai si `output` porte la vue que `encode` a écrite pour ce `raw` : l'en-tête désigne alors
+/// exactement `tee_id(raw)`. Une sortie brute qui contient une ancienne vue (fichier relu,
+/// journal) n'en est pas une et ne doit jamais être réécrite.
+pub fn is_own_view(output: &str, raw: &str) -> bool {
+    output != raw
+        && recovery_id_range(output).is_some_and(|range| output[range] == tee_id(raw.as_bytes()))
 }
 
 /// Remplace l'identifiant `tee` de l'en-tête par celui que l'archive a réellement écrit (les
 /// octets archivés peuvent différer du texte décodé, par exemple une capture UTF-16).
 pub fn rebind_recovery(output: &mut String, id: &str) -> bool {
-    let Some(line_start) = header_start(output) else {
+    let Some(range) = recovery_id_range(output) else {
         return false;
     };
-    let line_end = output[line_start..]
-        .find('\n')
-        .map_or(output.len(), |offset| line_start + offset);
-    let Some(start) = output[line_start..line_end]
-        .find(RECOVERY_PREFIX)
-        .map(|offset| line_start + offset + RECOVERY_PREFIX.len())
-    else {
-        return false;
-    };
-    let end = output[start..line_end]
-        .find('.')
-        .map_or(line_end, |offset| start + offset);
-    output.replace_range(start..end, id);
+    output.replace_range(range, id);
     true
 }
 
@@ -202,15 +215,13 @@ fn block(value: &Value, depth: usize, legend: &mut Legend) -> String {
         }
         _ => unreachable!("block() reçoit un conteneur"),
     };
+    // Une table à clés exige des objets partout ; un tableau garde ses autres éléments tels quels.
     let rows: Option<Vec<Row>> = match value {
         Value::Object(map) => map
             .iter()
-            .map(|(key, value)| Some((Some(key), value.as_object()?)))
+            .map(|(key, value)| value.is_object().then_some((Some(key), value)))
             .collect(),
-        Value::Array(items) => items
-            .iter()
-            .map(|item| Some((None, item.as_object()?)))
-            .collect(),
+        Value::Array(items) => Some(items.iter().map(|item| (None, item)).collect()),
         _ => None,
     };
     let mut table_legend = Legend::default();
@@ -263,10 +274,36 @@ fn list_block(items: &[Value], depth: usize, legend: &mut Legend) -> String {
     out
 }
 
-/// Ordre commun des clés d'objets : chacun doit lister ses clés dans un ordre compatible, sinon
-/// la table ne pourrait pas le restituer.
-fn merged_keys<'a>(objects: impl Iterator<Item = &'a Map<String, Value>>) -> Option<Vec<&'a str>> {
+/// Ordre commun des clés des objets d'une table, et pour chaque élément s'il y entre : un objet
+/// dont les clés contredisent l'ordre déjà établi, ou un élément qui n'est pas un objet, reste
+/// tel quel (`= …`) à sa place.
+fn table_order<'a>(
+    items: impl Iterator<Item = Option<&'a Map<String, Value>>>,
+) -> (Vec<&'a str>, Vec<bool>) {
     let mut columns: Vec<&str> = Vec::new();
+    let mut fits = Vec::new();
+    for item in items {
+        let Some(object) = item else {
+            fits.push(false);
+            continue;
+        };
+        match merged_keys(std::iter::once(object), columns.clone()) {
+            Some(merged) => {
+                columns = merged;
+                fits.push(true);
+            }
+            None => fits.push(false),
+        }
+    }
+    (columns, fits)
+}
+
+/// Ordre commun des clés d'objets, à partir de `columns` : chacun doit lister ses clés dans un
+/// ordre compatible, sinon la table ne pourrait pas le restituer.
+fn merged_keys<'a>(
+    objects: impl Iterator<Item = &'a Map<String, Value>>,
+    mut columns: Vec<&'a str>,
+) -> Option<Vec<&'a str>> {
     for object in objects {
         let mut position = 0;
         for key in object.keys() {
@@ -319,7 +356,7 @@ fn flatten<'a>(
                     && is_flat_part(key)
                     && !keys.iter().any(|other| other.starts_with(&dotted))
             })
-            .and_then(|children| merged_keys(children.into_iter()))
+            .and_then(|children| merged_keys(children.into_iter(), Vec::new()))
             .filter(|sub| sub.iter().all(|k| is_flat_part(k)));
         match sub_keys {
             Some(sub) => {
@@ -377,8 +414,8 @@ fn common_prefix(cells: &[Option<&Value>]) -> Option<String> {
     (first[..cut].chars().count() >= MIN_PREFIX_CHARS).then(|| first[..cut].to_string())
 }
 
-/// Ligne de table : la clé de membre quand la table rend un objet, puis l'objet.
-type Row<'a> = (Option<&'a String>, &'a Map<String, Value>);
+/// Ligne de table : la clé de membre quand la table rend un objet, puis l'élément.
+type Row<'a> = (Option<&'a String>, &'a Value);
 
 /// Table d'objets ; `rows` porte la clé de membre quand la table rend un objet.
 fn table_block(rows: &[Row], depth: usize, legend: &mut Legend) -> Option<String> {
@@ -386,10 +423,19 @@ fn table_block(rows: &[Row], depth: usize, legend: &mut Legend) -> Option<String
         return None;
     }
     let keyed = rows[0].0.is_some();
-    let objects_only: Vec<&Map<String, Value>> = rows.iter().map(|(_, o)| *o).collect();
-    let keys = merged_keys(objects_only.iter().copied())?;
-    // `*` désigne la colonne des clés de membre : une clé littérale `*` serait ambiguë.
-    if keys.is_empty() || keys.contains(&KEY_COLUMN) {
+    let (keys, fits) = table_order(rows.iter().map(|(_, item)| item.as_object()));
+    let objects_only: Vec<&Map<String, Value>> = rows
+        .iter()
+        .zip(&fits)
+        .filter_map(|((_, item), fit)| item.as_object().filter(|_| *fit))
+        .collect();
+    // `*` désigne la colonne des clés de membre : une clé littérale `*` serait ambiguë. Une table
+    // à clés ne garde aucun membre tel quel.
+    if objects_only.len() < MIN_TABLE_ROWS
+        || (keyed && objects_only.len() != rows.len())
+        || keys.is_empty()
+        || keys.contains(&KEY_COLUMN)
+    {
         return None;
     }
     let mut columns: Vec<Vec<&str>> = Vec::new();
@@ -424,7 +470,7 @@ fn table_block(rows: &[Row], depth: usize, legend: &mut Legend) -> Option<String
             }
         }
         let token = column_token(path);
-        if counts[mode] == rows.len() && mode != "~" {
+        if counts[mode] == objects_only.len() && mode != "~" {
             roles.push(Role::Every(mode.to_string()));
             prefixes.push(None);
             continue;
@@ -509,7 +555,12 @@ fn table_block(rows: &[Row], depth: usize, legend: &mut Legend) -> Option<String
             .collect::<Vec<_>>()
             .join(" ")
     ));
-    for row in rows {
+    for (row, fit) in rows.iter().zip(&fits) {
+        let Some(object) = row.1.as_object().filter(|_| *fit) else {
+            legend.verbatim = true;
+            out.push_str(&format!("{pad}= {}\n", value_token(row.1)));
+            continue;
+        };
         let mut cells = Vec::new();
         let mut overrides = Vec::new();
         for ((path, role), (token, prefix)) in
@@ -518,7 +569,7 @@ fn table_block(rows: &[Row], depth: usize, legend: &mut Legend) -> Option<String
             let cell = if path.as_slice() == [KEY_COLUMN] {
                 key_cell(row)
             } else {
-                match (get_path(row.1, path), prefix) {
+                match (get_path(object, path), prefix) {
                     (Some(Value::String(text)), Some(prefix)) => {
                         value_token(&Value::String(text[prefix.len()..].to_string()))
                     }
@@ -857,6 +908,13 @@ fn read_table(lines: &mut Lines, depth: usize) -> Result<Value, String> {
             return Err("en-tête de table inattendu".into());
         }
         lines.next += 1;
+        if let Some(item) = line.strip_prefix("= ") {
+            if keyed {
+                return Err("élément tel quel dans une table à clés".into());
+            }
+            rows.push(whole_value(item)?);
+            continue;
+        }
         let mut rest = line;
         let mut member_key = None;
         let mut cells = Vec::with_capacity(positional.len());
@@ -1079,7 +1137,7 @@ mod tests {
 
     #[test]
     fn real_outputs_restore_and_keep_their_facts() {
-        let cases: [(&str, &[&str]); 6] = [
+        let cases: [(&str, &[&str]); 7] = [
             (
                 "cargo-metadata.json",
                 &[
@@ -1112,6 +1170,15 @@ mod tests {
                 &["postgres:15-alpine", "redis:7-alpine", "PG_MAJOR=15"],
             ),
             ("npm-ls.json", &["@colbymchenry/codegraph", "1.6.2"]),
+            (
+                "rg-json.ndjson",
+                &[
+                    "same data as the 104 JSON lines",
+                    "type=begin",
+                    "= {\"data\":{\"elapsed_total\"",
+                    "1445 52894",
+                ],
+            ),
             (
                 "ollama-generate.ndjson",
                 &[
@@ -1280,6 +1347,20 @@ mod tests {
     }
 
     #[test]
+    fn odd_items_stay_in_place_inside_a_table() {
+        let raw =
+            r#"[{"a":1,"b":2},{"a":3,"b":4},5,{"b":6,"a":7},{"a":8,"b":9},"x",{"a":10},null,[1]]"#;
+        let view = assert_restores(raw);
+        for line in ["= 5", r#"= {"b":6,"a":7}"#, "= x", "= null", "= [1]"] {
+            assert!(view.lines().any(|l| l == line), "{line}\n{view}");
+        }
+        assert!(view.contains("A row \"= …\" is an item kept as is."));
+        // Une table à clés ne garde aucun membre tel quel : ici, des membres ordinaires.
+        let view = assert_restores(r#"{"a":{"v":1},"b":{"v":2},"c":{"v":3},"d":5}"#);
+        assert!(!view.contains("= "), "{view}");
+    }
+
+    #[test]
     fn duplicate_keys_and_partial_documents_are_refused() {
         assert!(encode(r#"[{"a":1,"a":2},{"a":3},{"a":4}]"#).is_none());
         assert!(encode("{\"a\":1}\n{\"a\":2,\"a\":3}\n{\"a\":4}\n").is_none());
@@ -1297,12 +1378,24 @@ mod tests {
             "[FAIL] Command failed (exit code: 2)\n{}",
             encode(&raw).unwrap()
         );
-        assert!(contains_view(&output));
+        assert!(is_own_view(&output, &raw));
         assert!(rebind_recovery(&mut output, "0123456789ab"));
         assert!(output.contains("exact original: lm-resizer tee read 0123456789ab."));
-        assert!(!contains_view(
-            "plain text\nmore\n[lm-resizer compact JSON v1"
+        assert!(!is_own_view(
+            "plain text\nmore\n[lm-resizer compact JSON v1",
+            "x"
         ));
+    }
+
+    #[test]
+    fn a_saved_view_read_back_is_not_ours() {
+        // Contre-revue du 19/10 : une sortie brute qui contient une ancienne vue (relue par `cat`,
+        // copiée dans un journal) ne doit jamais voir son identifiant réécrit.
+        let raw = serde_json::to_string(&vec![json!({"k": "v", "n": 1}); 30]).unwrap();
+        let saved = encode(&raw).unwrap();
+        assert!(!is_own_view(&saved, &saved));
+        assert!(!is_own_view(&format!("{saved}trailing log line\n"), &saved));
+        assert!(!is_own_view(&saved, &(raw.clone() + " ")));
     }
 
     #[test]
@@ -1317,6 +1410,7 @@ mod tests {
             "a: -x\n",
             "- 1\nb: 2\n",
             "a:\n",
+            "# columns: * v\n# rows: * v\nk 1\n= 2\n",
         ] {
             assert!(decode(&format!("{header}{body}")).is_err(), "{body}");
         }

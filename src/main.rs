@@ -5674,12 +5674,12 @@ fn append_omitted(mut lines: Vec<String>, skipped: usize) -> String {
 fn attach_report_recovery(raw: &str, report: &mut ExecReport) -> Result<()> {
     report.tee_hint = tee_raw_output_if_useful(raw, &report.output)?;
     if let Some(hint) = &report.tee_hint {
-        if json_columns::contains_view(&report.output)
+        if json_columns::is_own_view(&report.output, raw)
             || !report.output.contains("lm-resizer tee read ")
         {
             append_recovery_instruction(&mut report.output, hint, raw);
         }
-    } else if json_columns::contains_view(&report.output) {
+    } else if json_columns::is_own_view(&report.output, raw) {
         drop_unrecoverable_json_view(&mut report.output, raw, report.exit_code);
         report.cache_keys.clear();
     } else {
@@ -5694,7 +5694,7 @@ fn attach_report_recovery(raw: &str, report: &mut ExecReport) -> Result<()> {
 /// Sans archive (`LM_RESIZER_TEE=0`, état non inscriptible), une vue JSON compacte annoncerait
 /// une commande `tee read` qui ne rendrait rien : la sortie redevient le brut.
 fn drop_unrecoverable_json_view(output: &mut String, raw: &str, exit_code: i32) {
-    if json_columns::contains_view(output) {
+    if json_columns::is_own_view(output, raw) {
         *output = raw.to_string();
         prepend_failure_status(output, exit_code);
     }
@@ -5702,8 +5702,9 @@ fn drop_unrecoverable_json_view(output: &mut String, raw: &str, exit_code: i32) 
 
 fn append_recovery_instruction(output: &mut String, hint: &str, raw: &str) {
     // Une vue JSON compacte porte la commande de récupération dans son en-tête : elle y
-    // désigne l'identifiant réellement archivé, sans ligne finale en double.
-    if json_columns::contains_view(output) {
+    // désigne l'identifiant réellement archivé, sans ligne finale en double. Seule la vue
+    // écrite pour ce brut est concernée, jamais un texte qui en contient une copie.
+    if json_columns::is_own_view(output, raw) {
         if let Some(id) = hint
             .strip_prefix("[raw: ")
             .and_then(|s| s.strip_suffix(']'))
