@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+import hashlib
+import json
+import os
+import pathlib
+import re
+import subprocess
+from headroom import expand_compacted
+from headroom.cache.compression_store import get_compression_store
+
+b=pathlib.Path(os.environ['OUT'])/'banc'; results=[]
+for name in ['json-jobs','json-search']:
+    raw=json.loads((b/'corpus'/(name+'.txt')).read_text())
+    recovered=expand_compacted((b/'bruts'/(name+'.headroom-agent.output.txt')).read_text())
+    results.append(dict(tool='headroom-agent',case=name,semantic_roundtrip_equal=raw==recovered,decoded_rows=len(recovered) if recovered else None))
+meta=json.loads((b/'bruts/json-jobs.lm-resizer.json').read_text())
+key=meta['cache_keys'][0]
+p=subprocess.run(['lm-resizer','retrieve',key],capture_output=True,check=True)
+raw=(b/'corpus/json-jobs.txt').read_bytes()
+(b/'bruts/lm-retrieve-json-jobs.txt').write_bytes(p.stdout)
+results.append(dict(tool='lm-resizer',case='json-jobs',hash=key,exact_bytes_equal=raw==p.stdout,raw_sha256=hashlib.sha256(raw).hexdigest(),recovered_sha256=hashlib.sha256(p.stdout).hexdigest()))
+(b/'recovery-results.json').write_text(json.dumps(results,indent=2))
+text=(b/'bruts/logs-incident.headroom-history-noML.output.txt').read_text()
+key=re.search('hash=([0-9a-f]+)',text)[1]
+entry=get_compression_store().retrieve(key)
+content=entry.original_content.encode() if entry else b''
+raw=(b/'corpus/logs-incident.txt').read_bytes()
+(b/'bruts/headroom-retrieve-logs-incident.txt').write_bytes(content)
+result=dict(tool='headroom-history-noML',case='logs-incident',hash=key,found=bool(entry),exact_bytes_equal=content==raw,original_sha256=hashlib.sha256(raw).hexdigest(),recovered_sha256=hashlib.sha256(content).hexdigest())
+(b/'headroom-recovery.json').write_text(json.dumps(result,indent=2))
+print(json.dumps(results)); print(json.dumps(result))
