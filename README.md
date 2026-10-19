@@ -15,7 +15,7 @@ On a benchmark of 61 command captures it saves a mean of **20.81%** of tokens (m
 Prebuilt binary for Linux and macOS:
 
 ~~~sh
-curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.6/install.sh -o install.sh && sh install.sh
+curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.sh -o install.sh && sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
 lm-resizer --version
 ~~~
@@ -23,7 +23,7 @@ lm-resizer --version
 Windows PowerShell:
 
 ~~~powershell
-irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.6/install.ps1 | iex
+irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.ps1 | iex
 ~~~
 
 The installer verifies the archive's SHA-256 checksum and binary version before placing `lm-resizer` in `~/.local/bin` by default. Prepared platforms are Linux x86_64, macOS x86_64/arm64 and Windows x86_64.
@@ -116,7 +116,7 @@ lm-resizer tee list
 lm-resizer tee read e3b0c44298fc
 ~~~
 
-`lm-resizer --version` reports `lm-resizer 0.2.6`. JSON recovery metadata uses a marker such as `[raw: e3b0c44298fc]`; the archives have a `.log` extension.
+`lm-resizer --version` reports `lm-resizer 0.2.7`. JSON recovery metadata uses a marker such as `[raw: e3b0c44298fc]`; the archives have a `.log` extension.
 
 ## Agent integrations
 
@@ -182,7 +182,7 @@ The build was checked on Linux x86_64 with Rust 1.95.0. Other platforms have not
 Download the public tagged sources (Bash or PowerShell). `lm-resizer` keeps its state in `~/lm-resizer`, so clone from another directory (for example `mkdir -p ~/src && cd ~/src` in Bash, or `New-Item -ItemType Directory -Force "$HOME\src" | Set-Location` in PowerShell) rather than from your home folder:
 
 ~~~sh
-git clone --branch v0.2.6 https://github.com/phuetz/lm-resizer.git
+git clone --branch v0.2.7 https://github.com/phuetz/lm-resizer.git
 cd lm-resizer
 ~~~
 
