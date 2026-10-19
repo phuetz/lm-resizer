@@ -9,7 +9,7 @@ Rejeu, tel quel, du banc de compression de la veille agentique d'octobre : même
   recopie en `.py` hors du checkout.
 - `corpus/` : les 10 cas et `manifest.json` (SHA-256 par cas, sondes).
 - `reference-veille/` : résultats publiés par la veille.
-- `resultats/<étiquette>/` : `binaire.txt` (chemin, version et SHA-256 du binaire mesuré), résultats par
+- `resultats/<étiquette>/` : `binaire.txt` (nom, version et SHA-256 du binaire mesuré), résultats par
   cas, résumé, récupérations (`recovery-results.json` de la veille, `tee-recovery.json` : relecture à
   l'octet par `lm-resizer tee read` de chaque sortie qui l'annonce), sorties de LM Resizer.
 
@@ -17,11 +17,12 @@ Rejeu, tel quel, du banc de compression de la veille agentique d'octobre : même
 LM_RESIZER_BIN=target/release/lm-resizer bench/headroom-2026-10-19/rejouer.sh <étiquette> [--publier]
 ```
 
-HOME et TMPDIR sont isolés sous `/data/patrice/DEV/_qa/lmr-json-reversible/banc-<étiquette>` ; une étiquette
-déjà employée est refusée. `HEADROOM_PY` désigne l'interpréteur Headroom (par défaut la venv de la veille).
-Sans `--publier`, rien n'est écrit dans le checkout.
+HOME et TMPDIR sont isolés sous `$QA_ROOT/banc-<étiquette>` (par défaut `_qa/headroom-2026-10-19/` du
+checkout, ignoré par git) ; une étiquette déjà employée est refusée. `HEADROOM_PY` (obligatoire) désigne
+l'interpréteur de la venv Headroom, installée depuis `python-lock.txt` ; ce chantier a réutilisé celle de la
+veille, sans la reconstruire. Sans `--publier`, rien n'est écrit dans le checkout.
 
-`binaire.txt` identifie le binaire par son SHA-256. Ses lignes `revision` et `arbre_modifie` décrivent le
+`binaire.txt` identifie le binaire par son nom et son SHA-256. Ses lignes `revision` et `arbre_modifie` décrivent le
 checkout d'où le lanceur est appelé, pas forcément la source du binaire : `avant-b2163b1` mesure un binaire
 compilé depuis `git archive b2163b1` (SHA-256 `9c5e7803…`, identique à une compilation du checkout propre).
 

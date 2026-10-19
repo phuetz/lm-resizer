@@ -6,25 +6,26 @@
 #   bench/headroom-2026-10-19/rejouer.sh <étiquette> [--publier]
 #
 # LM_RESIZER_BIN choisit le binaire mesuré (défaut : target/release/lm-resizer du checkout).
-# HEADROOM_PY désigne l'interpréteur où headroom-ai==0.41.0 est installé (python-lock.txt).
+# HEADROOM_PY (obligatoire) désigne l'interpréteur où headroom-ai==0.41.0 est installé
+# (python-lock.txt). QA_ROOT reçoit les copies de travail (défaut : _qa/ du checkout, ignoré).
+# TIKTOKEN_CACHE_DIR, s'il est défini, évite de retélécharger le vocabulaire o200k_base.
 set -euo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 REPO=$(cd -- "$HERE/../.." && pwd)
 LABEL=${1:?usage: rejouer.sh <étiquette> [--publier]}
 PUBLIER=${2:-}
 LMR_BIN=$(readlink -f "${LM_RESIZER_BIN:-$REPO/target/release/lm-resizer}")
-HEADROOM_PY=${HEADROOM_PY:-/data/patrice/DEV/_qa/veille-agentique-octobre/tools/headroom-venv/bin/python}
-QA=${QA:-/data/patrice/DEV/_qa/lmr-json-reversible/banc-$LABEL}
+: "${HEADROOM_PY:?HEADROOM_PY doit désigner le python de la venv Headroom}"
+QA=${QA_ROOT:-$REPO/_qa/headroom-2026-10-19}/banc-$LABEL
 test ! -e "$QA" || { echo "refus : $QA existe déjà, choisir une autre étiquette" >&2; exit 2; }
 mkdir -p "$QA/bin" "$QA/home" "$QA/tmp" "$QA/banc/bruts" "$QA/banc/corpus" "$QA/scripts"
 cp -- "$HERE/corpus/"* "$QA/banc/corpus/"
 for script in compression recovery; do cp -- "$HERE/scripts/$script.py.txt" "$QA/scripts/$script.py"; done
 ln -s -- "$LMR_BIN" "$QA/bin/lm-resizer"
 export OUT=$QA HOME=$QA/home TMPDIR=$QA/tmp PATH=$QA/bin:$PATH
-export TIKTOKEN_CACHE_DIR=${TIKTOKEN_CACHE_DIR:-/data/patrice/DEV/_qa/veille-agentique-octobre/cache/tiktoken}
 export HEADROOM_OFFLINE=1 HF_HUB_OFFLINE=1 HEADROOM_TELEMETRY=off HEADROOM_BEACON=off DO_NOT_TRACK=1
 {
-  printf 'binaire: %s\n' "$LMR_BIN"
+  printf 'binaire: %s\n' "$(basename -- "$LMR_BIN")"
   printf 'version: %s\n' "$(lm-resizer --version)"
   printf 'sha256: %s\n' "$(sha256sum "$LMR_BIN" | cut -d' ' -f1)"
   printf 'revision: %s\n' "$(git -C "$REPO" rev-parse HEAD)"
