@@ -10,7 +10,7 @@ Si le téléchargement PowerShell échoue avec une erreur Schannel, Node.js peut
 télécharger le script avec son propre moteur TLS. Dans PowerShell ou cmd.exe :
 
 ```text
-node -e "require('https').get('https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.ps1',{rejectUnauthorized:true},r=>{if(r.statusCode!==200)throw Error('HTTP '+r.statusCode);r.pipe(require('fs').createWriteStream('lm-install-0.2.6.ps1',{flags:'wx'}));}).on('error',e=>{throw e;})"
+node -e "require('https').get('https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.ps1',{rejectUnauthorized:true},r=>{if(r.statusCode!==200)throw Error('HTTP '+r.statusCode);r.pipe(require('fs').createWriteStream('lm-install-0.2.7.ps1',{flags:'wx'}));}).on('error',e=>{throw e;})"
 powershell -NoProfile -ExecutionPolicy Bypass -File .\lm-install-0.2.7.ps1
 ```
 

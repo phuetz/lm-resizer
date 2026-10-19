@@ -46,4 +46,19 @@ for (const file of ['README.md', 'README.fr.md']) {
     }
   }
 }
+// Windows Node fallback: the script it writes is the script PowerShell runs, at the released version
+// (0.2.7 preparation changed the URL and `-File` but left `createWriteStream('lm-install-0.2.6.ps1')`).
+{
+  const version = fs.readFileSync('Cargo.toml', 'utf8').match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+  assert.ok(version, 'Cargo.toml: package version required');
+  const doc = fs.readFileSync('docs/WINDOWS.md', 'utf8');
+  const written = [...doc.matchAll(/createWriteStream\('([^']+)'/g)].map(m => m[1]);
+  const run = [...doc.matchAll(/-File \.\\(lm-install-[^\s`]+\.ps1)/g)].map(m => m[1]);
+  assert.ok(written.length > 0, 'docs/WINDOWS.md: Node fallback missing');
+  assert.deepEqual(run, written, 'docs/WINDOWS.md: the Node fallback must run the file it wrote');
+  for (const name of written) assert.equal(name, `lm-install-${version}.ps1`, `docs/WINDOWS.md: ${name} is not ${version}`);
+  for (const m of doc.matchAll(/phuetz\/lm-resizer\/v([0-9.]+)\//g)) {
+    assert.equal(m[1], version, `docs/WINDOWS.md: URL pinned to v${m[1]}, Cargo.toml is ${version}`);
+  }
+}
 console.log('Source install documentation: Rustup, clone, prerequisites, samples, Bash and PowerShell checked');
