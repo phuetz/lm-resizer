@@ -22,6 +22,9 @@ La 0.2.6 est publiée (tag `v0.2.6`, 12 octobre). Cette version change le rendu 
 - **61 captures rejouées avec le binaire 0.2.7** (`bench/real/rejouer.sh --sans-headroom`, 19/10) : médiane **0 %**, moyenne **20,81 %** (20,806264519834684 %), 34/61 vues égales à la référence, 61/61 bruts récupérés et codes conservés, comme le 15/10. Le script sort toujours en code 1 sur les seuils de la 0.2.6 (4,87 % / 27,60 %), laissés inchangés.
 - `tests/readme_example.rs` rejoue l'exemple de « See it work » et chaque ligne de son tableau, en anglais et en français : le tableau publié avec la 0.2.6 (`cargo_ok` 24, `cargo_fail` 80, `pytest_ok` 17 jetons) ne correspondait plus au binaire et rien ne le détectait.
 
+### Sécurité (audit du 21 octobre 2026)
+- **Le proxy refuse les pages web d'une autre origine** (C1, moyenne) : le garde `require_local_host` ne lisait que `Host` ; une page de n'importe quel site qui visait `http://127.0.0.1:8787` envoyait `Host: 127.0.0.1:8787` et faisait partir un POST `text/plain` ou multipart (sans pré-vol) chez le fournisseur avec la clé du proxy, sur toute route `/v1/*`, ainsi qu'une montée WebSocket relue. Désormais 403 pour tout `Origin` autre que l'origine boucle locale du proxy (`null` compris) et pour `Sec-Fetch-Site: cross-site|same-site`, sur toutes les routes. Les agents, SDK et curl n'envoient pas `Origin`. Tests : `tests/proxy_security.rs`.
+
 ### Distribution
 - La dépendance `lm-resizer-core` de la crate `lm-resizer` porte aussi sa version (`version = "0.2.7"` à côté de `path`) : sans elle, `cargo package -p lm-resizer` refusait le manifeste (« all dependencies must have a version requirement specified when packaging »). `cargo package -p lm-resizer-core -p lm-resizer --no-verify` passe ; aucune des deux crates n'est publiée sur crates.io.
 - Notes de version : [`docs/RELEASE-NOTES-0.2.7.md`](docs/RELEASE-NOTES-0.2.7.md).

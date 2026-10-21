@@ -1434,6 +1434,8 @@ struct AppState {
     dashboard_enabled: bool,
     /// Adresse d'écoute à laquelle `Host` doit correspondre (anti rebinding DNS).
     host_guard: Option<SocketAddr>,
+    /// Adresse d'écoute : la seule origine de navigateur admise est celle du proxy lui-même.
+    bind: SocketAddr,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -10213,6 +10215,7 @@ async fn run_http(
         dashboard_enabled,
         // Hors boucle locale explicitement voulue, les noms d'hôte légitimes sont inconnus.
         host_guard: (!allow_non_loopback).then_some(bind),
+        bind,
     });
     let app = Router::new()
         .route("/health", get(|| async { Json(json!({"ok": true})) }))
@@ -10276,13 +10279,64 @@ fn host_name(value: &str) -> &str {
     })
 }
 
-/// Refuse une requête dont `Host` n'est pas la boucle locale ou l'adresse d'écoute : une page
-/// web qui rebinde son nom DNS vers 127.0.0.1 joindrait sinon le proxy depuis le navigateur.
+/// `Origin` désigne le proxy lui-même : `http`, port d'écoute, boucle locale ou adresse d'écoute.
+/// `null` (iframe sandboxée, fichier local) ne l'est jamais.
+fn is_own_origin(origin: &axum::http::HeaderValue, bind: SocketAddr) -> bool {
+    let Some(uri) = origin
+        .to_str()
+        .ok()
+        .and_then(|origin| origin.parse::<axum::http::Uri>().ok())
+    else {
+        return false;
+    };
+    uri.scheme_str() == Some("http")
+        && uri.port_u16() == Some(bind.port())
+        && uri.host().is_some_and(|host| {
+            let name = host
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .to_ascii_lowercase();
+            name == "localhost"
+                || name
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|ip| ip.is_loopback() || ip == bind.ip())
+        })
+}
+
+/// Requête qu'un navigateur envoie pour le compte d'une page d'une autre origine : `Origin`
+/// présent et étranger (envoyé sur tout POST inter-origines et toute montée WebSocket), ou
+/// `Sec-Fetch-Site: cross-site|same-site`. Les agents, SDK et curl n'envoient ni l'un ni l'autre.
+fn is_foreign_browser_request(headers: &axum::http::HeaderMap, bind: SocketAddr) -> bool {
+    let foreign_origin = headers
+        .get(axum::http::header::ORIGIN)
+        .is_some_and(|origin| !is_own_origin(origin, bind));
+    let foreign_site = headers
+        .get("sec-fetch-site")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|site| {
+            site.eq_ignore_ascii_case("cross-site") || site.eq_ignore_ascii_case("same-site")
+        });
+    foreign_origin || foreign_site
+}
+
+/// Refuse (403) une requête qu'une page web d'une autre origine fait envoyer au navigateur : elle
+/// vise `http://127.0.0.1:<port>`, donc `Host` est local, et partirait chez le fournisseur avec la
+/// clé du proxy (audit de sécurité du 21/10/2026, C1). Refuse aussi (421) une requête dont `Host`
+/// n'est pas la boucle locale ou l'adresse d'écoute : une page web qui rebinde son nom DNS vers
+/// 127.0.0.1 joindrait sinon le proxy depuis le navigateur. Toutes les routes passent ici, montée
+/// WebSocket comprise.
 async fn require_local_host(
     State(state): State<Arc<AppState>>,
     request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> Response {
+    if is_foreign_browser_request(request.headers(), state.bind) {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            Json(json!({"error": "cross-origin request refused: web pages cannot use this proxy"})),
+        )
+            .into_response();
+    }
     let Some(bind) = state.host_guard else {
         return next.run(request).await;
     };

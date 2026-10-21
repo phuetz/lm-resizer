@@ -57,7 +57,13 @@ used (decision of 10 October 2026); an archive in that state is still refused.
 
 The local proxy (`serve`, `wrap`) has no client authentication. It listens on loopback only
 unless `--allow-non-loopback` is given, answers only requests whose `Host` is local, and
-follows no upstream redirect. Any local account that can reach the port can still use the
+follows no upstream redirect. It refuses (403) every request that a browser sends on behalf of a
+web page from another origin: an `Origin` header other than the proxy's own loopback origin
+(`http://127.0.0.1:<port>`, `http://localhost:<port>`), including `Origin: null`, or
+`Sec-Fetch-Site: cross-site` / `same-site`, on every route including the WebSocket upgrade.
+Before 0.2.7 a page that addressed `http://127.0.0.1:8787` sent a local `Host` and could make
+the proxy spend the upstream key (security audit of 21 October 2026). Agents, SDKs and `curl`
+send no `Origin` and are unaffected. Any local account that can reach the port can still use the
 upstream key it holds: do not run it on a shared machine. Give the key through
 `LM_RESIZER_API_KEY` or `--api-key-file`, never on the command line. On Unix, the key
 file is refused if any group or other permission is set (`mode & 0o077 != 0`).
