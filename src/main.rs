@@ -5700,11 +5700,11 @@ fn append_omitted(mut lines: Vec<String>, skipped: usize) -> String {
 fn attach_report_recovery(raw: &str, report: &mut ExecReport) -> Result<()> {
     report.tee_hint = tee_raw_output_if_useful(raw, &report.output)?;
     if let Some(hint) = &report.tee_hint {
-        if json_columns::is_own_view(&report.output, raw)
-            || !report.output.contains("lm-resizer tee read ")
-        {
-            append_recovery_instruction(&mut report.output, hint, raw);
-        }
+        // Le rappel dépend de l'archive écrite, jamais du texte de la vue : une ligne de la
+        // commande contenant `lm-resizer tee read ` supprimait le vrai pointeur (audit du
+        // 21/10/2026, C5). La vue JSON qui porte son propre rappel est traitée dans
+        // `append_recovery_instruction`.
+        append_recovery_instruction(&mut report.output, hint, raw);
     } else if json_columns::is_own_view(&report.output, raw) {
         drop_unrecoverable_json_view(&mut report.output, raw, report.exit_code);
         report.cache_keys.clear();
