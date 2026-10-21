@@ -243,12 +243,19 @@ fn browser_requests_from_another_origin_never_reach_the_upstream() {
             "/v1/messages",
             "Origin: http://localhost:3000\r\nContent-Type: text/plain",
         ),
+        // Autre adresse de boucle locale, même port : un autre service local, pas le proxy
+        // (contre-revue Qwen3.8 du 21/10).
+        (
+            "/v1/messages",
+            "Origin: http://127.0.0.7:{port}\r\nContent-Type: text/plain",
+        ),
         // iframe sandboxée, fichier local.
         ("/v1/messages", "Origin: null\r\nContent-Type: text/plain"),
         ("/v1/messages", "Sec-Fetch-Site: cross-site\r\nContent-Type: text/plain"),
     ];
     let mut wrong = Vec::new();
     for (path, headers) in cases {
+        let headers = headers.replace("{port}", &port.to_string());
         let response = request(
             port,
             &format!("POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{headers}"),

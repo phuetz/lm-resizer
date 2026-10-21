@@ -69,7 +69,7 @@ for file in *.tar.gz *.zip SHA256SUMS; do
   [ -f "$file" ] || continue
   openssl dgst -sha256 -sign "$private" -out "$file.sig" "$file"
   openssl dgst -sha256 -verify "$work/release-key.pem" -signature "$file.sig" "$file" >/dev/null 2>&1 || {
-    echo "$file.sig does not verify with the key of $installer: wrong private key?" >&2
+    echo "$file.sig does not verify with the key of $installer: wrong private key, or that installer carries another public key (scripts/set-release-key.sh)?" >&2
     rm -f "$file.sig"
     exit 1
   }

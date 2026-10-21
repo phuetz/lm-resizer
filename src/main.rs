@@ -10279,8 +10279,9 @@ fn host_name(value: &str) -> &str {
     })
 }
 
-/// `Origin` désigne le proxy lui-même : `http`, port d'écoute, boucle locale ou adresse d'écoute.
-/// `null` (iframe sandboxée, fichier local) ne l'est jamais.
+/// `Origin` désigne le proxy lui-même : `http`, port d'écoute, `localhost` ou l'adresse d'écoute
+/// exacte. Une autre adresse de boucle locale sur le même port est un autre service (contre-revue
+/// du 21/10/2026) ; `null` (iframe sandboxée, fichier local) n'est jamais le proxy.
 fn is_own_origin(origin: &axum::http::HeaderValue, bind: SocketAddr) -> bool {
     let Some(uri) = origin
         .to_str()
@@ -10299,13 +10300,14 @@ fn is_own_origin(origin: &axum::http::HeaderValue, bind: SocketAddr) -> bool {
             name == "localhost"
                 || name
                     .parse::<std::net::IpAddr>()
-                    .is_ok_and(|ip| ip.is_loopback() || ip == bind.ip())
+                    .is_ok_and(|ip| ip == bind.ip())
         })
 }
 
 /// Requête qu'un navigateur envoie pour le compte d'une page d'une autre origine : `Origin`
 /// présent et étranger (envoyé sur tout POST inter-origines et toute montée WebSocket), ou
-/// `Sec-Fetch-Site: cross-site|same-site`. Les agents, SDK et curl n'envoient ni l'un ni l'autre.
+/// `Sec-Fetch-Site: cross-site|same-site`. Les agents, SDK et curl n'envoient ni l'un ni l'autre ;
+/// `Sec-Fetch-Site: none` est une adresse tapée ou un favori, voulus par l'utilisateur.
 fn is_foreign_browser_request(headers: &axum::http::HeaderMap, bind: SocketAddr) -> bool {
     let foreign_origin = headers
         .get(axum::http::header::ORIGIN)

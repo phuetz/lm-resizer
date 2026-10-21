@@ -106,6 +106,14 @@ whose installers carry no key, or two different keys. Without the `.sig`
 assets, both installers refuse the release: a forgotten signature is visible
 at the first installation test.
 
+Changing or revoking the key: create a new pair, run `scripts/set-release-key.sh`
+with the new public key, publish its fingerprint outside GitHub, and sign the
+next release with it. The installer of each tag keeps the key it was released
+with, so old tags keep verifying their own archives; immutable releases keep
+those archives from being replaced. If the private key leaks, say so outside
+GitHub with the new fingerprint, and treat any release signed after the leak
+as untrusted until it is re-signed with the new key.
+
 The Linux x86_64 archive is built by `scripts/build-linux-static.sh` (static
 musl binary built in an Alpine container, needs Docker) and packaged with
 `LM_RESIZER_BINARY=… LM_RESIZER_REQUIRE_STATIC=1 scripts/package-release.sh`,
