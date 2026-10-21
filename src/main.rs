@@ -2632,6 +2632,14 @@ fn open_private_append(path: &Path) -> std::io::Result<std::fs::File> {
     }
 }
 
+/// Remplace le contenu de `path` par `bytes`, avec les contrôles d'[`open_private_append`] :
+/// créé en 0600, jamais à travers un lien, mode trop ouvert resserré.
+fn write_private_state(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut file = open_private_append(path)?;
+    file.set_len(0)?;
+    file.write_all(bytes)
+}
+
 /// Refus d'un fichier d'état : erreur `PermissionDenied` sans code système, qui nomme le fichier.
 #[cfg(unix)]
 fn refused_state_file(path: &Path, why: &str) -> std::io::Error {
@@ -7464,15 +7472,21 @@ fn run_learn(
         let learning_dir = project_dir.join(".lm-resizer").join("learning");
         std::fs::create_dir_all(&learning_dir)?;
         let path = learning_dir.join("recommendations.json");
+        // L'historique est global (tous les projets) et garde les commandes en clair : seuls ses
+        // agrégats par filtre, ceux du Markdown, entrent dans le projet (audit du 21/10/2026, C4).
+        let mut project_history = exec_history.clone();
+        if let Some(map) = project_history.as_object_mut() {
+            map.remove("by_command");
+        }
         let memory = json!({
             "generated_at_unix": unix_timestamp(),
             "discover": discover,
-            "exec_history": exec_history,
+            "exec_history": project_history,
             "recommendations": recommendations,
         });
-        std::fs::write(&path, serde_json::to_string_pretty(&memory)?)?;
+        write_private_state(&path, serde_json::to_string_pretty(&memory)?.as_bytes())?;
         let markdown_path = learning_dir.join("AGENT_RECOMMENDATIONS.md");
-        std::fs::write(&markdown_path, &markdown)?;
+        write_private_state(&markdown_path, markdown.as_bytes())?;
         memory_file = Some(path.display().to_string());
     }
 
