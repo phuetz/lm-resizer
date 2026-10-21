@@ -135,7 +135,16 @@ environment. Prefer npm trusted publishing/OIDC with provenance enabled. Token
 publishing is supported only as a fallback for repositories that have not enabled
 trusted publishing yet.
 
-Release packaging writes `dist/SHA256SUMS` for public artifact verification.
+Each release archive is signed by the maintainer with a key held outside GitHub (RSA-3072,
+PKCS#1 v1.5 over SHA-256, `scripts/sign-release.sh`), and `install.sh` and `install.ps1` refuse an
+archive whose `.sig` does not verify with the public key written in them, before extracting or
+running anything. The `.sha256` files and `SHA256SUMS` come from the same release as the archives:
+they detect a damaged download, not a replaced archive, since whoever can replace one release asset
+can replace the other (security audit of 21 October 2026). The public key in the installers is
+only as trustworthy as the tag they are fetched from: release tags `v*` are meant to be protected
+and releases immutable (docs/RELEASE.md). Its SHA-256 fingerprint is published outside GitHub.
+Manual check of an archive: `openssl dgst -sha256 -verify release-key.pem -signature ARCHIVE.sig ARCHIVE`,
+where `release-key.pem` wraps the `release_key` value of `install.sh` in PEM lines.
 Windows binaries are unsigned unless maintainers run
 `scripts/sign-windows-release.ps1` with a real code-signing certificate.
 

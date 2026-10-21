@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install a prebuilt, checksum-verified lm-resizer binary. No Rust toolchain needed.
+# Install a prebuilt lm-resizer binary, signed by the maintainer. No Rust toolchain needed.
 set -eu
 
 version="${LM_RESIZER_VERSION:-0.2.7}"
@@ -15,6 +15,23 @@ case "$os:$arch" in
   Darwin:arm64) platform=darwin-arm64 ;;
   *) echo "unsupported platform: $os/$arch" >&2; exit 2 ;;
 esac
+
+# Public key of the release signatures (RSA-3072, PKCS#1 v1.5 over SHA-256), base64 DER
+# SubjectPublicKeyInfo. The maintainer holds the private key outside GitHub and signs each
+# archive before publishing the release (docs/RELEASE.md). The .sha256 file comes from the same
+# release as the archive: it detects a damaged download, not a replaced one. Only this signature
+# ties the archive to the maintainer. Set by scripts/set-release-key.sh; same key in install.ps1.
+release_key=''
+if [ -z "$release_key" ]; then
+  echo "this copy of install.sh carries no release signing key: it cannot verify any archive." >&2
+  echo "Use the install.sh of a published release tag, or build from source (see the README)." >&2
+  exit 1
+fi
+if ! command -v openssl >/dev/null 2>&1; then
+  echo "openssl is required to verify the release signature." >&2
+  echo "Install it first, for example: apt-get install -y openssl (Debian/Ubuntu) or apk add openssl (Alpine)." >&2
+  exit 1
+fi
 
 archive="lm-resizer-$version-$platform.tar.gz"
 base="${LM_RESIZER_RELEASE_BASE_URL:-https://github.com/phuetz/lm-resizer/releases/download/v$version}"
@@ -38,6 +55,7 @@ fetch() {
 }
 fetch "$base/$archive" "$tmp/$archive" || { echo "download failed: $base/$archive" >&2; exit 1; }
 fetch "$base/$archive.sha256" "$tmp/$archive.sha256" || { echo "download failed: $base/$archive.sha256" >&2; exit 1; }
+fetch "$base/$archive.sig" "$tmp/$archive.sig" || { echo "download failed: $base/$archive.sig (unsigned archive)" >&2; exit 1; }
 expected=""
 named=""
 read -r expected named < "$tmp/$archive.sha256" || true
@@ -65,6 +83,16 @@ else
 fi
 if [ "$actual" != "$expected" ]; then
   echo "SHA-256 mismatch for $archive" >&2
+  exit 1
+fi
+# Before extracting or running anything from the archive.
+{
+  echo "-----BEGIN PUBLIC KEY-----"
+  printf '%s\n' "$release_key" | fold -w 64
+  echo "-----END PUBLIC KEY-----"
+} > "$tmp/release-key.pem"
+if ! openssl dgst -sha256 -verify "$tmp/release-key.pem" -signature "$tmp/$archive.sig" "$tmp/$archive" >"$tmp/verify.log" 2>&1; then
+  echo "signature verification failed for $archive: it was not signed by the lm-resizer release key" >&2
   exit 1
 fi
 

@@ -26,7 +26,7 @@ Windows PowerShell :
 irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.ps1 | iex
 ~~~
 
-L'installeur vérifie la somme SHA-256 de l'archive et la version du binaire avant de poser `lm-resizer` dans `~/.local/bin` par défaut. Plateformes préparées : Linux x86_64, macOS x86_64/arm64 et Windows x86_64.
+L'installeur vérifie la signature de l'archive avec la clé du mainteneur écrite dans l'installeur (`openssl` est nécessaire sous Linux et macOS), puis sa somme SHA-256 et la version du binaire, avant de poser `lm-resizer` dans `~/.local/bin` par défaut. La somme seule, servie par la même release que l'archive, ne verrait pas une archive remplacée. Plateformes préparées : Linux x86_64, macOS x86_64/arm64 et Windows x86_64.
 
 Sur Linux et macOS, l'installeur affiche la ligne à ajouter quand `~/.local/bin` n'est pas dans le `PATH` ; pour la rendre permanente sous Bash, lancez `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc` (`~/.zshrc` pour zsh) puis ouvrez un nouveau terminal. L'installeur Windows met à jour le `PATH` utilisateur. `LM_RESIZER_INSTALL_DIR` permet de choisir un autre répertoire. Pour désinstaller un binaire précompilé, retirez-le de ce répertoire. [Windows : repli TLS, PowerShell 5.1 et récupération exacte](docs/WINDOWS.md).
 

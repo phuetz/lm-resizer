@@ -72,6 +72,67 @@ if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne [Runtime.In
   throw "Only Windows x86_64 is supported"
 }
 
+# Public key of the release signatures (RSA-3072, PKCS#1 v1.5 over SHA-256), base64 DER
+# SubjectPublicKeyInfo: same key as install.sh, set by scripts/set-release-key.sh. The maintainer
+# holds the private key outside GitHub (docs/RELEASE.md). The .sha256 file comes from the same
+# release as the archive: it detects a damaged download, not a replaced one. Only this signature
+# ties the archive to the maintainer.
+$releaseKey = ''
+if (-not $releaseKey) {
+  throw "This copy of install.ps1 carries no release signing key: it cannot verify any archive. Use the install.ps1 of a published release tag, or build from source (see the README)."
+}
+
+# LM_RESIZER_SIGNATURE_HELPER_START
+function Test-LmResizerReleaseSignature {
+  param(
+    [Parameter(Mandatory = $true)][string]$Key,
+    [Parameter(Mandatory = $true)][byte[]]$Data,
+    [Parameter(Mandatory = $true)][byte[]]$Signature
+  )
+  # Windows PowerShell 5.1 (.NET Framework) has no ImportSubjectPublicKeyInfo: the modulus and
+  # exponent are read from the DER SubjectPublicKeyInfo here.
+  $der = [Convert]::FromBase64String($Key)
+  function Read-Der([int]$Offset, [int]$Tag) {
+    if ($Offset + 1 -ge $der.Length -or $der[$Offset] -ne $Tag) { throw "Invalid release signing key" }
+    $length = [int]$der[$Offset + 1]
+    $start = $Offset + 2
+    if ($length -ge 0x80) {
+      $count = $length - 0x80
+      if ($count -lt 1 -or $count -gt 3) { throw "Invalid release signing key" }
+      $length = 0
+      for ($i = 0; $i -lt $count; $i++) { $length = $length * 256 + $der[$start + $i] }
+      $start += $count
+    }
+    if ($length -lt 1 -or $start + $length -gt $der.Length) { throw "Invalid release signing key" }
+    return @($start, $length)
+  }
+  $spki = Read-Der 0 0x30
+  $algorithm = Read-Der $spki[0] 0x30
+  $rsaOid = @(0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01)
+  for ($i = 0; $i -lt $rsaOid.Length; $i++) {
+    if ($der[$algorithm[0] + $i] -ne $rsaOid[$i]) { throw "The release signing key is not an RSA key" }
+  }
+  $bits = Read-Der ($algorithm[0] + $algorithm[1]) 0x03
+  $rsaKey = Read-Der ($bits[0] + 1) 0x30
+  $modulus = Read-Der $rsaKey[0] 0x02
+  $exponent = Read-Der ($modulus[0] + $modulus[1]) 0x02
+  # A DER integer whose top bit is set starts with a zero byte.
+  $start = $modulus[0]
+  $length = $modulus[1]
+  while ($length -gt 1 -and $der[$start] -eq 0) { $start++; $length-- }
+  $parameters = New-Object Security.Cryptography.RSAParameters
+  $parameters.Modulus = [byte[]]$der[$start..($start + $length - 1)]
+  $parameters.Exponent = [byte[]]$der[$exponent[0]..($exponent[0] + $exponent[1] - 1)]
+  $rsa = [Security.Cryptography.RSA]::Create()
+  try {
+    $rsa.ImportParameters($parameters)
+    return $rsa.VerifyData($Data, $Signature, [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+  } finally {
+    $rsa.Dispose()
+  }
+}
+# LM_RESIZER_SIGNATURE_HELPER_END
+
 $archive = "lm-resizer-$version-windows-x86_64.zip"
 $base = if ($env:LM_RESIZER_RELEASE_BASE_URL) {
   $env:LM_RESIZER_RELEASE_BASE_URL.TrimEnd('/')
@@ -94,7 +155,7 @@ try {
         Invoke-WebRequest -UseBasicParsing -Uri "$base/$Name" -OutFile $Destination
       } catch {
         $node = Get-Command node -ErrorAction SilentlyContinue
-        if (-not $node) { throw "HTTPS download failed. Use Node.js or download the archive and .sha256 on another machine, then set LM_RESIZER_RELEASE_BASE_URL to their local folder. $($_.Exception.Message)" }
+        if (-not $node) { throw "HTTPS download failed. Use Node.js or download the archive, its .sha256 and its .sig on another machine, then set LM_RESIZER_RELEASE_BASE_URL to their local folder. $($_.Exception.Message)" }
         Write-Warning "PowerShell HTTPS failed; retrying with Node.js certificate validation enabled."
         $download = @'
 const https = require('https'), fs = require('fs');
@@ -138,6 +199,15 @@ get(url, 5);
     $sha.Dispose()
   }
   if ($actual -ne $expected) { throw "SHA-256 mismatch for $archive" }
+  # Before extracting or running anything from the archive.
+  $signatureFile = "$zip.sig"
+  Get-ReleaseAsset "$archive.sig" $signatureFile
+  try {
+    $signed = Test-LmResizerReleaseSignature -Key $releaseKey -Data ([IO.File]::ReadAllBytes($zip)) -Signature ([IO.File]::ReadAllBytes($signatureFile))
+  } catch {
+    throw "Signature verification failed for ${archive}: $($_.Exception.Message)"
+  }
+  if (-not $signed) { throw "Signature verification failed for ${archive}: it was not signed by the lm-resizer release key" }
 
   $unpack = Join-Path $tmp "unpacked"
   # Windows PowerShell 5.1: Assembly.Load with a partial name cannot resolve

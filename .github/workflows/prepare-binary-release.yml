@@ -176,4 +176,4 @@ jobs:
           fi
           gh release create "$RELEASE_TAG" dist/*.tar.gz dist/*.zip dist/*.sha256 dist/SHA256SUMS \
             --draft --verify-tag --title "lm-resizer $RELEASE_TAG" \
-            --notes "Binary archives and SHA-256 checksums. Publish this draft only after review."
+            --notes "Binary archives and SHA-256 checksums. Sign them outside GitHub with scripts/sign-release.sh (docs/RELEASE.md), then publish this draft only after review: the installers refuse unsigned archives."

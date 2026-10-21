@@ -16,13 +16,27 @@ mkdir -p "$tmp/release" "$tmp/bad" "$tmp/wrong-name" "$tmp/wrong-version" "$tmp/
 cp "$source_dir/$archive" "$source_dir/$archive.sha256" "$tmp/release/"
 cp "$source_dir/$archive" "$source_dir/$archive.sha256" "$tmp/bad/"
 
+# Archives signed by a throwaway key, written into a copy of the installer: the real key never
+# leaves the maintainer, and the repository installer is never modified.
+openssl genrsa -out "$tmp/release.key" 3072 2>/dev/null
+openssl rsa -in "$tmp/release.key" -pubout -out "$tmp/release.pub" 2>/dev/null
+openssl genrsa -out "$tmp/other.key" 3072 2>/dev/null
+cp "$root/install.sh" "$root/install.ps1" "$tmp/"
+sh "$root/scripts/set-release-key.sh" "$tmp/release.pub" "$tmp/install.sh" "$tmp/install.ps1" >/dev/null
+sign_archive() {
+  openssl dgst -sha256 -sign "${2:-$tmp/release.key}" -out "$1/$archive.sig" "$1/$archive"
+}
+sh "$root/scripts/sign-release.sh" --key "$tmp/release.key" --dir "$tmp/release" \
+  --installer "$tmp/install.sh" >/dev/null
+cp "$tmp/release/$archive.sig" "$tmp/bad/"
+
 run_installer() {
   release_dir="$1"
   test_path="${2:-/usr/bin:/bin}"
   env -i HOME="$tmp/home" PATH="$test_path" LM_RESIZER_VERSION="$version" \
     LM_RESIZER_RELEASE_BASE_URL="file://$release_dir" \
     LM_RESIZER_INSTALL_DIR="$tmp/bin" bash -o pipefail -c \
-    'curl -fsSL "$1" | sh' _ "file://$root/install.sh"
+    'curl -fsSL "$1" | sh' _ "file://$tmp/install.sh"
 }
 
 if PATH=/usr/bin:/bin command -v cargo >/dev/null 2>&1; then
@@ -80,9 +94,21 @@ printf 'tampered\n' > "$tmp/repacked/$folder/TAMPERED"
 tar -C "$tmp/repacked" -czf "$tmp/bad/$archive" "$folder"
 expect_rejected 'a tampered archive' "$tmp/bad" 'SHA-256 mismatch'
 
+# The same tampered archive with its checksum recomputed: whoever can replace one release asset
+# can replace the other (security audit of 21 October 2026). Only the signature refuses it.
+mkdir -p "$tmp/swapped"
+cp "$tmp/bad/$archive" "$tmp/swapped/"
+printf '%s  %s\n' "$(hash_file "$tmp/swapped/$archive")" "$archive" > "$tmp/swapped/$archive.sha256"
+expect_rejected 'an unsigned archive with a recomputed checksum' "$tmp/swapped" 'unsigned archive'
+cp "$tmp/release/$archive.sig" "$tmp/swapped/"
+expect_rejected 'a recomputed checksum with the old signature' "$tmp/swapped" 'signature verification failed'
+sign_archive "$tmp/swapped" "$tmp/other.key"
+expect_rejected 'an archive signed by another key' "$tmp/swapped" 'signature verification failed'
+
 cp "$source_dir/$archive" "$tmp/wrong-name/"
 printf '%s  %s\n' "$(hash_file "$source_dir/$archive")" 'WRONG.tar.gz' \
   > "$tmp/wrong-name/$archive.sha256"
+cp "$tmp/release/$archive.sig" "$tmp/wrong-name/"
 expect_rejected 'a mismatched sidecar filename' "$tmp/wrong-name" 'checksum filename mismatch'
 
 # A valid, correctly hashed archive with an older binary must be rejected.
@@ -97,6 +123,7 @@ chmod 755 "$tmp/version-repack/$folder/lm-resizer"
 tar -C "$tmp/version-repack" -czf "$tmp/wrong-version/$archive" "$folder"
 printf '%s  %s\n' "$(hash_file "$tmp/wrong-version/$archive")" "$archive" \
   > "$tmp/wrong-version/$archive.sha256"
+sign_archive "$tmp/wrong-version"
 expect_rejected 'a wrong binary version' "$tmp/wrong-version" 'archive has unexpected binary version'
 
 # A binary that cannot start on this machine (wrong libc, missing loader) must
@@ -110,17 +137,19 @@ EOF2
 tar -C "$tmp/version-repack" -czf "$tmp/unrunnable/$archive" "$folder"
 printf '%s  %s\n' "$(hash_file "$tmp/unrunnable/$archive")" "$archive" \
   > "$tmp/unrunnable/$archive.sha256"
+sign_archive "$tmp/unrunnable"
 expect_rejected 'a binary that cannot start' "$tmp/unrunnable" 'cannot run on this machine'
 grep -F 'libstdc++.so.6' "$tmp/error.log" >/dev/null || { echo "diagnostic lost the loader message" >&2; exit 1; }
 
 # Minimal images have no curl: wget must work, and with neither the installer says so.
-mkdir -p "$tmp/tools-wget" "$tmp/tools-none"
+mkdir -p "$tmp/tools-wget" "$tmp/tools-none" "$tmp/tools-no-openssl"
 # sha256sum (GNU) or shasum (macOS, absent from coreutils-free runners): the installer accepts either.
-for t in sh uname mktemp tar gzip cat grep cut sha256sum shasum install mv rm mkdir dirname tr env head cp; do
+for t in sh uname mktemp tar gzip cat grep cut sha256sum shasum install mv rm mkdir dirname tr env head cp fold openssl; do
   p="$(command -v "$t" 2>/dev/null || true)"
   [ -n "$p" ] || continue
   ln -sf "$p" "$tmp/tools-wget/$t"
   ln -sf "$p" "$tmp/tools-none/$t"
+  [ "$t" = openssl ] || ln -sf "$p" "$tmp/tools-no-openssl/$t"
 done
 cat > "$tmp/tools-wget/wget" <<'EOF2'
 #!/bin/sh
@@ -131,15 +160,22 @@ EOF2
 chmod 755 "$tmp/tools-wget/wget"
 env -i HOME="$tmp/home" PATH="$tmp/tools-wget" LM_RESIZER_VERSION="$version" \
   LM_RESIZER_RELEASE_BASE_URL="file://$tmp/release" LM_RESIZER_INSTALL_DIR="$tmp/bin-wget" \
-  "$(command -v sh)" "$root/install.sh" >"$tmp/wget.log" 2>&1 || { cat "$tmp/wget.log" >&2; echo "installer failed with wget only" >&2; exit 1; }
+  "$(command -v sh)" "$tmp/install.sh" >"$tmp/wget.log" 2>&1 || { cat "$tmp/wget.log" >&2; echo "installer failed with wget only" >&2; exit 1; }
 [ -x "$tmp/bin-wget/lm-resizer" ] || { echo "wget-only install produced no binary" >&2; exit 1; }
 grep -F 'export PATH=' "$tmp/wget.log" >/dev/null || { echo "installer did not print an export PATH line" >&2; exit 1; }
 if env -i HOME="$tmp/home" PATH="$tmp/tools-none" LM_RESIZER_VERSION="$version" \
   LM_RESIZER_RELEASE_BASE_URL="file://$tmp/release" LM_RESIZER_INSTALL_DIR="$tmp/bin-none" \
-  "$(command -v sh)" "$root/install.sh" >"$tmp/none.log" 2>&1; then
+  "$(command -v sh)" "$tmp/install.sh" >"$tmp/none.log" 2>&1; then
   echo "installer succeeded without curl or wget" >&2; exit 1
 fi
 grep -F 'curl or wget is required' "$tmp/none.log" >/dev/null || { cat "$tmp/none.log" >&2; exit 1; }
+cp "$tmp/tools-wget/wget" "$tmp/tools-no-openssl/wget"
+if env -i HOME="$tmp/home" PATH="$tmp/tools-no-openssl" LM_RESIZER_VERSION="$version" \
+  LM_RESIZER_RELEASE_BASE_URL="file://$tmp/release" LM_RESIZER_INSTALL_DIR="$tmp/bin-no-openssl" \
+  "$(command -v sh)" "$tmp/install.sh" >"$tmp/no-openssl.log" 2>&1; then
+  echo "installer succeeded without openssl" >&2; exit 1
+fi
+grep -F 'openssl is required' "$tmp/no-openssl.log" >/dev/null || { cat "$tmp/no-openssl.log" >&2; exit 1; }
 
 # Cargo can be present elsewhere on PATH; the installer must not call it.
 mkdir -p "$tmp/fake-toolchain"
@@ -151,4 +187,4 @@ EOF
 chmod 755 "$tmp/fake-toolchain/cargo"
 run_installer "$tmp/release" "$tmp/fake-toolchain:/usr/bin:/bin" >/dev/null
 [ ! -e "$tmp/cargo-was-called" ] || { echo "installer invoked Cargo" >&2; exit 1; }
-echo "PASS binary install without Cargo; checksum, filename and version rejection"
+echo "PASS binary install without Cargo; signature, checksum, filename and version rejection"

@@ -2,7 +2,8 @@
 
 Ces commandes de release s’appliquent après publication de la version 0.2.7.
 Depuis un checkout, le script local `install.ps1` est utilisable dès que
-l’archive et son fichier `.sha256` sont disponibles.
+l’archive, son fichier `.sha256` et sa signature `.sig` sont disponibles, et
+que le script porte la clé de release (celui d’un tag publié la porte).
 
 ## HTTPS et PowerShell 5.1
 
@@ -15,13 +16,14 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\lm-install-0.2.7.ps1
 ```
 
 Le fichier doit être nouveau. Le script essaie HTTPS PowerShell avec TLS 1.2,
-puis Node si disponible. Le SHA-256 est toujours contrôlé avant extraction et
+puis Node si disponible. La signature de l’archive (clé du mainteneur écrite
+dans le script) et le SHA-256 sont toujours contrôlés avant extraction et
 la version du binaire est vérifiée avant installation. Le calcul du hash et
 l’extraction ne nécessitent ni `Get-FileHash` ni le module Archive ; un
 `PSModulePath` hérité de PowerShell 7 ne les empêche donc pas.
 
-Autre possibilité : télécharger l’archive Windows et son sidecar `.sha256`
-sur une autre machine, puis les placer ensemble dans un dossier local.
+Autre possibilité : télécharger l’archive Windows, son sidecar `.sha256` et sa
+signature `.sig` sur une autre machine, puis les placer ensemble dans un dossier local.
 Dans PowerShell, avec le script issu du même checkout/tag :
 
 ```powershell

@@ -31,6 +31,21 @@ const installerDefaults = {
 for (const [name, actual] of Object.entries(installerDefaults)) {
   if (actual !== version) throw new Error(`${name} installer default ${actual} differs from ${version}`);
 }
+// Release signing key (security audit of 21 October 2026): the same key in both installers, and a
+// release is never prepared with installers that cannot verify any archive.
+const releaseKeys = {
+  posix: read('install.sh').match(/^release_key='([A-Za-z0-9+/=]*)'\r?$/m)?.[1],
+  powershell: read('install.ps1').match(/^\$releaseKey = '([A-Za-z0-9+/=]*)'\r?$/m)?.[1],
+};
+if (releaseKeys.posix === undefined || releaseKeys.powershell === undefined) {
+  throw new Error('install.sh or install.ps1 has no release key line');
+}
+if (releaseKeys.posix !== releaseKeys.powershell) {
+  throw new Error('install.sh and install.ps1 carry different release keys (scripts/set-release-key.sh)');
+}
+if (process.env.RELEASE_TAG && !releaseKeys.posix) {
+  throw new Error('the installers carry no release signing key: run scripts/set-release-key.sh (docs/RELEASE.md)');
+}
 for (const file of ['README.md', 'README.fr.md']) {
   for (const installer of ['install.sh', 'install.ps1']) {
     const pinnedUrl = `https://raw.githubusercontent.com/phuetz/lm-resizer/v${version}/${installer}`;

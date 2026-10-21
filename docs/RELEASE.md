@@ -11,6 +11,8 @@ archives to a release.
 - [ ] `dist/release-evidence.json` lists the WASM npm tarball.
 - [ ] `dist/release-evidence.json` lists the platform binary archive.
 - [ ] `dist/SHA256SUMS` lists hashes for release artifacts.
+- [ ] Each binary archive has a matching `.sig` made by
+      `scripts/sign-release.sh` with the maintainer key, outside GitHub.
 - [ ] Each binary archive has a matching `.sha256` sidecar, and the public
       release contains both files.
 - [ ] `dist/release-evidence.json` lists provider cache fixtures.
@@ -51,7 +53,8 @@ To prepare the next binary release, first merge the version-aligned code and
 create a new tag (`v0.2.7` for this change). Run **Prepare binary release draft**
 with that existing tag and `confirm=PREPARE_DRAFT`. The workflow builds four
 platform archives, verifies their checksums, and creates a draft with the
-archives and sidecars. Review its assets before publishing the draft manually.
+archives and sidecars. Sign the draft outside GitHub (next section), then
+review its assets before publishing the draft manually.
 The installer URLs in the README become usable only after that publication.
 Do not reuse the asset-free `v0.2.2` tag. The generated `dist` evidence and
 checksums (`dist/SHA256SUMS`, `dist/release-evidence.json`, archives) are build
@@ -61,6 +64,44 @@ copies tracked up to v0.2.3 were removed in the v0.2.4 preparation because they
 had gone stale (their Linux checksum matched no published archive and they
 listed one archive of four). The published hashes are the release assets
 `*.sha256` and `SHA256SUMS`, never a file from the repository.
+
+## Release signing, outside GitHub
+
+The installers accept only an archive signed by the maintainer's key (security
+audit of 21 October 2026): a `.sha256` served by the same release as the archive
+does not detect a replaced archive, because whoever can replace one asset (a
+stolen account or token, an edit of the draft) can replace both. The private key
+never goes to GitHub: no secret, no workflow step signs.
+
+Once, before the first signed release (the maintainer only):
+
+1. Create the key on a machine you trust, protected by a passphrase, and keep a
+   backup offline:
+   `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -aes-256-cbc -out lm-resizer-release.key`
+   then `openssl pkey -in lm-resizer-release.key -pubout -out lm-resizer-release.pub`.
+2. Write the public key into both installers with
+   `scripts/set-release-key.sh lm-resizer-release.pub`, commit `install.sh` and
+   `install.ps1`, and publish the printed SHA-256 fingerprint outside GitHub
+   (website, announcement) so that users can compare.
+3. In the repository settings, protect the tags `v*` (ruleset: no update, no
+   deletion, restricted creation) and enable immutable releases. The key in
+   `install.sh` is only as trustworthy as the tag it is fetched from; immutable
+   releases forbid replacing assets once a release is published, but not during
+   the draft: sign the draft yourself, then publish.
+
+For each release, after **Prepare binary release draft** and before publishing:
+
+```sh
+scripts/sign-release.sh --key lm-resizer-release.key --tag vX.Y.Z
+```
+
+The script refuses a release that is not a draft, downloads its archives,
+checks `SHA256SUMS`, signs each archive and `SHA256SUMS`, verifies every
+signature with the key written in the `install.sh` of the tag, and uploads the
+`.sig` files. `scripts/check-release-version.cjs` refuses to prepare a release
+whose installers carry no key, or two different keys. Without the `.sig`
+assets, both installers refuse the release: a forgotten signature is visible
+at the first installation test.
 
 The Linux x86_64 archive is built by `scripts/build-linux-static.sh` (static
 musl binary built in an Alpine container, needs Docker) and packaged with
