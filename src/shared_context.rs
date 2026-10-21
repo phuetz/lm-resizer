@@ -14,11 +14,25 @@ pub struct ShareReport {
 }
 
 fn open(path: &Path) -> Result<Connection> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let conn = Connection::open(path)
-        .with_context(|| format!("opening shared store: {}", path.display()))?;
+    // Les remises vivent dans la base CCR : mêmes contrôles qu'`open_store` (audit de sécurité du
+    // 21/10/2026, C3 ; avant, `create_dir_all` + `Connection::open` suivaient un lien et créaient
+    // selon le umask). Chaque appelant est couvert, `share` comme `shared-get` et `shared-list`.
+    let checked = crate::check_private_store(path)?;
+    // SQLITE_OPEN_NOFOLLOW refuse un lien dans tout élément du chemin : le parent est résolu
+    // d'abord, comme dans `SqliteCcrStore::open`.
+    let open_path = match (path.parent(), path.file_name()) {
+        (Some(parent), Some(name)) if !parent.as_os_str().is_empty() => {
+            std::fs::canonicalize(parent).map_or_else(|_| path.to_path_buf(), |dir| dir.join(name))
+        }
+        _ => path.to_path_buf(),
+    };
+    let conn = Connection::open_with_flags(
+        &open_path,
+        rusqlite::OpenFlags::default() | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )
+    .with_context(|| format!("opening shared store: {}", path.display()))?;
+    // Avant toute écriture : la base ouverte est-elle celle qui a passé les contrôles ?
+    crate::ensure_same_state_file(&checked, path)?;
 
     conn.busy_timeout(std::time::Duration::from_secs(5))?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
@@ -107,6 +121,25 @@ mod tests {
         assert!(err_str.contains("already exists"), "err: {err_str}");
         assert!(!err_str.contains("UNIQUE"), "err: {err_str}");
         assert!(!err_str.contains("1555"), "err: {err_str}");
+    }
+
+    /// Un fichier renommé à la place de la base entre le contrôle et l'ouverture SQLite (la course
+    /// de `share`, gagnée du premier coup pendant la compression, audit du 21/10/2026) est refusé.
+    #[cfg(unix)]
+    #[test]
+    fn a_store_replaced_after_its_check_is_refused() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("ccr.sqlite3");
+        let checked = crate::check_private_store(&path).unwrap();
+        let other = dir.path().join("other.sqlite3");
+        std::fs::write(&other, "").unwrap();
+        std::fs::set_permissions(&other, std::fs::Permissions::from_mode(0o600)).unwrap();
+        std::fs::rename(&other, &path).unwrap();
+        let err = crate::ensure_same_state_file(&checked, &path).unwrap_err();
+        assert!(err.to_string().contains("remplacé"), "{err}");
+        let same = crate::check_private_store(&path).unwrap();
+        crate::ensure_same_state_file(&same, &path).unwrap();
     }
 
     #[test]

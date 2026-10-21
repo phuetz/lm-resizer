@@ -236,3 +236,58 @@ fn a_hard_link_in_place_of_the_ccr_store_is_refused() {
         "la base a été écrite à travers le lien dur"
     );
 }
+
+/// Base à soi hors du dossier d'état, avec une remise nommée ; mode de journal par défaut.
+fn planted_handoffs(path: &Path) {
+    let conn = rusqlite::Connection::open(path).unwrap();
+    conn.execute_batch(
+        "CREATE TABLE shared_context (key TEXT PRIMARY KEY, compressed TEXT NOT NULL,
+             original TEXT NOT NULL, created_at INTEGER NOT NULL DEFAULT (unixepoch()));
+         INSERT INTO shared_context(key, compressed, original)
+             VALUES ('planted', 'PLANTED-COMPACT', 'PLANTED-ORIGINAL-FROM-LINK-TARGET');",
+    )
+    .unwrap();
+}
+
+/// Audit de sécurité du 21/10/2026, C3 : `shared-get` et `shared-list` ouvraient `ccr.sqlite3` par
+/// `Connection::open`, sans les contrôles d'`open_store` ; un lien posé à sa place était suivi, la
+/// remise plantée rendue et la base visée passée en WAL.
+#[test]
+fn shared_handoffs_do_not_follow_a_symbolic_link() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("state");
+    fs::create_dir_all(&state).unwrap();
+    fs::set_permissions(&state, fs::Permissions::from_mode(0o777)).unwrap();
+    let target = dir.path().join("planted.db");
+    planted_handoffs(&target);
+    std::os::unix::fs::symlink(&target, state.join("ccr.sqlite3")).unwrap();
+    let before = fs::read(&target).unwrap();
+    for args in [
+        &["shared-get", "planted", "--full"][..],
+        &["shared-list"][..],
+    ] {
+        let out = lm(&state).args(args).output().unwrap();
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "{args:?} a suivi le lien : {stdout}");
+        assert!(!stdout.contains("planted"), "{args:?} : {stdout}");
+        assert!(stderr.contains("lien symbolique"), "{args:?} : {stderr}");
+    }
+    assert_eq!(
+        fs::read(&target).unwrap(),
+        before,
+        "la base visée a été écrite"
+    );
+}
+
+/// Même audit : un dossier d'état créé par `shared-list` l'était selon le umask (0755, 0775), sa
+/// base en 0644 ; `stats` crée 0700/0600.
+#[test]
+fn shared_list_creates_a_private_state_directory() {
+    let dir = tempfile::tempdir().unwrap();
+    let state = dir.path().join("fresh").join("state");
+    let out = lm(&state).arg("shared-list").output().unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(mode(&state), 0o700);
+    assert_eq!(mode(&state.join("ccr.sqlite3")), 0o600);
+}

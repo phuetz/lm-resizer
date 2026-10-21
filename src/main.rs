@@ -2766,22 +2766,49 @@ fn default_state_dir() -> Result<PathBuf> {
 
 fn open_store(path: Option<PathBuf>) -> Result<Box<dyn CcrStore>> {
     let path = path.unwrap_or(default_store_path()?);
+    check_private_store(&path)?;
+    let cfg = CcrBackendConfig::sqlite_default(path);
+    Ok(from_config(&cfg)?)
+}
+
+/// Contrôles d'une base SQLite d'état avant que SQLite ne l'ouvre par son chemin (base CCR et
+/// remises nommées, qui partagent le fichier). Dossier parent créé en 0700. Base créée vide en
+/// 0600 (ses fichiers `-wal` et `-shm` héritent de ce mode), ou contrôlée si elle existe : jamais
+/// à travers un lien symbolique ni un lien dur, jamais à un autre compte, mode resserré à 0600
+/// (avant : `exists()` suivait le lien, et une base en 0644 le restait). Les `-wal` et `-shm` déjà
+/// présents passent les mêmes contrôles. Rend le descripteur contrôlé (voir
+/// [`ensure_same_state_file`]).
+fn check_private_store(path: &Path) -> std::io::Result<std::fs::File> {
     if let Some(parent) = path.parent() {
         create_private_dir_all(parent)?;
     }
-    // Créée vide en 0600 avant SQLite (ses fichiers `-wal` et `-shm` héritent de ce mode), ou
-    // contrôlée si elle existe : jamais à travers un lien symbolique ni un lien dur, jamais à un
-    // autre compte, mode resserré à 0600 (avant : `exists()` suivait le lien, et une base en 0644
-    // le restait). Les `-wal` et `-shm` déjà présents passent les mêmes contrôles.
-    open_private_append(&path)?;
+    let checked = open_private_append(path)?;
     #[cfg(unix)]
     for suffix in ["-wal", "-shm"] {
-        let mut companion = path.clone().into_os_string();
+        let mut companion = path.to_path_buf().into_os_string();
         companion.push(suffix);
         secure_existing_state_file(Path::new(&companion))?;
     }
-    let cfg = CcrBackendConfig::sqlite_default(path);
-    Ok(from_config(&cfg)?)
+    Ok(checked)
+}
+
+/// SQLite rouvre la base par son chemin : refus si ce n'est plus le fichier contrôlé par
+/// [`check_private_store`] (renommage d'un autre fichier entre le contrôle et l'ouverture).
+fn ensure_same_state_file(checked: &std::fs::File, path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let (before, now) = (checked.metadata()?, open_private_append(path)?.metadata()?);
+        if (before.dev(), before.ino()) != (now.dev(), now.ino()) {
+            return Err(refused_state_file(
+                path,
+                "a été remplacé pendant son ouverture",
+            ));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (checked, path);
+    Ok(())
 }
 
 /// Un outil de réduction ne doit jamais empêcher la commande qu'il enveloppe :
