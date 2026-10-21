@@ -41,7 +41,7 @@ tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT HUP INT TERM
 
 # curl, or wget when curl is absent (minimal Debian/Ubuntu/Alpine images ship
-# neither by default). The installer itself only needs POSIX sh, tar and gzip.
+# neither by default). The installer itself only needs POSIX sh, tar, gzip and openssl.
 fetch() {
   if command -v curl >/dev/null 2>&1; then
     curl -fsSL "$1" -o "$2"

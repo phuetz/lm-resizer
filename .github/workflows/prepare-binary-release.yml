@@ -162,6 +162,8 @@ jobs:
           test "$(find . -maxdepth 1 -name '*.sha256' | wc -l)" -eq 4
           for checksum in *.sha256; do sha256sum -c "$checksum"; done
           sha256sum *.tar.gz *.zip > SHA256SUMS
+          # Printed for the maintainer, who compares them before signing the draft (docs/RELEASE.md).
+          cat SHA256SUMS
 
       - name: Create draft with assets
         shell: bash

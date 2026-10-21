@@ -52,6 +52,15 @@ key="$(sed -n "s|^release_key='\([A-Za-z0-9+/=]*\)'\$|\1|p" "$installer")"
 } > "$work/release-key.pem"
 
 cd "$dir"
+# The draft can be edited between the workflow and this signature: compare these hashes with the
+# ones printed by the workflow step "Verify every archive and prepare aggregate checksums".
+if [ -n "$tag" ]; then
+  echo "SHA256SUMS of the draft $tag:"
+  cat SHA256SUMS
+  printf 'Same hashes as in the workflow log? Type yes to sign: '
+  read -r answer
+  [ "$answer" = yes ] || { echo "not signed" >&2; exit 1; }
+fi
 if [ -f SHA256SUMS ]; then
   if command -v sha256sum >/dev/null 2>&1; then sha256sum -c SHA256SUMS; else shasum -a 256 -c SHA256SUMS; fi
 fi

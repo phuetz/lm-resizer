@@ -96,7 +96,10 @@ scripts/sign-release.sh --key lm-resizer-release.key --tag vX.Y.Z
 ```
 
 The script refuses a release that is not a draft, downloads its archives,
-checks `SHA256SUMS`, signs each archive and `SHA256SUMS`, verifies every
+prints their `SHA256SUMS` and asks you to compare them with the hashes printed
+by the workflow step "Verify every archive and prepare aggregate checksums"
+(the draft can be edited between the workflow and your signature: a replaced
+archive would otherwise receive a valid signature), checks `SHA256SUMS`, signs each archive and `SHA256SUMS`, verifies every
 signature with the key written in the `install.sh` of the tag, and uploads the
 `.sig` files. `scripts/check-release-version.cjs` refuses to prepare a release
 whose installers carry no key, or two different keys. Without the `.sig`
