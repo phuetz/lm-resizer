@@ -1,0 +1,15 @@
+use std::{fs, process::Command};
+#[test]
+fn smart_ast_reports_exact_tokens() {
+    use lm_resizer_core::tokenizer::{TiktokenCounter, Tokenizer};
+    let dir = tempfile::tempdir().unwrap(); let path = dir.path().join("sample.rs");
+    let source = "pub fn hello() -> &'static str { \\\"hello\\\" }\n".replace("\\\"", "\"");
+    fs::write(&path, &source).unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_lm-resizer")).args(["smart", "--ast", "--json"]).arg(&path).output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(v["token_count_method"], "exact");
+    let counter = TiktokenCounter::for_model("gpt-4o").unwrap();
+    assert_eq!(v["original_tokens"].as_u64().unwrap(), counter.count_text(&source) as u64);
+    assert_eq!(v["compressed_tokens"].as_u64().unwrap(), counter.count_text(v["output"].as_str().unwrap()) as u64);
+}

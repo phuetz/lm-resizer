@@ -42,7 +42,7 @@ fn legacy_text_and_json_remain_byte_identical_to_baseline() {
 }
 
 #[test]
-fn ast_json_reports_approximate_tokens_and_needs_no_store() {
+fn ast_json_reports_exact_tokens_and_needs_no_store() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("source.rs");
     let source = include_str!("fixtures/smart/legacy.rs");
@@ -63,10 +63,12 @@ fn ast_json_reports_approximate_tokens_and_needs_no_store() {
     assert!(!summary.contains("total +="));
     assert_eq!(report["original_bytes"], source.len());
     assert_eq!(report["compressed_bytes"], summary.len());
-    assert_eq!(report["original_tokens"], source.len() as f64 / 4.0);
-    assert_eq!(report["compressed_tokens"], summary.len() as f64 / 4.0);
-    assert_eq!(report["token_count_method"], "approximate");
-    assert_eq!(report["tokenizer"], "bytes/4");
+    use lm_resizer_core::tokenizer::{TiktokenCounter, Tokenizer};
+    let counter = TiktokenCounter::for_model("gpt-4o").unwrap();
+    assert_eq!(report["original_tokens"], counter.count_text(source));
+    assert_eq!(report["compressed_tokens"], counter.count_text(summary));
+    assert_eq!(report["token_count_method"], "exact");
+    assert_eq!(report["tokenizer"], "tiktoken-rs/o200k_base");
     assert!(summary.len() < source.len() / 4);
     assert!(!dir.path().join("store.sqlite").exists());
     assert_eq!(std::fs::read_to_string(&path).unwrap(), source);

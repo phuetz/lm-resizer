@@ -1749,6 +1749,7 @@ async fn run(cli: Cli) -> Result<()> {
                 match smart_ast::summarize(&input, &source) {
                     Ok(output) => {
                         if json {
+                            let tokens = TokenCounts::measure(&source, &output);
                             println!(
                                 "{}",
                                 serde_json::to_string_pretty(&json!({
@@ -1756,10 +1757,10 @@ async fn run(cli: Cli) -> Result<()> {
                                     "original_bytes": source.len(),
                                     "compressed_bytes": output.len(),
                                     "bytes_saved": source.len().saturating_sub(output.len()),
-                                    "original_tokens": source.len() as f64 / 4.0,
-                                    "compressed_tokens": output.len() as f64 / 4.0,
-                                    "token_count_method": "approximate",
-                                    "tokenizer": "bytes/4",
+                                    "original_tokens": tokens.original_tokens,
+                                    "compressed_tokens": tokens.compressed_tokens,
+                                    "token_count_method": tokens.token_count_method,
+                                    "tokenizer": tokens.tokenizer,
                                     "steps_applied": ["smart_ast"],
                                     "cache_keys": [],
                                     "output": output
