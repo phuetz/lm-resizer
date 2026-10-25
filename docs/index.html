@@ -137,7 +137,7 @@
         <div class="flow">
           <div class="terminal">
             <strong>Noisy input</strong><br>
-            <span class="green">INFO</span> running cargo test<br>
+            <span class="green">INFO</span> running cargo build<br>
             <span class="cyan">DEBUG</span> cache miss abc123<br>
             <span class="amber">WARN</span> repeated stack trace<br>
             <span class="red">ERROR</span> expected `}` at line 87<br>
@@ -256,9 +256,9 @@ cargo install --quiet --path . --locked --root "$HOME/.local"
 export PATH="$HOME/.local/bin:$PATH"
 
 <span class="c"># Create a sample, then compress it</span>
-printf '{"status":"ok"}\n' &gt; tool-output.txt
+awk 'BEGIN { for (i=1; i&lt;=200; i++) printf "src/sample.rs:%d: repeated diagnostic context for the worker queue\n", i }' &gt; tool-output.txt
 <span class="k">lm-resizer</span> compress --input tool-output.txt --json
-<span class="k">lm-resizer</span> exec --stream -- cargo test</pre>
+<span class="k">lm-resizer</span> exec --stream -- cargo build</pre>
         <pre><span class="c"># Run the local proxy</span>
 <span class="k">lm-resizer</span> serve --bind 127.0.0.1:8787
 
