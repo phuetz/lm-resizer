@@ -52,7 +52,7 @@
 //! - **PR-B3** wires per-content-type compressors:
 //!   `JsonArray` → SmartCrusher; `BuildOutput` → LogCompressor;
 //!   `SearchResults` → SearchCompressor; `GitDiff` → DiffCompressor;
-//!   `SourceCode` → SourceCompressor; `PlainText` / `Html` → no-op.
+//!   `SourceCode` → SourceCompressor; `PlainText` → repetition folding; `Html` → no-op.
 //! - **PR-B4** adds the tokenizer-validation gate (per-block
 //!   `compressed.tokens >= original.tokens` → fall back) and the
 //!   per-content-type byte threshold below which compression is
@@ -163,7 +163,7 @@ const THRESHOLD_GIT_DIFF: usize = 512;
 /// Source-code blocks below this size route to no-op.
 const THRESHOLD_SOURCE_CODE: usize = 512;
 /// Plain-text blocks below this size route to no-op. Pinned
-/// for the future Kompress wiring (PR-B7 follow-up); currently unused.
+/// for repetition folding of plain text in the live-zone dispatcher.
 const THRESHOLD_PLAIN_TEXT: usize = 512;
 /// HTML blocks have no compressor; threshold matches plain text so
 /// when an HTML compressor lands the value is already pinned.
@@ -646,10 +646,15 @@ pub fn compress_anthropic_live_zone(
 pub fn compress_anthropic_live_zone_with_ccr(
     body_raw: &[u8],
     frozen_message_count: usize,
-    _auth_mode: AuthMode,
+    auth_mode: AuthMode,
     model: &str,
     ccr_store: Option<&dyn CcrStore>,
 ) -> Result<LiveZoneOutcome, LiveZoneError> {
+    if auth_mode != AuthMode::Payg {
+        return Ok(LiveZoneOutcome::NoChange {
+            manifest: CompressionManifest::empty(),
+        });
+    }
     let parsed: Value = serde_json::from_slice(body_raw).map_err(LiveZoneError::BodyNotJson)?;
     let messages = parsed
         .get("messages")
@@ -1386,7 +1391,7 @@ enum DispatchResult {
 /// - `SearchResults` → SearchCompressor
 /// - `GitDiff` → DiffCompressor
 /// - `SourceCode` → SourceCompressor
-/// - `PlainText` → no-op (PR-B4 wires Kompress)
+/// - `PlainText` → reversible repetition folding
 /// - `Html` → no-op (no compressor)
 fn dispatch_compressor(text: &str, content_type: ContentType, query: &str) -> DispatchResult {
     // Whatever a compressor keeps, the failure lines of the block stay in
@@ -1486,11 +1491,19 @@ fn dispatch_compressor_raw(text: &str, content_type: ContentType, query: &str) -
                 compressed: result.compressed,
             }
         }
-        // TODO(PR-B4): wire Kompress (lossless prose compressor) for
-        // PlainText. For now, leave untouched.
-        ContentType::PlainText => DispatchResult::NoOp {
-            content_type: content_type.as_str(),
-        },
+        ContentType::PlainText => {
+            let compressed = super::prose_compressor::compress_repetitions(text);
+            if compressed.len() < text.len() {
+                DispatchResult::Compressed {
+                    strategy: "prose_repetition",
+                    compressed,
+                }
+            } else {
+                DispatchResult::NoOp {
+                    content_type: content_type.as_str(),
+                }
+            }
+        }
         // No HTML compressor on the Rust side; pages are handled by
         // upstream extractors, not the proxy.
         ContentType::Html => DispatchResult::NoOp {
@@ -1966,9 +1979,23 @@ mod tests {
 /// equality on the prefix and suffix.
 pub fn compress_openai_chat_live_zone(
     body_raw: &[u8],
-    _auth_mode: AuthMode,
+    auth_mode: AuthMode,
     model: &str,
 ) -> Result<LiveZoneOutcome, LiveZoneError> {
+    compress_openai_chat_live_zone_with_ccr(body_raw, auth_mode, model, None)
+}
+
+pub fn compress_openai_chat_live_zone_with_ccr(
+    body_raw: &[u8],
+    auth_mode: AuthMode,
+    model: &str,
+    ccr_store: Option<&dyn CcrStore>,
+) -> Result<LiveZoneOutcome, LiveZoneError> {
+    if auth_mode != AuthMode::Payg {
+        return Ok(LiveZoneOutcome::NoChange {
+            manifest: CompressionManifest::empty(),
+        });
+    }
     let parsed: Value = serde_json::from_slice(body_raw).map_err(LiveZoneError::BodyNotJson)?;
     let messages = parsed
         .get("messages")
@@ -2048,7 +2075,7 @@ pub fn compress_openai_chat_live_zone(
             slot.block_type,
             tokenizer.as_ref(),
             &mut replacements,
-            None, // PR-C2: no CCR store yet on the OpenAI path.
+            ccr_store,
         );
         block_outcomes.push(outcome);
     }
@@ -2508,9 +2535,23 @@ const RESPONSES_OUTPUT_MIN_BYTES: usize = 512;
 /// input, never re-serialized.
 pub fn compress_openai_responses_live_zone(
     body_raw: &[u8],
-    _auth_mode: AuthMode,
+    auth_mode: AuthMode,
     model: &str,
 ) -> Result<LiveZoneOutcome, LiveZoneError> {
+    compress_openai_responses_live_zone_with_ccr(body_raw, auth_mode, model, None)
+}
+
+pub fn compress_openai_responses_live_zone_with_ccr(
+    body_raw: &[u8],
+    auth_mode: AuthMode,
+    model: &str,
+    ccr_store: Option<&dyn CcrStore>,
+) -> Result<LiveZoneOutcome, LiveZoneError> {
+    if auth_mode != AuthMode::Payg {
+        return Ok(LiveZoneOutcome::NoChange {
+            manifest: CompressionManifest::empty(),
+        });
+    }
     let parsed: Value = serde_json::from_slice(body_raw).map_err(LiveZoneError::BodyNotJson)?;
 
     // Responses uses `input`. We accept both `input` and `messages`
@@ -2643,7 +2684,7 @@ pub fn compress_openai_responses_live_zone(
             slot.block_type,
             tokenizer.as_ref(),
             &mut replacements,
-            None, // PR-C3: no CCR store on the Responses path yet.
+            ccr_store,
         );
         block_outcomes.push(outcome);
     }

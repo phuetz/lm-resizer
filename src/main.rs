@@ -20,8 +20,7 @@ use lm_resizer_core::ccr::{from_config, CcrBackendConfig, CcrStore, InMemoryCcrS
 use lm_resizer_core::compute_frozen_count;
 use lm_resizer_core::default_pipeline;
 use lm_resizer_core::transforms::{
-    compress_anthropic_live_zone_with_ccr, compress_openai_chat_live_zone,
-    compress_openai_responses_live_zone, detect_content_type, AuthMode, CompressionContext,
+    compress_anthropic_live_zone_with_ccr, detect_content_type, AuthMode, CompressionContext,
     CompressionManifest, CompressionPipeline, LiveZoneOutcome,
 };
 use rayon::prelude::*;
@@ -2152,7 +2151,9 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Commands::Tee { command } => run_tee_command(command)?,
         Commands::TrustFilters { file, path, json } => {
-            let path = path.or(file).unwrap_or_else(|| PathBuf::from(".lm-resizer/filters.toml"));
+            let path = path
+                .or(file)
+                .unwrap_or_else(|| PathBuf::from(".lm-resizer/filters.toml"));
             let report = trust_filter_file(&path)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
@@ -4751,13 +4752,19 @@ fn secure_config_target(path: &Path) -> Result<()> {
 }
 
 fn write_private_config_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
-    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
     create_private_dir_all(parent)?;
     secure_config_target(path)?;
     let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-    #[cfg(unix)] {
+    #[cfg(unix)]
+    {
         use std::os::unix::fs::PermissionsExt;
-        temporary.as_file().set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        temporary
+            .as_file()
+            .set_permissions(std::fs::Permissions::from_mode(0o600))?;
     }
     temporary.write_all(bytes)?;
     temporary.as_file().sync_all()?;
@@ -7043,7 +7050,9 @@ fn inspect_image(path: &Path) -> Result<ImageReport> {
     let bytes =
         std::fs::read(path).with_context(|| format!("failed to read {}", path.display()))?;
     let (format, width, height) = image_dimensions(&bytes);
-    if width.is_none() || height.is_none() || width == Some(0) || height == Some(0) { anyhow::bail!("invalid or unsupported image: {}", path.display()); }
+    if width.is_none() || height.is_none() || width == Some(0) || height == Some(0) {
+        anyhow::bail!("invalid or unsupported image: {}", path.display());
+    }
     let recommendation = image_recommendation(bytes.len() as u64, width, height);
     Ok(ImageReport {
         path: path.display().to_string(),
@@ -7155,9 +7164,12 @@ fn encode_smaller_image(
 
 fn image_dimensions(bytes: &[u8]) -> (String, Option<u32>, Option<u32>) {
     if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        let reader = image::io::Reader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
+        let reader =
+            image::io::Reader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
         return match reader.into_dimensions() {
-            Ok((width, height)) if width > 0 && height > 0 => ("png".to_string(), Some(width), Some(height)),
+            Ok((width, height)) if width > 0 && height > 0 => {
+                ("png".to_string(), Some(width), Some(height))
+            }
             _ => ("png".to_string(), None, None),
         };
     }
@@ -9914,8 +9926,16 @@ fn remove_toml_table(existing: &str, table_name: &str) -> Result<String> {
     let mut parts = table_name.split('.').peekable();
     let mut table: &mut dyn toml_edit::TableLike = doc.as_table_mut();
     while let Some(part) = parts.next() {
-        if parts.peek().is_none() { table.remove(part); break; }
-        let Some(child) = table.get_mut(part).and_then(|item| item.as_table_like_mut()) else { break; };
+        if parts.peek().is_none() {
+            table.remove(part);
+            break;
+        }
+        let Some(child) = table
+            .get_mut(part)
+            .and_then(|item| item.as_table_like_mut())
+        else {
+            break;
+        };
         table = child;
     }
     Ok(doc.to_string())
@@ -10320,7 +10340,7 @@ fn is_own_origin(origin: &axum::http::HeaderValue, bind: SocketAddr) -> bool {
                 .trim_end_matches(']')
                 .to_ascii_lowercase();
             name.parse::<std::net::IpAddr>()
-                    .is_ok_and(|ip| ip == bind.ip())
+                .is_ok_and(|ip| ip == bind.ip())
         })
 }
 
@@ -10497,7 +10517,7 @@ async fn http_openai_chat_completions(
     body: Bytes,
 ) -> Result<Response, HttpError> {
     let body = proxy_body_to_json(&headers, &body)?;
-    proxy_or_preview(state, "/v1/chat/completions", body).await
+    proxy_or_preview(state, "/v1/chat/completions", body, &headers).await
 }
 
 async fn http_openai_responses(
@@ -10506,7 +10526,7 @@ async fn http_openai_responses(
     body: Bytes,
 ) -> Result<Response, HttpError> {
     let body = proxy_body_to_json(&headers, &body)?;
-    proxy_or_preview(state, "/v1/responses", body).await
+    proxy_or_preview(state, "/v1/responses", body, &headers).await
 }
 
 async fn http_anthropic_messages(
@@ -10515,7 +10535,7 @@ async fn http_anthropic_messages(
     body: Bytes,
 ) -> Result<Response, HttpError> {
     let body = proxy_body_to_json(&headers, &body)?;
-    proxy_or_preview(state, "/v1/messages", body).await
+    proxy_or_preview(state, "/v1/messages", body, &headers).await
 }
 
 async fn http_provider_original_uri(
@@ -10529,8 +10549,11 @@ async fn http_provider_original_uri(
         .map(|part| part.as_str())
         .unwrap_or_else(|| uri.path());
     match proxy_body_to_json(&headers, &body) {
-        Ok(body) => proxy_or_preview(state, path, body).await,
-        Err(err) if err.downcast_ref::<ProxyBodyLimit>().is_none() && !is_json_like_content_type(&headers) => {
+        Ok(body) => proxy_or_preview(state, path, body, &headers).await,
+        Err(err)
+            if err.downcast_ref::<ProxyBodyLimit>().is_none()
+                && !is_json_like_content_type(&headers) =>
+        {
             proxy_raw_or_preview(state, path, headers, body, err.to_string()).await
         }
         Err(err) => Err(HttpError(err)),
@@ -10559,7 +10582,9 @@ async fn proxy_or_preview(
     state: Arc<AppState>,
     path: &str,
     mut body: Value,
+    headers: &HeaderMap,
 ) -> Result<Response, HttpError> {
+    let auth_mode = lm_resizer_core::auth_mode::classify(headers);
     let stream_requested = body.get("stream").and_then(Value::as_bool).unwrap_or(false)
         || is_streaming_proxy_path(path);
     let store = open_store(Some(state.store_path.clone()))?;
@@ -10567,7 +10592,15 @@ async fn proxy_or_preview(
     // Provider-aware live-zone compression for the JSON chat/messages/responses
     // routes; fall back to the generic field-walk for everything else (Bedrock,
     // Vertex, /model/:id/invoke, unknown routes) or when the dispatcher errors.
-    if !try_live_zone_compress(path, &mut body, store.as_ref(), &mut stats) {
+    if auth_mode == lm_resizer_core::auth_mode::AuthMode::Payg
+        && !try_live_zone_compress_with_auth(
+            path,
+            &mut body,
+            store.as_ref(),
+            &mut stats,
+            auth_mode.into(),
+        )
+    {
         let pipeline = build_pipeline();
         compress_json_payload(&mut body, store.as_ref(), &pipeline, &mut stats)?;
     }
@@ -10632,7 +10665,12 @@ async fn proxy_or_preview(
 
         let response_headers = response.headers().clone();
         let response_bytes = read_upstream_body_bounded(response).await?;
-        let decoded_response = decode_http_body_bounded(&response_headers, &response_bytes, PROXY_MAX_UPSTREAM_BODY_BYTES, true)?;
+        let decoded_response = decode_http_body_bounded(
+            &response_headers,
+            &response_bytes,
+            PROXY_MAX_UPSTREAM_BODY_BYTES,
+            true,
+        )?;
         let mut value = serde_json::from_slice::<Value>(&decoded_response)?;
         // The provider's own `usage` stays where it is, untouched; a copy goes
         // into our side record, clearly separated from any estimate.
@@ -10848,19 +10886,33 @@ async fn websocket_bridge(
 fn validate_upstream_path(path: &str) -> Result<()> {
     let mut decoded = path.split('?').next().unwrap_or("").as_bytes().to_vec();
     loop {
-        if decoded.contains(&b'\\') || decoded.split(|b| *b == b'/').any(|s| s == b".." || s == b".") {
+        if decoded.contains(&b'\\')
+            || decoded
+                .split(|b| *b == b'/')
+                .any(|s| s == b".." || s == b".")
+        {
             anyhow::bail!("upstream path traversal is not allowed");
         }
-        let mut next = Vec::with_capacity(decoded.len()); let mut i = 0;
+        let mut next = Vec::with_capacity(decoded.len());
+        let mut i = 0;
         while i < decoded.len() {
             if decoded[i] == b'%' && i + 2 < decoded.len() {
-                if let (Some(a), Some(b)) = ((decoded[i+1] as char).to_digit(16), (decoded[i+2] as char).to_digit(16)) {
-                    next.push((a * 16 + b) as u8); i += 3; continue;
+                if let (Some(a), Some(b)) = (
+                    (decoded[i + 1] as char).to_digit(16),
+                    (decoded[i + 2] as char).to_digit(16),
+                ) {
+                    next.push((a * 16 + b) as u8);
+                    i += 3;
+                    continue;
                 }
             }
-            next.push(decoded[i]); i += 1;
+            next.push(decoded[i]);
+            i += 1;
         }
-        if next == decoded { break; } decoded = next;
+        if next == decoded {
+            break;
+        }
+        decoded = next;
     }
     Ok(())
 }
@@ -10969,10 +11021,16 @@ const PROXY_MAX_REQUEST_BODY_BYTES: usize = 64 * 1024 * 1024;
 const PROXY_MAX_UPSTREAM_BODY_BYTES: usize = 128 * 1024 * 1024;
 
 #[derive(Debug)]
-struct ProxyBodyLimit { upstream: bool }
+struct ProxyBodyLimit {
+    upstream: bool,
+}
 impl std::fmt::Display for ProxyBodyLimit {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} body exceeds size limit", if self.upstream { "upstream" } else { "request" })
+        write!(
+            f,
+            "{} body exceeds size limit",
+            if self.upstream { "upstream" } else { "request" }
+        )
     }
 }
 impl std::error::Error for ProxyBodyLimit {}
@@ -10981,9 +11039,16 @@ fn decode_http_body(headers: &HeaderMap, body: &[u8]) -> Result<Vec<u8>> {
     decode_http_body_bounded(headers, body, PROXY_MAX_REQUEST_BODY_BYTES, false)
 }
 
-fn decode_http_body_bounded(headers: &HeaderMap, body: &[u8], limit: usize, upstream: bool) -> Result<Vec<u8>> {
-    let encoding = headers.get(reqwest::header::CONTENT_ENCODING)
-        .and_then(|value| value.to_str().ok()).unwrap_or("identity");
+fn decode_http_body_bounded(
+    headers: &HeaderMap,
+    body: &[u8],
+    limit: usize,
+    upstream: bool,
+) -> Result<Vec<u8>> {
+    let encoding = headers
+        .get(reqwest::header::CONTENT_ENCODING)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("identity");
     let reader: Box<dyn Read + '_> = match encoding.trim().to_ascii_lowercase().as_str() {
         "" | "identity" => Box::new(body),
         "gzip" | "x-gzip" => Box::new(GzDecoder::new(body)),
@@ -10992,7 +11057,9 @@ fn decode_http_body_bounded(headers: &HeaderMap, body: &[u8], limit: usize, upst
     };
     let mut decoded = Vec::new();
     reader.take(limit as u64 + 1).read_to_end(&mut decoded)?;
-    if decoded.len() > limit { return Err(ProxyBodyLimit { upstream }.into()); }
+    if decoded.len() > limit {
+        return Err(ProxyBodyLimit { upstream }.into());
+    }
     Ok(decoded)
 }
 
@@ -11767,11 +11834,22 @@ fn compress_json_payload(
 /// Returns `false` when the route has no live-zone dispatcher (Bedrock,
 /// Vertex, `/model/:id/invoke`, streaming, unknown) or the dispatcher errored,
 /// so the caller falls back to the generic field-walk compressor.
+#[cfg(test)]
 fn try_live_zone_compress(
     path: &str,
     body: &mut Value,
     store: &dyn CcrStore,
     stats: &mut ProxyCompressionStats,
+) -> bool {
+    try_live_zone_compress_with_auth(path, body, store, stats, AuthMode::Payg)
+}
+
+fn try_live_zone_compress_with_auth(
+    path: &str,
+    body: &mut Value,
+    store: &dyn CcrStore,
+    stats: &mut ProxyCompressionStats,
+    auth_mode: AuthMode,
 ) -> bool {
     let model = body
         .get("model")
@@ -11782,21 +11860,23 @@ fn try_live_zone_compress(
         Ok(bytes) => bytes,
         Err(_) => return false,
     };
-    // Auth-mode detection is not wired into the proxy yet (PR-F2); the
-    // dispatchers currently treat every request as `Payg`.
     let outcome = if path.ends_with("/v1/chat/completions") {
-        compress_openai_chat_live_zone(&original, AuthMode::Payg, &model)
-    } else if path.ends_with("/v1/responses") {
-        compress_openai_responses_live_zone(&original, AuthMode::Payg, &model)
-    } else if path.ends_with("/v1/messages") {
-        let frozen = compute_frozen_count(body);
-        compress_anthropic_live_zone_with_ccr(
+        lm_resizer_core::transforms::live_zone::compress_openai_chat_live_zone_with_ccr(
             &original,
-            frozen,
-            AuthMode::Payg,
+            auth_mode,
             &model,
             Some(store),
         )
+    } else if path.ends_with("/v1/responses") {
+        lm_resizer_core::transforms::live_zone::compress_openai_responses_live_zone_with_ccr(
+            &original,
+            auth_mode,
+            &model,
+            Some(store),
+        )
+    } else if path.ends_with("/v1/messages") {
+        let frozen = compute_frozen_count(body);
+        compress_anthropic_live_zone_with_ccr(&original, frozen, auth_mode, &model, Some(store))
     } else {
         return false;
     };
@@ -14688,7 +14768,9 @@ Successfully tagged localhost/app:latest\n";
     #[test]
     fn image_dimensions_reads_png_header() {
         let mut png = std::io::Cursor::new(Vec::new());
-        image::DynamicImage::new_rgb8(640, 480).write_to(&mut png, image::ImageOutputFormat::Png).unwrap();
+        image::DynamicImage::new_rgb8(640, 480)
+            .write_to(&mut png, image::ImageOutputFormat::Png)
+            .unwrap();
         let png = png.into_inner();
         let (format, width, height) = image_dimensions(&png);
         assert_eq!(format, "png");
@@ -15156,18 +15238,34 @@ Successfully tagged localhost/app:latest\n";
 
     #[test]
     fn audit_s06_upstream_prefix_cannot_be_escaped() {
-        for path in ["/v1/../../admin", "/v1/%2e%2e/admin", "/v1/%252e%252e/admin", "/v1/a%2f..%2fadmin", "/v1/a%5c..%5cadmin"] {
+        for path in [
+            "/v1/../../admin",
+            "/v1/%2e%2e/admin",
+            "/v1/%252e%252e/admin",
+            "/v1/a%2f..%2fadmin",
+            "/v1/a%5c..%5cadmin",
+        ] {
             assert!(upstream_request_url("https://example.test/llm/openai", path).is_err());
             assert!(websocket_upstream_url("https://example.test/llm/openai", path).is_err());
         }
-        assert_eq!(upstream_request_url("https://example.test/llm/openai", "/v1/models?q=../safe").unwrap(), "https://example.test/llm/openai/v1/models?q=../safe");
+        assert_eq!(
+            upstream_request_url("https://example.test/llm/openai", "/v1/models?q=../safe")
+                .unwrap(),
+            "https://example.test/llm/openai/v1/models?q=../safe"
+        );
     }
 
     #[test]
     fn audit_s06_localhost_is_a_different_origin() {
         let bind = "127.0.0.1:8787".parse().unwrap();
-        assert!(!is_own_origin(&"http://localhost:8787".parse().unwrap(), bind));
-        assert!(is_own_origin(&"http://127.0.0.1:8787".parse().unwrap(), bind));
+        assert!(!is_own_origin(
+            &"http://localhost:8787".parse().unwrap(),
+            bind
+        ));
+        assert!(is_own_origin(
+            &"http://127.0.0.1:8787".parse().unwrap(),
+            bind
+        ));
     }
 
     #[test]
@@ -15175,7 +15273,10 @@ Successfully tagged localhost/app:latest\n";
         let original = "model = \"gpt-5\"\n[mcp_servers.lm_resizer] # owned\ncommand = \"old\"\n[mcp_servers.lm_resizer.env]\nTOKEN = \"placeholder\"\n[mcp_servers.production] # keep\ncommand = \"prod-mcp\"\n";
         let updated = build_codex_mcp_config(original, "lm-resizer", None).unwrap();
         let parsed: toml::Value = updated.parse().expect("valid TOML");
-        assert_eq!(parsed["mcp_servers"]["production"]["command"].as_str(), Some("prod-mcp"));
+        assert_eq!(
+            parsed["mcp_servers"]["production"]["command"].as_str(),
+            Some("prod-mcp")
+        );
         assert!(parsed["mcp_servers"]["lm_resizer"].get("env").is_none());
     }
 
@@ -15190,20 +15291,36 @@ Successfully tagged localhost/app:latest\n";
         assert!(decode_http_body(&headers, &compressed).is_err());
         use axum::response::IntoResponse;
         let err = decode_http_body(&headers, &compressed).unwrap_err();
-        assert_eq!(HttpError(err).into_response().status(), axum::http::StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(
+            HttpError(err).into_response().status(),
+            axum::http::StatusCode::PAYLOAD_TOO_LARGE
+        );
         for encoding in ["identity", "gzip", "deflate"] {
             let data = b"12345";
             let encoded = match encoding {
-                "gzip" => { let mut e = GzEncoder::new(Vec::new(), Compression::default()); e.write_all(data).unwrap(); e.finish().unwrap() },
-                "deflate" => { let mut e = flate2::write::ZlibEncoder::new(Vec::new(), Compression::default()); e.write_all(data).unwrap(); e.finish().unwrap() },
+                "gzip" => {
+                    let mut e = GzEncoder::new(Vec::new(), Compression::default());
+                    e.write_all(data).unwrap();
+                    e.finish().unwrap()
+                }
+                "deflate" => {
+                    let mut e = flate2::write::ZlibEncoder::new(Vec::new(), Compression::default());
+                    e.write_all(data).unwrap();
+                    e.finish().unwrap()
+                }
                 _ => data.to_vec(),
             };
             headers.insert("content-encoding", encoding.parse().unwrap());
-            assert_eq!(decode_http_body_bounded(&headers, &encoded, 5, false).unwrap(), data);
+            assert_eq!(
+                decode_http_body_bounded(&headers, &encoded, 5, false).unwrap(),
+                data
+            );
             let err = decode_http_body_bounded(&headers, &encoded, 4, true).unwrap_err();
-            assert_eq!(HttpError(err).into_response().status(), axum::http::StatusCode::BAD_GATEWAY);
+            assert_eq!(
+                HttpError(err).into_response().status(),
+                axum::http::StatusCode::BAD_GATEWAY
+            );
         }
-
     }
 
     #[test]

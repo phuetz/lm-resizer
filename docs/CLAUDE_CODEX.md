@@ -196,3 +196,10 @@ new `exec` and MCP proxy records. JSON separates `tokens_saved` and
 records retain `estimated_tokens_saved` with the explicit legacy bytes / 4
 method. These reference counts do not measure provider billing. See
 [the counting method](TOKEN-STATISTICS.md).
+
+The HTTP proxy stores recoverable originals for Anthropic Messages, OpenAI Chat
+Completions and Responses. Compressed live-zone blocks carry `<<ccr:HASH>>`;
+retrieve the original from `/retrieve/HASH` or `lm-resizer retrieve HASH` using
+the same store. Repeated prose uses the native repetition compressor (unique
+prose remains unchanged). OAuth and subscription requests are classified from
+inbound headers and conservatively pass through without body compression.
