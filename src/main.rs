@@ -241,6 +241,9 @@ enum Commands {
     /// `diagnostic_gate:kept_filtered` when that generic pass would drop a
     /// failure line the filter had kept.
     Compress {
+        /// Input file (alternative to --input).
+        #[arg(value_name = "FILE", conflicts_with = "input")]
+        file: Option<PathBuf>,
         /// Input file. Reads stdin when omitted.
         #[arg(short, long)]
         input: Option<PathBuf>,
@@ -530,9 +533,12 @@ enum Commands {
     },
     /// Trust a project-local `.lm-resizer/filters.toml` file.
     TrustFilters {
-        /// Filter file to trust.
-        #[arg(long, default_value = ".lm-resizer/filters.toml")]
-        path: PathBuf,
+        /// Filter file to trust (alternative to --path).
+        #[arg(value_name = "FILE", conflicts_with = "path")]
+        file: Option<PathBuf>,
+        /// Filter file to trust; defaults to .lm-resizer/filters.toml.
+        #[arg(long)]
+        path: Option<PathBuf>,
         /// Emit machine-readable JSON.
         #[arg(long)]
         json: bool,
@@ -1695,6 +1701,7 @@ async fn run(cli: Cli) -> Result<()> {
         }
 
         Commands::Compress {
+            file,
             input,
             query,
             token_budget,
@@ -1703,6 +1710,7 @@ async fn run(cli: Cli) -> Result<()> {
             advice,
             advice_from_code_explorer,
         } => {
+            let input = input.or(file);
             let input_text = read_input(input.as_deref()).await?;
             let store = open_store(store)?;
             let (report, advice_report) = compress_with_optional_advice(
@@ -2143,7 +2151,8 @@ async fn run(cli: Cli) -> Result<()> {
             }
         }
         Commands::Tee { command } => run_tee_command(command)?,
-        Commands::TrustFilters { path, json } => {
+        Commands::TrustFilters { file, path, json } => {
+            let path = path.or(file).unwrap_or_else(|| PathBuf::from(".lm-resizer/filters.toml"));
             let report = trust_filter_file(&path)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
