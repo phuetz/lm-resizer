@@ -249,6 +249,7 @@ fn browser_requests_from_another_origin_never_reach_the_upstream() {
             "/v1/messages",
             "Origin: http://127.0.0.7:{port}\r\nContent-Type: text/plain",
         ),
+        ("/v1/messages", "Origin: http://localhost:{port}\r\nContent-Type: text/plain"),
         // iframe sandboxée, fichier local.
         ("/v1/messages", "Origin: null\r\nContent-Type: text/plain"),
         ("/v1/messages", "Sec-Fetch-Site: cross-site\r\nContent-Type: text/plain"),
@@ -299,7 +300,6 @@ fn clients_without_a_foreign_origin_still_reach_the_upstream() {
     for headers in [
         "Content-Type: application/json".to_string(),
         format!("Origin: http://127.0.0.1:{port}\r\nSec-Fetch-Site: same-origin\r\nContent-Type: application/json"),
-        format!("Origin: http://localhost:{port}\r\nContent-Type: application/json"),
     ] {
         let response = request(
             port,

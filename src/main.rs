@@ -10288,7 +10288,7 @@ fn host_name(value: &str) -> &str {
     })
 }
 
-/// `Origin` désigne le proxy lui-même : `http`, port d'écoute, `localhost` ou l'adresse d'écoute
+/// `Origin` désigne le proxy lui-même : `http`, port et adresse d'écoute
 /// exacte. Une autre adresse de boucle locale sur le même port est un autre service (contre-revue
 /// du 21/10/2026) ; `null` (iframe sandboxée, fichier local) n'est jamais le proxy.
 fn is_own_origin(origin: &axum::http::HeaderValue, bind: SocketAddr) -> bool {
@@ -10306,9 +10306,7 @@ fn is_own_origin(origin: &axum::http::HeaderValue, bind: SocketAddr) -> bool {
                 .trim_start_matches('[')
                 .trim_end_matches(']')
                 .to_ascii_lowercase();
-            name == "localhost"
-                || name
-                    .parse::<std::net::IpAddr>()
+            name.parse::<std::net::IpAddr>()
                     .is_ok_and(|ip| ip == bind.ip())
         })
 }
@@ -10563,7 +10561,7 @@ async fn proxy_or_preview(
     stats.provider_cache_policy = provider_cache_policy(state.provider).to_string();
 
     if let Some(upstream) = &state.upstream {
-        let url = format!("{}{}", upstream.trim_end_matches('/'), path);
+        let url = upstream_request_url(upstream, path)?;
         let payload = serde_json::to_vec(&body)?;
         let mut req = state
             .client
@@ -10674,7 +10672,7 @@ async fn proxy_raw_or_preview(
     parse_error: String,
 ) -> Result<Response, HttpError> {
     if let Some(upstream) = &state.upstream {
-        let url = format!("{}{}", upstream.trim_end_matches('/'), path);
+        let url = upstream_request_url(upstream, path)?;
         let mut req = state.client.post(url.clone()).body(body.clone());
         if let Some(content_type) = headers.get(reqwest::header::CONTENT_TYPE) {
             req = req.header(reqwest::header::CONTENT_TYPE, content_type.clone());
@@ -10834,6 +10832,31 @@ async fn websocket_bridge(
     let _ = upstream_tx.close().await;
 }
 
+fn validate_upstream_path(path: &str) -> Result<()> {
+    let mut decoded = path.split('?').next().unwrap_or("").as_bytes().to_vec();
+    loop {
+        if decoded.contains(&b'\\') || decoded.split(|b| *b == b'/').any(|s| s == b".." || s == b".") {
+            anyhow::bail!("upstream path traversal is not allowed");
+        }
+        let mut next = Vec::with_capacity(decoded.len()); let mut i = 0;
+        while i < decoded.len() {
+            if decoded[i] == b'%' && i + 2 < decoded.len() {
+                if let (Some(a), Some(b)) = ((decoded[i+1] as char).to_digit(16), (decoded[i+2] as char).to_digit(16)) {
+                    next.push((a * 16 + b) as u8); i += 3; continue;
+                }
+            }
+            next.push(decoded[i]); i += 1;
+        }
+        if next == decoded { break; } decoded = next;
+    }
+    Ok(())
+}
+
+fn upstream_request_url(upstream: &str, path: &str) -> Result<String> {
+    validate_upstream_path(path)?;
+    Ok(format!("{}{}", upstream.trim_end_matches('/'), path))
+}
+
 fn websocket_upstream_url(upstream: &str, path: &str) -> Result<String> {
     let mut base = upstream.trim_end_matches('/').to_string();
     if base.starts_with("http://") {
@@ -10843,7 +10866,7 @@ fn websocket_upstream_url(upstream: &str, path: &str) -> Result<String> {
     } else if !base.starts_with("ws://") && !base.starts_with("wss://") {
         anyhow::bail!("WebSocket upstream must start with http://, https://, ws://, or wss://");
     }
-    Ok(format!("{base}{path}"))
+    upstream_request_url(&base, path)
 }
 
 fn websocket_connect_request(
@@ -15116,6 +15139,22 @@ Successfully tagged localhost/app:latest\n";
             HeaderValue::from_static("multipart/form-data"),
         );
         assert!(!is_json_like_content_type(&headers));
+    }
+
+    #[test]
+    fn audit_s06_upstream_prefix_cannot_be_escaped() {
+        for path in ["/v1/../../admin", "/v1/%2e%2e/admin", "/v1/%252e%252e/admin", "/v1/a%2f..%2fadmin", "/v1/a%5c..%5cadmin"] {
+            assert!(upstream_request_url("https://example.test/llm/openai", path).is_err());
+            assert!(websocket_upstream_url("https://example.test/llm/openai", path).is_err());
+        }
+        assert_eq!(upstream_request_url("https://example.test/llm/openai", "/v1/models?q=../safe").unwrap(), "https://example.test/llm/openai/v1/models?q=../safe");
+    }
+
+    #[test]
+    fn audit_s06_localhost_is_a_different_origin() {
+        let bind = "127.0.0.1:8787".parse().unwrap();
+        assert!(!is_own_origin(&"http://localhost:8787".parse().unwrap(), bind));
+        assert!(is_own_origin(&"http://127.0.0.1:8787".parse().unwrap(), bind));
     }
 
     #[test]
