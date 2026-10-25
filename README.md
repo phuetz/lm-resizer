@@ -312,3 +312,10 @@ lm-resizer tee purge --all
 LM Resizer is Apache-2.0 licensed. [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 [Credits and inspiration licenses](THIRD-PARTY-NOTICES).
+
+HuggingFace tokenizers are optional: build with `--features hf-tokenizer` to
+load local tokenizer JSON or call `from_pretrained_verified(repo, commit, sha256)`.
+Unpinned Hub downloads are rejected. The default build excludes tokenizers,
+hf-hub and their maintenance advisories; the optional feature uses fancy-regex
+and does not compile Oniguruma or C++ esaxx. SQLite and ring still compile C.
+See THIRD-PARTY-NOTICES for optional dependency advisories and ONNX downloads.

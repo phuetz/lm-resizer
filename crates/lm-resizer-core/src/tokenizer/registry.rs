@@ -155,7 +155,7 @@ fn lookup_hf(model: &str) -> Option<HfTokenizer> {
         .map(|(_, t)| t.clone())
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "hf-tokenizer"))]
 mod tests {
     use super::*;
 
