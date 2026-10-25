@@ -9,6 +9,7 @@ pub mod relevance;
 pub mod signals;
 // Token counting (tiktoken / HF tokenizers) is native-only and reached only by
 // the live-zone dispatcher — never on the wasm `compress` path. See Cargo.toml.
+pub mod output;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod tokenizer;
 pub mod transforms;
@@ -24,8 +25,11 @@ use ccr::{CcrStore, InMemoryCcrStore};
 use serde::Serialize;
 use transforms::{
     detect_content_type, CompressionContext, CompressionPipeline, DiffNoise, DiffOffload,
-    JsonMinifier, JsonOffload, LogOffload, LogTemplate, PipelineConfig, SourceCompressor,
+    JsonMinifier, JsonOffload, LogOffload, LogTemplate, PipelineConfig, ProseCompressor,
+    SourceCompressor,
 };
+
+pub use transforms::{SourceCompressionResult, SourceLanguage};
 
 // Re-exports for the live-zone dispatcher (Phase B PR-B2 consumes this).
 // Hoisted to the crate root so the proxy crate gets one stable import
@@ -33,6 +37,12 @@ use transforms::{
 // `cache_control` module public too means downstream code can reach
 // the helper types directly when needed.
 pub use cache_control::compute_frozen_count;
+pub use output::{
+    classify_request_turn, classify_turn, has_concision_instruction, route_effort, steer_verbosity,
+    EffortRoutingError, OutputShapingError, TurnClassification, CONCISION_PROMPT,
+};
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::OnceLock;
 
 /// Stable high-level compression report for embedding applications.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -125,6 +135,10 @@ pub fn default_pipeline() -> CompressionPipeline {
         .with_reformat(JsonMinifier)
         .with_reformat(LogTemplate::new(cfg.reformat.log_template))
         .with_reformat(SourceCompressor::default())
+        .with_offload(
+            transforms::pipeline::offloads::search_offload::SearchOffload::new(cfg.bloat.search),
+        )
+        .with_offload(ProseCompressor)
         .with_offload(JsonOffload::new(cfg.offload.json))
         .with_offload(LogOffload::new(cfg.bloat.log))
         .with_offload(DiffOffload::new(cfg.bloat.diff))
@@ -157,8 +171,11 @@ pub unsafe extern "C" fn lm_resizer_compress_json(
     query_ptr: *const u8,
     query_len: usize,
 ) -> *mut c_char {
-    let result = ffi_compress_json(content_ptr, content_len, query_ptr, query_len);
-    c_string_ptr(result)
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let result = ffi_compress_json(content_ptr, content_len, query_ptr, query_len);
+        c_string_ptr(result)
+    }))
+    .unwrap_or(std::ptr::null_mut())
 }
 
 /// Free strings returned by lm-resizer C/WASM ABI functions.
@@ -169,19 +186,28 @@ pub unsafe extern "C" fn lm_resizer_compress_json(
 #[cfg(not(target_arch = "wasm32"))]
 #[no_mangle]
 pub unsafe extern "C" fn lm_resizer_string_free(ptr: *mut c_char) {
-    if !ptr.is_null() {
-        let _ = CString::from_raw(ptr);
-    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if !ptr.is_null() {
+            let _ = CString::from_raw(ptr);
+        }
+    }))
+    .unwrap_or(())
 }
 
 /// Allocate a byte buffer from lm-resizer's allocator for WASM hosts.
 #[cfg(not(target_arch = "wasm32"))]
 #[no_mangle]
 pub extern "C" fn lm_resizer_alloc(len: usize) -> *mut u8 {
-    let mut buffer = Vec::<u8>::with_capacity(len);
-    let ptr = buffer.as_mut_ptr();
-    std::mem::forget(buffer);
-    ptr
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if len == 0 {
+            return std::ptr::null_mut();
+        }
+        let Ok(layout) = std::alloc::Layout::array::<u8>(len) else {
+            return std::ptr::null_mut();
+        };
+        unsafe { std::alloc::alloc(layout) }
+    }))
+    .unwrap_or(std::ptr::null_mut())
 }
 
 /// Free a byte buffer allocated by [`lm_resizer_alloc`].
@@ -192,9 +218,23 @@ pub extern "C" fn lm_resizer_alloc(len: usize) -> *mut u8 {
 #[cfg(not(target_arch = "wasm32"))]
 #[no_mangle]
 pub unsafe extern "C" fn lm_resizer_free(ptr: *mut u8, len: usize) {
-    if !ptr.is_null() {
-        let _ = Vec::from_raw_parts(ptr, 0, len);
-    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if !ptr.is_null() && len != 0 {
+            if let Ok(layout) = std::alloc::Layout::array::<u8>(len) {
+                std::alloc::dealloc(ptr, layout);
+            }
+        }
+    }))
+    .unwrap_or(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+static STORE: OnceLock<Arc<InMemoryCcrStore>> = OnceLock::new();
+#[cfg(not(target_arch = "wasm32"))]
+fn get_store() -> Arc<InMemoryCcrStore> {
+    STORE
+        .get_or_init(|| Arc::new(InMemoryCcrStore::new()))
+        .clone()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -212,7 +252,7 @@ fn ffi_compress_json(
         Ok(query) => query,
         Err(error) => return ffi_error_json(error),
     };
-    let report = LmResizer::new().compress(content, query);
+    let report = LmResizer::with_store(get_store()).compress(content, query);
     serde_json::to_string(&report).unwrap_or_else(|err| ffi_error_json(err.to_string()))
 }
 
@@ -221,11 +261,49 @@ unsafe fn ffi_str<'a>(ptr: *const u8, len: usize) -> Result<&'a str, String> {
     if len == 0 {
         return Ok("");
     }
+    if len > isize::MAX as usize {
+        return Err("input length exceeds isize::MAX".to_string());
+    }
     if ptr.is_null() {
         return Err("null pointer with non-zero length".to_string());
     }
     std::str::from_utf8(std::slice::from_raw_parts(ptr, len))
         .map_err(|err| format!("input is not valid UTF-8: {err}"))
+}
+
+/// Retrieves a CCR entry as an owned, null-terminated JSON string.
+/// Release the returned string with `lm_resizer_string_free`.
+///
+/// # Safety
+/// When `hash_len` is non-zero, `hash_ptr` must point to at least `hash_len`
+/// readable bytes and remain valid for the duration of this call.
+#[cfg(not(target_arch = "wasm32"))]
+#[no_mangle]
+pub unsafe extern "C" fn lm_resizer_retrieve_json(
+    hash_ptr: *const u8,
+    hash_len: usize,
+) -> *mut c_char {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let hash = match unsafe { ffi_str(hash_ptr, hash_len) } {
+            Ok(hash) => hash,
+            Err(error) => return c_string_ptr(ffi_error_json(error)),
+        };
+        let store = get_store();
+        match store.get(hash) {
+            Some(content) => {
+                let report = serde_json::json!({
+                    "hash": hash,
+                    "content": content
+                });
+                c_string_ptr(
+                    serde_json::to_string(&report)
+                        .unwrap_or_else(|err| ffi_error_json(err.to_string())),
+                )
+            }
+            None => c_string_ptr(ffi_error_json(format!("CCR entry not found: {}", hash))),
+        }
+    }))
+    .unwrap_or(std::ptr::null_mut())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -280,6 +358,92 @@ mod tests {
         assert!(value["output"]
             .as_str()
             .is_some_and(|value| !value.is_empty()));
+    }
+
+    #[test]
+    fn c_abi_retrieve_json_works_and_round_trips() {
+        // (1) compresser par lm_resizer_compress_json un tableau JSON de 80 objets
+        let mut objects = Vec::new();
+        for i in 0..80 {
+            if i == 42 {
+                objects
+                    .push(serde_json::json!({"id": i, "name": "row", "status": "ERROR timeout"}));
+            } else {
+                objects.push(serde_json::json!({"id": i, "name": "row", "status": "ok"}));
+            }
+        }
+        let content = serde_json::to_string(&objects).unwrap();
+        let query = b"error timeout";
+
+        let compress_ptr = unsafe {
+            lm_resizer_compress_json(content.as_ptr(), content.len(), query.as_ptr(), query.len())
+        };
+        assert!(!compress_ptr.is_null());
+        let compress_json = unsafe { CStr::from_ptr(compress_ptr).to_string_lossy().into_owned() };
+        unsafe { lm_resizer_string_free(compress_ptr) };
+        let report: serde_json::Value = serde_json::from_str(&compress_json).unwrap();
+
+        let cache_keys = report["cache_keys"].as_array().unwrap();
+        assert!(!cache_keys.is_empty());
+
+        let mut found_semantic_match = false;
+
+        for key in cache_keys {
+            let hash = key.as_str().unwrap();
+            let retrieve_ptr = unsafe { lm_resizer_retrieve_json(hash.as_ptr(), hash.len()) };
+            assert!(!retrieve_ptr.is_null());
+            let retrieve_json =
+                unsafe { CStr::from_ptr(retrieve_ptr).to_string_lossy().into_owned() };
+            unsafe { lm_resizer_string_free(retrieve_ptr) };
+
+            let retrieve_val: serde_json::Value = serde_json::from_str(&retrieve_json).unwrap();
+            if let Some(content_val) = retrieve_val.get("content") {
+                let retrieved_content_str = content_val.as_str().unwrap();
+                assert!(!retrieved_content_str.is_empty());
+
+                let retrieved_content_val: serde_json::Value =
+                    serde_json::from_str(retrieved_content_str).unwrap();
+
+                // Re-parse input content to compare semantically
+                let original_val: serde_json::Value = serde_json::from_str(&content).unwrap();
+
+                if retrieved_content_val == original_val {
+                    found_semantic_match = true;
+                }
+            } else {
+                panic!(
+                    "Expected 'content' in retrieve response, got: {}",
+                    retrieve_json
+                );
+            }
+        }
+
+        assert!(
+            found_semantic_match,
+            "No retrieved block matched the original input semantically"
+        );
+
+        // (2) clé inconnue => objet error
+        let unknown_hash = b"unknown_hash_123";
+        let unknown_ptr =
+            unsafe { lm_resizer_retrieve_json(unknown_hash.as_ptr(), unknown_hash.len()) };
+        let unknown_json = unsafe { CStr::from_ptr(unknown_ptr).to_string_lossy().into_owned() };
+        unsafe { lm_resizer_string_free(unknown_ptr) };
+        let unknown_val: serde_json::Value = serde_json::from_str(&unknown_json).unwrap();
+        assert!(unknown_val["error"]
+            .as_str()
+            .unwrap()
+            .contains("CCR entry not found"));
+
+        // (3) pointeur nul avec longueur 0 => objet error sans plantage
+        let null_ptr = unsafe { lm_resizer_retrieve_json(ptr::null(), 0) };
+        let null_json = unsafe { CStr::from_ptr(null_ptr).to_string_lossy().into_owned() };
+        unsafe { lm_resizer_string_free(null_ptr) };
+        let null_val: serde_json::Value = serde_json::from_str(&null_json).unwrap();
+        assert!(null_val["error"]
+            .as_str()
+            .unwrap()
+            .contains("CCR entry not found"));
     }
 
     #[test]

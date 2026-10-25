@@ -20,8 +20,7 @@ use lm_resizer_core::ccr::{from_config, CcrBackendConfig, CcrStore, InMemoryCcrS
 use lm_resizer_core::compute_frozen_count;
 use lm_resizer_core::default_pipeline;
 use lm_resizer_core::transforms::{
-    compress_anthropic_live_zone_with_ccr, compress_openai_chat_live_zone,
-    compress_openai_responses_live_zone, detect_content_type, AuthMode, CompressionContext,
+    compress_anthropic_live_zone_with_ccr, detect_content_type, AuthMode, CompressionContext,
     CompressionManifest, CompressionPipeline, LiveZoneOutcome,
 };
 use rayon::prelude::*;
@@ -38,9 +37,115 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::Message as TungsteniteMessage;
 use walkdir::WalkDir;
 
+mod advice_cli;
+mod agent_hooks;
+mod capture_interrupt;
+mod command_capture;
+mod command_filters;
+mod command_views;
+mod container_views;
+mod conversation_views;
+mod diagnostic_views;
+mod file_views;
+mod inspection_views;
+mod json_columns;
+mod lossless_filters;
+mod mcp_proxy;
+mod outline_view;
+mod package_views;
+mod parity_filters;
+mod patch_view;
+mod provider_usage;
+mod reversible_views;
+mod shared_context;
+#[cfg(test)]
+mod shell_rewrite_tests;
+mod smart_ast;
+mod structured_views;
+mod test_views;
+mod token_metrics;
+
+use token_metrics::{TokenCounts, TOKENIZER};
+
+use lm_resizer_core::transforms::diagnostic_gate::FAILURE_SIGNAL;
+
+// Native flags remain owned by the native program, not reinterpreted by clap.
+const NATIVE_TOOLS: &[&str] = &[
+    "git",
+    "gh",
+    "glab",
+    "gt",
+    "grep",
+    "rg",
+    "ast-grep",
+    "sg",
+    "find",
+    "fd",
+    "ls",
+    "tree",
+    "cat",
+    "head",
+    "tail",
+    "nl",
+    "diff",
+    "wc",
+    "cargo",
+    "pytest",
+    "ruff",
+    "mypy",
+    "pip",
+    "uv",
+    "sqlfluff",
+    "npm",
+    "npx",
+    "pnpm",
+    "yarn",
+    "bun",
+    "bunx",
+    "deno",
+    "jest",
+    "vitest",
+    "tsc",
+    "eslint",
+    "prettier",
+    "playwright",
+    "next",
+    "prisma",
+    "black",
+    "go",
+    "golangci-lint",
+    "dotnet",
+    "mvn",
+    "gradle",
+    "gradlew",
+    "sbt",
+    "ctest",
+    "make",
+    "php",
+    "phpunit",
+    "phpstan",
+    "pest",
+    "paratest",
+    "ecs",
+    "pint",
+    "phpt",
+    "rake",
+    "rspec",
+    "rubocop",
+    "docker",
+    "podman",
+    "kubectl",
+    "oc",
+    "aws",
+    "psql",
+    "curl",
+    "wget",
+];
+
 #[derive(Parser)]
 #[command(name = "lm-resizer")]
 #[command(about = "Rust-native context compression for LLM agents")]
+#[command(version)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -48,8 +153,96 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    /// Summarize an arbitrary command; the complete output stays recoverable.
+    Observe {
+        /// Output policy: errors, tests, or summary.
+        #[arg(long, value_enum, default_value = "summary")]
+        mode: inspection_views::Mode,
+        #[arg(long)]
+        json: bool,
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        command: Vec<String>,
+    },
+    /// Keep diagnostic paragraphs from any failed command.
+    Err(InspectionArgs),
+    /// Summarize test output from any command.
+    Test(InspectionArgs),
+    /// Summarize any command while retaining unknown diagnostics.
+    Summary(InspectionArgs),
+    /// Execute literally while retaining raw recovery and measured history.
+    Proxy(InspectionArgs),
+    /// Execute a literal shell command with recovery and measured history.
+    Run {
+        #[arg(short = 'c', long)]
+        command: String,
+    },
+    /// Show a compact JSON schema (all input bytes remain recoverable).
+    Json { input: Option<PathBuf> },
+    /// Show callable signatures using a fresh local syntax index; bodies stay in tee.
+    Outline { input: PathBuf },
+    /// Read a file literally, optionally showing only its first lines.
+    Read {
+        input: PathBuf,
+        #[arg(long)]
+        head_lines: Option<usize>,
+    },
+    /// List direct dependencies from local manifests.
+    Deps {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+    },
+    /// Show sorted environment variables with secrets redacted.
+    Env { filter: Option<String> },
+    /// Run a formatter through the native capture and view engine.
+    Format {
+        #[arg(value_parser=["prettier", "ruff", "black", "biome"])]
+        tool: String,
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Fold exact repeated tool blocks inside a supplied JSON message window.
+    Dedup { input: Option<PathBuf> },
+    /// Count locally recorded hook rewrites by client.
+    HookAudit {},
+    /// Show effective local storage and capture configuration.
+    Config {},
+    /// Filter stdin without executing any command; accepts native pipe filter names.
+    Pipe {
+        #[arg(short, long)]
+        filter: String,
+        #[arg(short, long)]
+        input: Option<PathBuf>,
+        #[arg(long)]
+        json: bool,
+        #[arg(long, default_value_t = 0)]
+        exit_code: i32,
+        #[arg(long)]
+        store: Option<PathBuf>,
+    },
+    /// Expand a reversible view from stdin or a file, without accessing tee.
+    Expand {
+        #[arg(short, long)]
+        input: Option<PathBuf>,
+    },
+    /// Execute a supported native tool directly, preserving every argument.
+    #[command(external_subcommand)]
+    Native(Vec<String>),
     /// Compress stdin or a file and persist originals for CCR retrieval.
+    ///
+    /// Diagnostic guard: `compress` reinjects the failure lines its compression
+    /// dropped. They are appended in their original order under the marker
+    /// `[lm-resizer: N lignes d'échec omises par la compression, réinjectées
+    /// ci-dessous]`, and `steps_applied` records `diagnostic_reinjection:N`.
+    /// If the result is not smaller than the input, the original is returned
+    /// unchanged. `exec` does this on the default capture path only for the
+    /// `native:native_owned` filter (a nested `lm-resizer`). `exec --stream`
+    /// and `tool-output` instead keep the filtered body and record
+    /// `diagnostic_gate:kept_filtered` when that generic pass would drop a
+    /// failure line the filter had kept.
     Compress {
+        /// Input file (alternative to --input).
+        #[arg(value_name = "FILE", conflicts_with = "input")]
+        file: Option<PathBuf>,
         /// Input file. Reads stdin when omitted.
         #[arg(short, long)]
         input: Option<PathBuf>,
@@ -57,9 +250,39 @@ enum Commands {
         #[arg(short, long, default_value = "")]
         query: String,
         /// Token budget: force lossy row-dropping so the output fits ~N tokens,
-        /// keeping the rows most relevant to --query. Omit for lossless-first.
+        /// keeping the rows most relevant to --query. Applies to structured row
+        /// data (a JSON array of objects); free text and logs are left as the
+        /// lossless pipeline renders them, whatever the budget. Omit for
+        /// lossless-first.
         #[arg(long)]
         token_budget: Option<usize>,
+        /// Emit JSON metadata instead of raw compressed text.
+        #[arg(long)]
+        json: bool,
+        /// CCR SQLite database path.
+        #[arg(long)]
+        store: Option<PathBuf>,
+        /// Structural advice (RetentionAdvice JSON) about the input. Opt-in:
+        /// only fresh advice (sha256 of these exact bytes) with callable kinds
+        /// elides bodies; anything else falls back to ordinary compression.
+        #[arg(long, conflicts_with = "advice_from_code_explorer")]
+        advice: Option<PathBuf>,
+        /// Require an attempt with indexed Code Explorer symbols (`cypher`).
+        /// Indexed source files are also tried automatically when available.
+        /// Binary: $LM_RESIZER_CODE_EXPLORER_BIN, else `code-explorer`.
+        #[arg(long, requires = "input")]
+        advice_from_code_explorer: bool,
+    },
+    /// Summarize a source file with indexed Code Explorer symbols when available.
+    Smart {
+        /// Source file to summarize.
+        input: PathBuf,
+        /// Résumer la structure syntaxique localement, avec signatures et lignes.
+        #[arg(long)]
+        ast: bool,
+        /// User query used by relevance-aware compressors.
+        #[arg(short, long, default_value = "")]
+        query: String,
         /// Emit JSON metadata instead of raw compressed text.
         #[arg(long)]
         json: bool,
@@ -94,7 +317,25 @@ enum Commands {
         #[arg(long)]
         store: Option<PathBuf>,
     },
-    /// Execute a command, apply RTK-style output filtering, then run the compression pipeline.
+    /// Execute a command with the native command view and recoverable raw output.
+    ///
+    /// Diagnostic guard: two losses are watched separately. If a command filter
+    /// itself drops a failure line, the raw output is returned and `filter`
+    /// gains a `:diagnostic-guard` suffix. The default capture path also
+    /// prefixes a non-native name with `native:`. The suffix is not added on
+    /// every path: `--raw-on-failure` on a non-zero exit skips the filter and
+    /// returns the raw output under the name `raw_on_failure` (no suffix, no
+    /// step, no stderr message). On the default capture path, generic
+    /// compression runs only for `native:native_owned` (a nested `lm-resizer`).
+    /// That call reinjects omitted failure lines (`diagnostic_reinjection:N`)
+    /// and keeps the compressed view when none are still missing; it does not
+    /// return that filter's result as is. Every other filter on that path is
+    /// returned as the filter left it. With `--stream`, if the generic pass
+    /// would drop a kept failure line, the filtered body is kept,
+    /// `compression_steps` gains `diagnostic_gate:kept_filtered`, and stderr
+    /// reports `compression générique annulée, elle omettait « … »`. A
+    /// `[tee:<id>]` line may follow when the saving pays for it. `tool-output`
+    /// applies the same pipeline guard silently.
     Exec {
         /// User query used by relevance-aware compressors.
         #[arg(short, long, default_value = "")]
@@ -115,6 +356,45 @@ enum Commands {
         #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
         command: Vec<String>,
     },
+    /// Filter output already captured by a host or benchmark; never execute the command.
+    ///
+    /// Diagnostic guard: the command filter runs first; a generic pass then
+    /// ranks its lines by frequency. Two distinct losses are guarded. If the
+    /// filter itself dropped a failure line — for example a line containing
+    /// `exit code 2`, `##[error]`, `error`, `panic` or a source `file:line` —
+    /// the raw output is returned and `filter` gains a `:diagnostic-guard`
+    /// suffix. `--raw-on-failure` on a non-zero exit skips that filter
+    /// (`filter` is `raw_on_failure`): no suffix, no step, no message. If the
+    /// generic pass would drop a failure line the filter had kept, the filtered
+    /// body is kept (the filter's own reduction is kept) and
+    /// `compression_steps` records `diagnostic_gate:kept_filtered`. This
+    /// command stays silent; `exec --stream` reports the omitted line on
+    /// stderr. When the view differs from the raw text, the original stays
+    /// recoverable with `retrieve`. A `[tee:<id>]` trailer is added only when
+    /// the saving pays for it, and that trailer is not part of the filtered body.
+    ToolOutput {
+        /// Command that produced the supplied text.
+        #[arg(long)]
+        command: String,
+        /// File containing the captured text; stdin when omitted.
+        #[arg(short, long)]
+        input: Option<PathBuf>,
+        /// Exit code from the original command.
+        #[arg(long, default_value_t = 0)]
+        exit_code: i32,
+        /// Return a failed command's output verbatim.
+        #[arg(long)]
+        raw_on_failure: bool,
+        /// Query used by the compression pipeline.
+        #[arg(short, long, default_value = "")]
+        query: String,
+        /// Emit metadata and the output as JSON.
+        #[arg(long)]
+        json: bool,
+        /// CCR SQLite database path.
+        #[arg(long)]
+        store: Option<PathBuf>,
+    },
     /// Show how a shell command would be routed through `lm-resizer exec`.
     Rewrite {
         /// Emit machine-readable JSON.
@@ -133,25 +413,96 @@ enum Commands {
         command: String,
     },
     /// Retrieve an original payload by CCR hash.
+    #[command(visible_alias = "recall")]
     Retrieve {
-        hash: String,
+        #[arg(required_unless_present = "list")]
+        hash: Option<String>,
+        /// List recoverable command outputs.
+        #[arg(long, conflicts_with = "hash")]
+        list: bool,
+        /// CCR SQLite database path.
+        #[arg(long)]
+        store: Option<PathBuf>,
+    },
+    /// Save a named, compressed handoff for other agents sharing this store.
+    Share {
+        /// Name of the handoff.
+        key: String,
+        /// Input file. Reads stdin when omitted.
+        #[arg(short, long)]
+        input: Option<PathBuf>,
+        /// User query used by relevance-aware compressors.
+        #[arg(short, long, default_value = "")]
+        query: String,
+        /// CCR SQLite database path (the handoffs live beside it).
+        #[arg(long)]
+        store: Option<PathBuf>,
+        /// Emit JSON metadata.
+        #[arg(long)]
+        json: bool,
+    },
+    /// Read a named handoff, compressed by default or verbatim with --full.
+    SharedGet {
+        /// Name of the handoff.
+        key: String,
+        /// Print the original text instead of the compressed handoff.
+        #[arg(long)]
+        full: bool,
+        /// CCR SQLite database path.
+        #[arg(long)]
+        store: Option<PathBuf>,
+    },
+    /// List names of handoffs in the shared store.
+    SharedList {
         /// CCR SQLite database path.
         #[arg(long)]
         store: Option<PathBuf>,
     },
     /// Show CCR store statistics.
+    #[command(visible_alias = "gain")]
     Stats {
+        /// Emit machine-readable JSON (the default for stats).
+        #[arg(long)]
+        json: bool,
+        /// Include recent executions with exact counts, duration and exit status.
+        #[arg(short = 'H', long)]
+        history: bool,
+        /// Restrict execution statistics to the current working directory.
+        #[arg(short, long)]
+        project: bool,
+        /// Number of recent executions shown by --history.
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
         /// CCR SQLite database path.
         #[arg(long)]
         store: Option<PathBuf>,
         /// Emit a Markdown stats summary.
-        #[arg(long)]
+        #[arg(long, conflicts_with = "json")]
         markdown: bool,
     },
     /// Inspect image payload size and dimensions for context-budget decisions.
     Image {
         /// Image file to inspect.
         input: PathBuf,
+        /// Write a smaller image in the input format (PNG or JPEG). The file is
+        /// created only when the re-encode is strictly smaller; otherwise the
+        /// command succeeds and writes nothing (no `saved` line). The inspection
+        /// line is still printed: format, byte size, dimensions and a
+        /// recommendation such as `small image: safe to keep inline when the
+        /// model needs visual detail`. The output extension must match the
+        /// input format (`input and output formats must match`; PNG to .jpg is
+        /// refused). Never overwrites (`output already exists`).
+        #[arg(long)]
+        output: Option<PathBuf>,
+        /// Optional maximum width or height for explicit downscaling (minimum 64).
+        #[arg(long)]
+        max_dimension: Option<u32>,
+        /// JPEG quality when writing JPEG (1-100; default 90).
+        #[arg(long)]
+        quality: Option<u8>,
+        /// Add a deterministic visual summary (brightness and color only).
+        #[arg(long)]
+        describe: bool,
         /// Emit machine-readable JSON.
         #[arg(long)]
         json: bool,
@@ -181,9 +532,12 @@ enum Commands {
     },
     /// Trust a project-local `.lm-resizer/filters.toml` file.
     TrustFilters {
-        /// Filter file to trust.
-        #[arg(long, default_value = ".lm-resizer/filters.toml")]
-        path: PathBuf,
+        /// Filter file to trust (alternative to --path).
+        #[arg(value_name = "FILE", conflicts_with = "path")]
+        file: Option<PathBuf>,
+        /// Filter file to trust; defaults to .lm-resizer/filters.toml.
+        #[arg(long)]
+        path: Option<PathBuf>,
         /// Emit machine-readable JSON.
         #[arg(long)]
         json: bool,
@@ -338,9 +692,10 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Install native Codex/Claude hook config that calls `lm-resizer hook`.
+    /// Install native agent hooks that call `lm-resizer hook`.
+    #[command(visible_alias = "init")]
     InitNativeHooks {
-        /// Agent to configure: codex, claude, or all.
+        /// Agent: codex, claude, gemini, copilot, cursor, or all (codex + claude).
         #[arg(long, default_value = "all")]
         client: String,
         /// Project directory where native hook config will be written.
@@ -379,7 +734,8 @@ enum Commands {
     },
     /// Install reversible project agent instructions for hook helpers.
     InstallHooks {
-        /// Agent to configure: codex, claude, or all.
+        /// Agent: codex, claude, or all (codex + claude). Gemini, Copilot and Cursor
+        /// use init-native-hooks.
         #[arg(long, default_value = "codex")]
         client: String,
         /// Project directory containing AGENTS.md / CLAUDE.md.
@@ -392,9 +748,9 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
-    /// Remove generated lm-resizer hook instructions from project agent files.
+    /// Remove generated lm-resizer hook instructions, helpers, and matching native configs.
     UninstallHooks {
-        /// Agent to unconfigure: codex, claude, or all.
+        /// Agent to unconfigure: codex, claude, gemini, copilot, cursor, or all.
         #[arg(long, default_value = "codex")]
         client: String,
         /// Project directory containing AGENTS.md / CLAUDE.md.
@@ -419,12 +775,28 @@ enum Commands {
         #[arg(long)]
         store: Option<PathBuf>,
     },
+    /// Relay an MCP stdio server and compress successful tool text results.
+    McpProxy {
+        /// CCR SQLite database path shared with `retrieve`.
+        #[arg(long)]
+        store: Option<PathBuf>,
+        /// Upstream MCP server command and arguments.
+        #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+        command: Vec<String>,
+    },
+    #[command(hide = true)]
+    MockMcpServer {
+        #[arg(long, default_value = "default")]
+        scenario: String,
+    },
     /// Install lm-resizer as an MCP server for common agent clients.
     Install {
         /// Client to configure: claude, codex, cursor, vscode, all.
         #[arg(long, default_value = "claude")]
         client: String,
-        /// Installation scope: project or global.
+        /// Installation scope: project or global. Codex is user-scoped:
+        /// `--client codex` requires `--scope global`, and `--client all` writes
+        /// Codex to `~/.codex/config.toml` even with `project`.
         #[arg(long, default_value = "project")]
         scope: String,
         /// Project directory for project-scoped config files.
@@ -434,6 +806,20 @@ enum Commands {
         #[arg(long)]
         store: Option<PathBuf>,
     },
+    /// Remove the lm-resizer MCP server entry written by `install`, keeping the rest of each file.
+    Uninstall {
+        /// Client to unconfigure: claude, codex, cursor, vscode, all.
+        #[arg(long, default_value = "claude")]
+        client: String,
+        /// Scope: project, global, or all (both). Codex is user-scoped: `--client codex` requires
+        /// `--scope global` or `all`, and `--client all` cleans `~/.codex/config.toml` even with
+        /// `project`.
+        #[arg(long, default_value = "project")]
+        scope: String,
+        /// Project directory for project-scoped config files.
+        #[arg(long)]
+        project_dir: Option<PathBuf>,
+    },
     /// Run a small HTTP API.
     Serve {
         #[arg(long, default_value = "127.0.0.1:8787")]
@@ -441,9 +827,20 @@ enum Commands {
         /// Optional OpenAI-compatible upstream base URL.
         #[arg(long, env = "LM_RESIZER_UPSTREAM")]
         upstream: Option<String>,
-        /// Optional bearer token for the upstream provider.
-        #[arg(long, env = "LM_RESIZER_API_KEY")]
+        /// Optional bearer token for the upstream provider. Its value is never
+        /// shown by `--help`, even when taken from the environment. Prefer
+        /// `LM_RESIZER_API_KEY` or `--api-key-file`: a value given on the command
+        /// line is readable by every local account through `ps`.
+        #[arg(long, env = "LM_RESIZER_API_KEY", hide_env_values = true)]
         api_key: Option<String>,
+        /// File holding the upstream token (first line). On Unix it must not be
+        /// readable by group or others (mode 0600). Takes precedence over `--api-key`.
+        #[arg(long, env = "LM_RESIZER_API_KEY_FILE")]
+        api_key_file: Option<PathBuf>,
+        /// Accept a non-loopback `--bind` address. The proxy has no client authentication:
+        /// anyone who can reach it can spend the upstream key.
+        #[arg(long)]
+        allow_non_loopback: bool,
         /// Upstream provider header mode: openai, anthropic, bedrock, or vertex.
         #[arg(long, env = "LM_RESIZER_PROVIDER", default_value = "openai")]
         provider: String,
@@ -467,9 +864,20 @@ enum Commands {
         /// Upstream provider base URL used by the proxy.
         #[arg(long, env = "LM_RESIZER_UPSTREAM")]
         upstream: Option<String>,
-        /// Optional bearer token for the upstream provider.
-        #[arg(long, env = "LM_RESIZER_API_KEY")]
+        /// Optional bearer token for the upstream provider. Its value is never
+        /// shown by `--help`, even when taken from the environment. Prefer
+        /// `LM_RESIZER_API_KEY` or `--api-key-file`: a value given on the command
+        /// line is readable by every local account through `ps`.
+        #[arg(long, env = "LM_RESIZER_API_KEY", hide_env_values = true)]
         api_key: Option<String>,
+        /// File holding the upstream token (first line). On Unix it must not be
+        /// readable by group or others (mode 0600). Takes precedence over `--api-key`.
+        #[arg(long, env = "LM_RESIZER_API_KEY_FILE")]
+        api_key_file: Option<PathBuf>,
+        /// Accept a non-loopback `--bind` address. The proxy has no client authentication:
+        /// anyone who can reach it can spend the upstream key.
+        #[arg(long)]
+        allow_non_loopback: bool,
         /// Upstream provider header mode: openai, anthropic, bedrock, or vertex.
         #[arg(long, env = "LM_RESIZER_PROVIDER", default_value = "openai")]
         provider: String,
@@ -480,6 +888,14 @@ enum Commands {
         #[arg(long)]
         timeout_sec: Option<u64>,
     },
+}
+
+#[derive(clap::Args)]
+struct InspectionArgs {
+    #[arg(long)]
+    json: bool,
+    #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
+    command: Vec<String>,
 }
 
 #[derive(Subcommand)]
@@ -537,6 +953,8 @@ enum FilterProfile {
 
 #[derive(Debug, Serialize)]
 struct CompressReport {
+    #[serde(flatten)]
+    tokens: TokenCounts,
     content_type: String,
     original_bytes: usize,
     compressed_bytes: usize,
@@ -572,7 +990,29 @@ struct BatchItemReport {
 }
 
 #[derive(Debug, Serialize)]
+struct CapturedStreams {
+    stdout_bytes: usize,
+    stderr_bytes: usize,
+    /// Streams are captured independently; cross-stream chronology is unknown.
+    layout: &'static str,
+}
+
+impl CapturedStreams {
+    fn new(stdout: &[u8], stderr: &[u8]) -> Self {
+        Self {
+            stdout_bytes: stdout.len(),
+            stderr_bytes: stderr.len(),
+            layout: "stdout_then_stderr; [stderr] boundary; no cross-stream chronology",
+        }
+    }
+}
+
+#[derive(Debug, Serialize)]
 struct ExecReport {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    streams: Option<CapturedStreams>,
+    #[serde(flatten)]
+    tokens: TokenCounts,
     command: String,
     exit_code: i32,
     filter: String,
@@ -612,6 +1052,9 @@ struct RewriteShellSegment {
 
 #[derive(Debug, Serialize)]
 struct ExecHistoryRecord {
+    cwd: String,
+    #[serde(flatten)]
+    tokens: TokenCounts,
     timestamp_unix: u64,
     command: String,
     exit_code: i32,
@@ -715,18 +1158,23 @@ struct FilterTestOutcome {
 
 #[derive(Debug, Serialize, Default)]
 struct DiscoverReport {
+    #[serde(flatten)]
+    tokens: TokenCounts,
     files_scanned: usize,
     command_outputs: usize,
     rewritable_commands: usize,
     original_bytes: usize,
     filtered_bytes: usize,
     estimated_bytes_saved: usize,
-    estimated_tokens_saved: usize,
+    /// Legacy JSON alias for the exact prospective `tokens.tokens_saved`.
+    estimated_tokens_saved: i64,
     candidates: Vec<DiscoverCandidate>,
 }
 
 #[derive(Debug, Serialize)]
 struct DiscoverCandidate {
+    #[serde(flatten)]
+    tokens: TokenCounts,
     command: String,
     filter: String,
     original_bytes: usize,
@@ -751,6 +1199,12 @@ struct ImageReport {
     width: Option<u32>,
     height: Option<u32>,
     recommendation: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    output_bytes: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]
@@ -771,11 +1225,14 @@ struct MlStatusReport {
 
 #[derive(Debug, Serialize)]
 struct EvalReport {
+    #[serde(flatten)]
+    tokens: TokenCounts,
     files_scanned: usize,
     command_outputs: usize,
     candidates: usize,
     estimated_bytes_saved: usize,
-    estimated_tokens_saved: usize,
+    /// Legacy JSON alias for the exact prospective `tokens.tokens_saved`.
+    estimated_tokens_saved: i64,
     pass: bool,
     notes: Vec<String>,
 }
@@ -841,6 +1298,8 @@ struct ShimReport {
 struct UninstallHooksReport {
     instruction_files: Vec<String>,
     removed: usize,
+    helpers_removed: Vec<String>,
+    native_files_removed: Vec<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -869,6 +1328,13 @@ struct TomlFilterDef {
     strip_lines_matching: Vec<String>,
     #[serde(default)]
     keep_lines_matching: Vec<String>,
+    /// Keep the lines that follow a matching line, even when they match no
+    /// `keep_lines_matching` pattern. A test failure is a header followed by
+    /// the lines that explain it (`Expected:`, `Actual:`, a stack frame with a
+    /// file and line); a line-by-line keyword filter keeps the header and
+    /// throws the explanation away.
+    #[serde(default)]
+    keep_block_after_matching: Vec<TomlBlockRule>,
     #[serde(default)]
     replace: Vec<TomlReplaceRule>,
     truncate_lines_at: Option<usize>,
@@ -876,6 +1342,24 @@ struct TomlFilterDef {
     tail_lines: Option<usize>,
     max_lines: Option<usize>,
     on_empty: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TomlBlockRule {
+    /// A line that opens a block; it is kept itself.
+    start: String,
+    /// A line that closes the block; it is not part of the block and goes
+    /// through the ordinary rules (it may open the next block).
+    #[serde(default)]
+    until: Option<String>,
+    /// Hard limit on the lines kept after `start`.
+    #[serde(default = "default_block_lines")]
+    max_lines: usize,
+}
+
+fn default_block_lines() -> usize {
+    40
 }
 
 #[derive(Debug, Deserialize)]
@@ -901,6 +1385,7 @@ struct CompiledTomlFilter {
     strip_ansi: bool,
     strip_lines_matching: Option<RegexSet>,
     keep_lines_matching: Option<RegexSet>,
+    keep_blocks: Vec<(Regex, Option<Regex>, usize)>,
     replace: Vec<(Regex, String)>,
     truncate_lines_at: Option<usize>,
     head_lines: Option<usize>,
@@ -952,6 +1437,10 @@ struct AppState {
     provider: ProviderKind,
     client: Client,
     dashboard_enabled: bool,
+    /// Adresse d'écoute à laquelle `Host` doit correspondre (anti rebinding DNS).
+    host_guard: Option<SocketAddr>,
+    /// Adresse d'écoute : la seule origine de navigateur admise est celle du proxy lui-même.
+    bind: SocketAddr,
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -991,29 +1480,332 @@ fn provider_label(provider: ProviderKind) -> &'static str {
     }
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
-    let cli = Cli::parse();
-    match cli.command {
+fn main() {
+    let previous_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        if !is_broken_pipe_panic(info.payload()) {
+            previous_hook(info);
+        }
+    }));
+    match std::panic::catch_unwind(run_on_cli_thread) {
+        Ok(Ok(())) => {}
+        Ok(Err(error)) => {
+            if error
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::BrokenPipe)
+            {
+                std::process::exit(broken_pipe_exit_code());
+            }
+            // Keep contextual errors readable even when RUST_BACKTRACE is enabled.
+            eprintln!("Error: {error:#}");
+            std::process::exit(1);
+        }
+        Err(panic) if is_broken_pipe_panic(panic.as_ref()) => {
+            std::process::exit(broken_pipe_exit_code());
+        }
+        Err(_) => std::process::exit(1),
+    }
+}
+
+fn is_broken_pipe_panic(payload: &(dyn std::any::Any + Send)) -> bool {
+    let message = payload
+        .downcast_ref::<String>()
+        .map(String::as_str)
+        .or_else(|| payload.downcast_ref::<&str>().copied());
+    message.is_some_and(|text| {
+        text.contains("Broken pipe") || text.contains("broken pipe") || text.contains("os error 32")
+    })
+}
+
+fn broken_pipe_exit_code() -> i32 {
+    if cfg!(unix) {
+        141
+    } else {
+        1
+    }
+}
+
+fn run_on_cli_thread() -> Result<()> {
+    // Clap's generated command builder has a large debug stack frame. Windows
+    // gives the main thread only 1 MiB, so dispatch on a thread with an explicit
+    // stack rather than depending on a platform-specific linker flag.
+    std::thread::Builder::new()
+        .name("lm-resizer-cli".into())
+        .stack_size(8 * 1024 * 1024)
+        .spawn(|| {
+            let cli = Cli::parse();
+            // Short command adapters do synchronous capture/filtering. Creating
+            // a worker per CPU here costs more than the work itself. Services
+            // retain their multithread runtime and scheduling behaviour.
+            let mut runtime = if matches!(
+                &cli.command,
+                Commands::Exec { .. }
+                    | Commands::Pipe { .. }
+                    | Commands::Native(_)
+                    | Commands::Observe { .. }
+                    | Commands::Err(_)
+                    | Commands::Test(_)
+                    | Commands::Summary(_)
+                    | Commands::Format { .. }
+            ) {
+                tokio::runtime::Builder::new_current_thread()
+            } else {
+                tokio::runtime::Builder::new_multi_thread()
+            };
+            runtime.enable_all().build()?.block_on(run(cli))
+        })?
+        .join()
+        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+}
+
+async fn run(cli: Cli) -> Result<()> {
+    let command = match cli.command {
+        Commands::Proxy(a) => Commands::Observe {
+            mode: inspection_views::Mode::Raw,
+            json: a.json,
+            command: a.command,
+        },
+        Commands::Run { command } => Commands::Observe {
+            mode: inspection_views::Mode::Raw,
+            json: false,
+            command: vec![
+                if cfg!(windows) { "cmd" } else { "sh" }.into(),
+                if cfg!(windows) { "/C" } else { "-c" }.into(),
+                command,
+            ],
+        },
+        Commands::Err(a) => Commands::Observe {
+            mode: inspection_views::Mode::Errors,
+            json: a.json,
+            command: a.command,
+        },
+        Commands::Test(a) => Commands::Observe {
+            mode: inspection_views::Mode::Tests,
+            json: a.json,
+            command: a.command,
+        },
+        Commands::Summary(a) => Commands::Observe {
+            mode: inspection_views::Mode::Summary,
+            json: a.json,
+            command: a.command,
+        },
+        other => other,
+    };
+    match command {
+        Commands::Err(_)
+        | Commands::Test(_)
+        | Commands::Summary(_)
+        | Commands::Proxy(_)
+        | Commands::Run { .. } => unreachable!(),
+        Commands::Observe {
+            mode,
+            json,
+            command,
+        } => {
+            let report = run_inspected_command(&command, Some(mode), None, "")?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                print!("{}", report.output);
+            }
+            if report.exit_code != 0 {
+                std::process::exit(process_exit_code(report.exit_code));
+            }
+        }
+        Commands::Json { input } => {
+            let raw = read_input(input.as_deref()).await?;
+            let view = inspection_views::json_schema(&raw)?;
+            let hint = archive_raw_bytes(raw.as_bytes())?;
+            let mut view = view;
+            if let Some(hint) = hint {
+                append_recovery_instruction(&mut view, &hint, &raw);
+            }
+            print!("{view}");
+        }
+        Commands::Outline { input } => {
+            let raw = std::fs::read_to_string(&input)?;
+            let store = open_store(None)?;
+            let mut view = outline_view::outline(&input, &raw, store.as_ref());
+            if let Some(hint) = archive_raw_bytes(raw.as_bytes())? {
+                append_recovery_instruction(&mut view, &hint, &raw);
+            }
+            print!("{view}");
+        }
+        Commands::Read { input, head_lines } => {
+            let raw = std::fs::read(&input)?;
+            let text = display_captured_bytes(&raw);
+            let mut view = if let Some(n) = head_lines {
+                text.split_inclusive('\n').take(n).collect::<String>()
+            } else {
+                text.clone()
+            };
+            if let Some(hint) = archive_raw_bytes(&raw)? {
+                append_recovery_instruction(&mut view, &hint, &text);
+            }
+            print!("{view}");
+        }
+        Commands::Deps { path } => print!("{}", inspection_views::dependencies(&path)?),
+        Commands::Env { filter } => print!(
+            "{}",
+            inspection_views::environment(std::env::vars(), filter.as_deref())
+        ),
+        Commands::Dedup { input } => {
+            let raw = read_input(input.as_deref()).await?;
+            let output = conversation_views::fold(&raw)?;
+            archive_raw_bytes(raw.as_bytes())?;
+            println!("{output}");
+        }
+        Commands::HookAudit {} => {
+            let path = default_state_dir()?.join("hook-audit.jsonl");
+            let raw = match std::fs::read_to_string(path) {
+                Ok(s) => s,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
+                Err(e) => return Err(e.into()),
+            };
+            let mut clients = std::collections::BTreeMap::<String, usize>::new();
+            for line in raw.lines() {
+                if let Ok(value) = serde_json::from_str::<Value>(line) {
+                    if let Some(client) = value["client"].as_str() {
+                        *clients.entry(client.into()).or_default() += 1;
+                    }
+                }
+            }
+            println!(
+                "{}",
+                serde_json::to_string_pretty(
+                    &json!({"rewrites":clients.values().sum::<usize>(),"clients":clients})
+                )?
+            );
+        }
+        Commands::Config {} => {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json!({
+                    "state_directory": default_state_dir()?, "tee": std::env::var("LM_RESIZER_TEE").unwrap_or_else(|_|"1".into()),
+                    "capture": "native ordered; separate for stream and raw-on-failure", "tokenizer": "o200k_base"
+                }))?
+            );
+        }
+        Commands::Format { tool, args } => {
+            let mut command = vec![tool.clone()];
+            if tool == "ruff" || tool == "biome" {
+                command.push("format".into());
+            }
+            command.extend(args);
+            let report = run_native_command(&command)?;
+            print!("{}", report.output);
+            if report.exit_code != 0 {
+                std::process::exit(process_exit_code(report.exit_code));
+            }
+        }
+
         Commands::Compress {
+            file,
             input,
             query,
             token_budget,
             json,
             store,
+            advice,
+            advice_from_code_explorer,
         } => {
+            let input = input.or(file);
             let input_text = read_input(input.as_deref()).await?;
             let store = open_store(store)?;
-            let pipeline = build_pipeline();
-            let report = compress_text_with_pipeline(
+            let (report, advice_report) = compress_with_optional_advice(
                 &input_text,
+                input.as_deref(),
                 &query,
                 store.as_ref(),
-                &pipeline,
                 token_budget,
+                advice.as_deref(),
+                advice_from_code_explorer,
             )?;
+            if let Some(a) = advice_report.as_ref().filter(|a| {
+                a.status != "applied" && (advice_from_code_explorer || advice.is_some())
+            }) {
+                // stderr: stdout stays the compressed text, byte for byte.
+                eprintln!(
+                    "lm-resizer: conseil structurel non appliqué ({}{}), compression ordinaire",
+                    a.status,
+                    a.detail
+                        .as_deref()
+                        .map(|d| format!(" : {d}"))
+                        .unwrap_or_default()
+                );
+            }
             if json {
-                println!("{}", serde_json::to_string_pretty(&report)?);
+                let mut value = serde_json::to_value(&report)?;
+                if let Some(a) = advice_report {
+                    value["advice"] = serde_json::to_value(a)?;
+                }
+                println!("{}", serde_json::to_string_pretty(&value)?);
+            } else {
+                print!("{}", report.output);
+            }
+        }
+        Commands::Smart {
+            input,
+            ast,
+            query,
+            json,
+            store,
+        } => {
+            let source = read_input(Some(input.as_path())).await?;
+            let fallback = if ast {
+                match smart_ast::summarize(&input, &source) {
+                    Ok(output) => {
+                        if json {
+                            let tokens = TokenCounts::measure(&source, &output);
+                            println!(
+                                "{}",
+                                serde_json::to_string_pretty(&json!({
+                                    "content_type": "source_code",
+                                    "original_bytes": source.len(),
+                                    "compressed_bytes": output.len(),
+                                    "bytes_saved": source.len().saturating_sub(output.len()),
+                                    "original_tokens": tokens.original_tokens,
+                                    "compressed_tokens": tokens.compressed_tokens,
+                                    "token_count_method": tokens.token_count_method,
+                                    "tokenizer": tokens.tokenizer,
+                                    "steps_applied": ["smart_ast"],
+                                    "cache_keys": [],
+                                    "output": output
+                                }))?
+                            );
+                        } else {
+                            print!("{output}");
+                        }
+                        return Ok(());
+                    }
+                    Err(reason) => Some(reason.marker()),
+                }
+            } else {
+                None
+            };
+            let store = open_store(store)?;
+            let (mut report, advice) = compress_with_optional_advice(
+                &source,
+                Some(input.as_path()),
+                &query,
+                store.as_ref(),
+                None,
+                None,
+                true,
+            )?;
+            if let Some(marker) = fallback {
+                report.output.insert_str(0, marker);
+                report.compressed_bytes = report.output.len();
+                report.bytes_saved = source.len().saturating_sub(report.output.len());
+                report.tokens = TokenCounts::measure(&source, &report.output);
+                report.steps_applied.insert(0, "smart_ast:fallback".into());
+            }
+            if json {
+                let mut value = serde_json::to_value(&report)?;
+                if let Some(advice) = advice {
+                    value["advice"] = serde_json::to_value(advice)?;
+                }
+                println!("{}", serde_json::to_string_pretty(&value)?);
             } else {
                 print!("{}", report.output);
             }
@@ -1063,6 +1855,48 @@ async fn main() -> Result<()> {
                 }
             }
         }
+        Commands::Pipe {
+            filter,
+            input,
+            json,
+            exit_code,
+            store,
+        } => {
+            let command = pipe_filter_command(&filter)
+                .context("unknown pipe filter; use a supported native pipe filter name")?;
+            let raw = read_input(input.as_deref()).await?;
+            let store = open_store(store)?;
+            let started = Instant::now();
+            let mut report =
+                process_captured_output(&command, &raw, exit_code, false, "", store.as_ref())?;
+            attach_report_recovery(&raw, &mut report)?;
+            report.command = format!("pipe --filter {filter}");
+            record_exec_history(&report, started.elapsed())?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                print!("{}", report.output);
+            }
+            if exit_code != 0 {
+                std::process::exit(process_exit_code(exit_code));
+            }
+        }
+        Commands::Expand { input } => {
+            let view = read_input(input.as_deref()).await?;
+            print!("{}", lossless_filters::expand(&view)?);
+        }
+        Commands::Native(command) => {
+            let program = command.first().context("missing native command")?;
+            if !NATIVE_TOOLS.contains(&program.as_str()) {
+                anyhow::bail!("unknown command '{program}'; use --help or exec -- <program>");
+            }
+            let store = open_store_or_warn(None);
+            let report = run_exec_command(&command, "", false, false, store.as_deref())?;
+            print!("{}", report.output);
+            if report.exit_code != 0 {
+                std::process::exit(process_exit_code(report.exit_code));
+            }
+        }
         Commands::Exec {
             query,
             json,
@@ -1071,9 +1905,9 @@ async fn main() -> Result<()> {
             stream,
             command,
         } => {
-            let store = open_store(store)?;
+            let store = open_store_or_warn(store);
             let report =
-                run_exec_command(&command, &query, raw_on_failure, stream, store.as_ref())?;
+                run_exec_command(&command, &query, raw_on_failure, stream, store.as_deref())?;
             let exit_code = report.exit_code;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
@@ -1083,7 +1917,41 @@ async fn main() -> Result<()> {
                 eprintln!("\n[lm-resizer filtered output]\n{}", report.output);
             }
             if exit_code != 0 {
-                std::process::exit(exit_code);
+                std::process::exit(process_exit_code(exit_code));
+            }
+        }
+        Commands::ToolOutput {
+            command,
+            input,
+            exit_code,
+            raw_on_failure,
+            query,
+            json,
+            store,
+        } => {
+            let started = Instant::now();
+            let raw = read_input(input.as_deref()).await?;
+            let parts = split_shell_words(&command).context("invalid --command quoting")?;
+            let store = open_store(store)?;
+            let mut report = process_captured_output(
+                &parts,
+                &raw,
+                exit_code,
+                raw_on_failure,
+                &query,
+                store.as_ref(),
+            )?;
+            attach_report_recovery(&raw, &mut report)?;
+            record_exec_history(&report, started.elapsed())?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&report)?);
+            } else {
+                print!("{}", report.output);
+            }
+            // Comme `exec` et `pipe` : le processus sort avec le code de la commande d'origine.
+            if exit_code != 0 {
+                std::io::stdout().flush()?;
+                std::process::exit(process_exit_code(exit_code));
             }
         }
         Commands::Rewrite { json, command } => {
@@ -1104,32 +1972,136 @@ async fn main() -> Result<()> {
                 println!("{}", report.rewritten);
             }
         }
-        Commands::Retrieve { hash, store } => {
+        Commands::Retrieve { hash, store, list } => {
+            if list {
+                run_tee_command(TeeCommand::List { json: false })?;
+                return Ok(());
+            }
+            let hash = hash.context("missing recall key")?;
             let store = open_store(store)?;
-            let payload = store
-                .get(&hash)
-                .with_context(|| format!("CCR entry not found: {hash}"))?;
+            let (hash, payload) = get_ccr_entry(store.as_ref(), &hash)?;
             let _ = record_retrieval_feedback(&hash, payload.len(), "cli");
             print!("{payload}");
         }
-        Commands::Stats { store, markdown } => {
+        Commands::Share {
+            key,
+            input,
+            query,
+            store,
+            json,
+        } => {
+            let raw = read_input(input.as_deref()).await?;
+            let path = store.unwrap_or(default_store_path()?);
+            let ccr = open_store(Some(path.clone()))?;
+            let compressed = compress_text_with_pipeline_gate(
+                &raw,
+                &query,
+                ccr.as_ref(),
+                &build_pipeline(),
+                None,
+                true,
+            )?;
+            let saved = shared_context::put(&path, &key, &raw, &compressed.output)?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&saved)?);
+            } else {
+                println!("{}", saved.key);
+            }
+        }
+        Commands::SharedGet { key, full, store } => {
+            let path = store.unwrap_or(default_store_path()?);
+            let content = shared_context::get(&path, &key, full)?
+                .with_context(|| format!("shared context not found: {key}"))?;
+            print!("{content}");
+        }
+        Commands::SharedList { store } => {
+            let path = store.unwrap_or(default_store_path()?);
+            for key in shared_context::list(&path)? {
+                println!("{key}");
+            }
+        }
+        Commands::Stats {
+            json,
+            store,
+            markdown,
+            history,
+            project,
+            limit,
+        } => {
             let store = open_store(store)?;
-            let exec_history = summarize_exec_history().unwrap_or_default();
+            let mut exec_history = summarize_exec_history().unwrap_or_default();
+            let mut recent = None;
+            if history || project {
+                let path = default_state_dir()?.join("exec-history.jsonl");
+                let content = if path.exists() {
+                    std::fs::read_to_string(path)?
+                } else {
+                    String::new()
+                };
+                let cwd = std::env::current_dir()?.to_string_lossy().into_owned();
+                let (summary, rows, unscoped) =
+                    token_metrics::select_history(&content, project.then_some(cwd.as_str()), limit);
+                exec_history = summary;
+                exec_history["unscoped_records"] = json!(unscoped);
+                if project {
+                    exec_history["project"] = json!(cwd);
+                }
+                if history {
+                    recent = Some(rows);
+                }
+            }
             let retrieval_feedback = summarize_retrieval_feedback().unwrap_or_default();
-            let report = json!({
+            let proxy_history = summarize_proxy_history().unwrap_or_default();
+            let mut report = json!({
                 "entries": store.len(),
                 "empty": store.is_empty(),
                 "exec_history": exec_history,
                 "retrieval_feedback": retrieval_feedback,
+                "proxy_history": proxy_history,
             });
+            if let Some(rows) = recent {
+                report["history"] = json!(rows);
+            }
             if markdown {
                 print!("{}", format_stats_markdown(&report));
+                if let Some(rows) = report["history"].as_array() {
+                    println!("\n## Recent executions\n\n| Command | Exit | Tokens saved | Duration ms |\n|---|---:|---:|---:|");
+                    for row in rows {
+                        println!(
+                            "| {} | {} | {} | {} |",
+                            markdown_escape(row["command"].as_str().unwrap_or("")),
+                            row["exit_code"],
+                            row["tokens_saved"],
+                            row["duration_ms"]
+                        );
+                    }
+                }
+            } else if !json && std::env::args().nth(1).as_deref() == Some("gain") {
+                print!("{}", format_gain(&report));
             } else {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             }
         }
-        Commands::Image { input, json } => {
-            let report = inspect_image(&input)?;
+        Commands::Image {
+            input,
+            output,
+            max_dimension,
+            quality,
+            describe,
+            json,
+        } => {
+            if max_dimension.is_some_and(|limit| limit < 64) {
+                anyhow::bail!("max-dimension must be at least 64");
+            }
+            let mut report = inspect_image(&input)?;
+            if describe {
+                report.description = Some(describe_image(&input)?);
+            }
+            if let Some(path) = output.as_deref() {
+                let bytes = encode_smaller_image(&input, path, max_dimension, quality)?;
+                report.output_bytes = bytes;
+                report.output = bytes.map(|_| path.display().to_string());
+            }
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
@@ -1141,6 +2113,12 @@ async fn main() -> Result<()> {
                     "{}: {} bytes, {}, {}",
                     report.format, report.bytes, dims, report.recommendation
                 );
+                if let Some(description) = &report.description {
+                    println!("{description}");
+                }
+                if let (Some(output), Some(bytes)) = (&report.output, report.output_bytes) {
+                    println!("saved {output}: {bytes} bytes");
+                }
             }
         }
         Commands::Voice { input, json, clean } => {
@@ -1172,7 +2150,10 @@ async fn main() -> Result<()> {
             }
         }
         Commands::Tee { command } => run_tee_command(command)?,
-        Commands::TrustFilters { path, json } => {
+        Commands::TrustFilters { file, path, json } => {
+            let path = path
+                .or(file)
+                .unwrap_or_else(|| PathBuf::from(".lm-resizer/filters.toml"));
             let report = trust_filter_file(&path)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
@@ -1309,7 +2290,7 @@ async fn main() -> Result<()> {
                 print!("{}", format_discover_markdown(&report));
             } else {
                 println!(
-                    "Scanned {} files, found {} command outputs, estimated {} bytes / {} tokens saved",
+                    "Scanned {} files, found {} command outputs, prospective {} bytes / {} tokens saved (tiktoken-rs/o200k_base; exact text count)",
                     report.files_scanned,
                     report.command_outputs,
                     report.estimated_bytes_saved,
@@ -1347,7 +2328,7 @@ async fn main() -> Result<()> {
                     println!("Missing known paths: {}", report.missing.len());
                 }
                 println!(
-                    "Found {} command outputs, estimated {} bytes / {} tokens saved",
+                    "Found {} command outputs, prospective {} bytes / {} tokens saved (tiktoken-rs/o200k_base; exact text count)",
                     report.discover.command_outputs,
                     report.discover.estimated_bytes_saved,
                     report.discover.estimated_tokens_saved
@@ -1367,7 +2348,7 @@ async fn main() -> Result<()> {
                 print!("{}", format_eval_markdown(&report));
             } else {
                 println!(
-                    "Eval {}: {} files, {} command outputs, {} candidates, {} est. tokens saved",
+                    "Eval {}: {} files, {} command outputs, {} candidates, {} prospective tokens saved (tiktoken-rs/o200k_base; exact text count)",
                     if report.pass { "pass" } else { "warn" },
                     report.files_scanned,
                     report.command_outputs,
@@ -1447,10 +2428,20 @@ async fn main() -> Result<()> {
             event,
             json,
         } => {
+            // Le nom du client est lu sans tenir compte de la casse (`Cursor`, `CURSOR`).
+            let client = client.to_ascii_lowercase();
             // PreToolUse: rewrite a supported Bash command to run through `lm-resizer exec --`
-            // (in-place output substitution, the rtk role). PostToolUse: measure-only telemetry.
-            if event.eq_ignore_ascii_case("PreToolUse") {
-                emit_pretooluse_rewrite(&event);
+            // (in-place output substitution, the native role). PostToolUse: measure-only telemetry.
+            if event == "Capabilities" {
+                // Side-effect-free handshake for clients requiring these contracts.
+                println!(
+                    "{}",
+                    json!({"hook_capabilities": {
+                        "schema_version": 1, "live_commands_raw": true, "launch_failure_status": true
+                    }})
+                );
+            } else if event.eq_ignore_ascii_case("PreToolUse") || event == "BeforeTool" {
+                emit_pretooluse_rewrite(&event, &client);
             } else {
                 let report = run_native_hook(&client, &event);
                 if json {
@@ -1509,38 +2500,80 @@ async fn main() -> Result<()> {
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
-                println!("Removed {} lm-resizer hook blocks", report.removed);
+                let plural = |count: usize, word: &str| {
+                    format!("{count} {word}{}", if count == 1 { "" } else { "s" })
+                };
+                println!(
+                    "Removed {}, {} and {}",
+                    plural(report.removed, "instruction block"),
+                    plural(report.helpers_removed.len(), "helper file"),
+                    plural(report.native_files_removed.len(), "native hook file")
+                );
                 for file in report.instruction_files {
                     println!("  updated {file}");
+                }
+                for file in report.helpers_removed {
+                    println!("  removed helper {file}");
+                }
+                for file in report.native_files_removed {
+                    println!("  removed native config {file}");
                 }
             }
         }
         Commands::Doctor { json, store } => run_doctor(json, store)?,
         Commands::Mcp { store } => run_mcp(store)?,
+        Commands::McpProxy { store, command } => mcp_proxy::run_mcp_proxy(command, store)?,
+        Commands::MockMcpServer { scenario } => mcp_proxy::run_mock_mcp_server(&scenario)?,
         Commands::Install {
             client,
             scope,
             project_dir,
             store,
         } => install_mcp(&client, &scope, project_dir, store)?,
+        Commands::Uninstall {
+            client,
+            scope,
+            project_dir,
+        } => uninstall_mcp(&client, &scope, project_dir)?,
         Commands::Serve {
             bind,
             upstream,
             api_key,
+            api_key_file,
+            allow_non_loopback,
             provider,
             store,
             dashboard,
-        } => run_http(bind, upstream, api_key, provider.parse()?, store, dashboard).await?,
+        } => {
+            warn_if_api_key_on_command_line();
+            ensure_loopback_bind(bind, allow_non_loopback)?;
+            let api_key = resolve_api_key(api_key, api_key_file)?;
+            run_http(
+                bind,
+                upstream,
+                api_key,
+                provider.parse()?,
+                store,
+                dashboard,
+                allow_non_loopback,
+            )
+            .await?
+        }
         Commands::Wrap {
             agent,
             args,
             bind,
             upstream,
             api_key,
+            api_key_file,
+            allow_non_loopback,
             provider,
             store,
             timeout_sec,
         } => {
+            warn_if_api_key_on_command_line();
+            ensure_loopback_bind(bind, allow_non_loopback)?;
+            let api_key = resolve_api_key(api_key, api_key_file)?;
             wrap_agent(
                 agent,
                 args,
@@ -1550,6 +2583,7 @@ async fn main() -> Result<()> {
                 provider.parse()?,
                 store,
                 timeout_sec,
+                allow_non_loopback,
             )
             .await?
         }
@@ -1567,6 +2601,161 @@ async fn read_input(path: Option<&Path>) -> Result<String> {
     let mut stdin = tokio::io::stdin();
     tokio::io::AsyncReadExt::read_to_string(&mut stdin, &mut input).await?;
     Ok(input)
+}
+
+/// Crée `dir` et ses parents manquants. Sous Unix, chaque dossier créé est en 0700 : l'état
+/// contient les lignes de commande et les sorties brutes, lisibles sinon selon le umask.
+fn create_private_dir_all(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::create_dir_all(dir)
+    }
+}
+
+/// Ouvre `path` en ajout ; un fichier créé ici l'est en 0600 sous Unix. Sous Unix, un lien
+/// symbolique n'est jamais suivi (`O_NOFOLLOW`), le fichier ouvert doit être ordinaire, à un seul
+/// lien et à soi (sinon rien n'y est écrit), et un mode trop ouvert est resserré à 0600 (voir
+/// [`refuse_unless_private`]).
+fn open_private_append(path: &Path) -> std::io::Result<std::fs::File> {
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).append(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600).custom_flags(
+            (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32,
+        );
+        let file = options
+            .open(path)
+            .map_err(|error| refused_open(path, error))?;
+        refuse_unless_private(&file, path, LooseMode::Tighten)?;
+        Ok(file)
+    }
+    #[cfg(not(unix))]
+    {
+        options.open(path)
+    }
+}
+
+/// Remplace le contenu de `path` par `bytes`, avec les contrôles d'[`open_private_append`] :
+/// créé en 0600, jamais à travers un lien, mode trop ouvert resserré.
+fn write_private_state(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut file = open_private_append(path)?;
+    file.set_len(0)?;
+    file.write_all(bytes)
+}
+
+/// Refus d'un fichier d'état : erreur `PermissionDenied` sans code système, qui nomme le fichier.
+#[cfg(unix)]
+fn refused_state_file(path: &Path, why: &str) -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        format!("{} {why}", path.display()),
+    )
+}
+
+/// Erreur d'ouverture sans suivre de lien : lien symbolique (`ELOOP`), FIFO sans lecteur
+/// (`ENXIO`) et dossier (`EISDIR`) deviennent des refus nommés.
+#[cfg(unix)]
+fn refused_open(path: &Path, error: std::io::Error) -> std::io::Error {
+    match error.raw_os_error() {
+        Some(code) if code == rustix::io::Errno::LOOP.raw_os_error() => {
+            refused_state_file(path, "est un lien symbolique")
+        }
+        Some(code)
+            if code == rustix::io::Errno::ISDIR.raw_os_error()
+                || code == rustix::io::Errno::NXIO.raw_os_error() =>
+        {
+            refused_state_file(path, "n'est pas un fichier ordinaire")
+        }
+        _ => error,
+    }
+}
+
+/// Que faire d'un fichier d'état à soi, ordinaire, à un seul lien, dont seul le mode est trop
+/// ouvert.
+#[cfg(unix)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LooseMode {
+    /// Le resserrer à 0600 sur le descripteur déjà contrôlé (`fchmod`) : historique, journaux,
+    /// base CCR (décision du 10 octobre 2026).
+    Tighten,
+    /// Le refuser : archive tee (point 7 de l'audit du 9 octobre).
+    Refuse,
+}
+
+/// Un fichier d'état ouvert n'est utilisé que s'il est ordinaire, à un seul lien et à l'utilisateur
+/// courant ; sinon il est refusé. Ouvert au groupe ou aux autres, il est resserré ou refusé selon
+/// `loose`. Contrôle sur le descripteur, pas sur le chemin.
+#[cfg(unix)]
+fn refuse_unless_private(
+    file: &std::fs::File,
+    path: &Path,
+    loose: LooseMode,
+) -> std::io::Result<()> {
+    use std::os::unix::fs::MetadataExt;
+    let metadata = file.metadata()?;
+    if !metadata.file_type().is_file() {
+        return Err(refused_state_file(path, "n'est pas un fichier ordinaire"));
+    }
+    if metadata.nlink() != 1 {
+        return Err(refused_state_file(
+            path,
+            &format!("a {} liens durs", metadata.nlink()),
+        ));
+    }
+    if metadata.uid() != rustix::process::geteuid().as_raw() {
+        return Err(refused_state_file(path, "appartient à un autre compte"));
+    }
+    if metadata.mode() & 0o077 != 0 {
+        if loose == LooseMode::Tighten {
+            use std::os::unix::fs::PermissionsExt;
+            return file.set_permissions(std::fs::Permissions::from_mode(0o600));
+        }
+        return Err(refused_state_file(
+            path,
+            &format!(
+                "a le mode {:o}, ouvert au groupe ou aux autres",
+                metadata.mode() & 0o777
+            ),
+        ));
+    }
+    Ok(())
+}
+
+/// Un fichier d'état qui existe peut-être déjà (`-wal`, `-shm` de la base CCR) : ouvert sans le
+/// créer ni suivre de lien, mêmes contrôles, mode resserré.
+#[cfg(unix)]
+fn secure_existing_state_file(path: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::OpenOptionsExt;
+    if std::fs::symlink_metadata(path).is_err() {
+        return Ok(());
+    }
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags((rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32)
+        .open(path)
+        .map_err(|error| refused_open(path, error))?;
+    refuse_unless_private(&file, path, LooseMode::Tighten)
+}
+
+/// Écrit `bytes` dans `path` (hors Unix ; sous Unix, voir [`write_private_archive`]).
+#[cfg(not(unix))]
+fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open(path)?
+        .write_all(bytes)
 }
 
 fn default_store_path() -> Result<PathBuf> {
@@ -1590,11 +2779,181 @@ fn default_state_dir() -> Result<PathBuf> {
 
 fn open_store(path: Option<PathBuf>) -> Result<Box<dyn CcrStore>> {
     let path = path.unwrap_or(default_store_path()?);
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
+    check_private_store(&path)?;
     let cfg = CcrBackendConfig::sqlite_default(path);
     Ok(from_config(&cfg)?)
+}
+
+/// Contrôles d'une base SQLite d'état avant que SQLite ne l'ouvre par son chemin (base CCR et
+/// remises nommées, qui partagent le fichier). Dossier parent créé en 0700. Base créée vide en
+/// 0600 (ses fichiers `-wal` et `-shm` héritent de ce mode), ou contrôlée si elle existe : jamais
+/// à travers un lien symbolique ni un lien dur, jamais à un autre compte, mode resserré à 0600
+/// (avant : `exists()` suivait le lien, et une base en 0644 le restait). Les `-wal` et `-shm` déjà
+/// présents passent les mêmes contrôles. Rend le descripteur contrôlé (voir
+/// [`ensure_same_state_file`]).
+fn check_private_store(path: &Path) -> std::io::Result<std::fs::File> {
+    if let Some(parent) = path.parent() {
+        create_private_dir_all(parent)?;
+    }
+    let checked = open_private_append(path)?;
+    #[cfg(unix)]
+    for suffix in ["-wal", "-shm"] {
+        let mut companion = path.to_path_buf().into_os_string();
+        companion.push(suffix);
+        secure_existing_state_file(Path::new(&companion))?;
+    }
+    Ok(checked)
+}
+
+/// SQLite rouvre la base par son chemin : refus si ce n'est plus le fichier contrôlé par
+/// [`check_private_store`] (renommage d'un autre fichier entre le contrôle et l'ouverture).
+fn ensure_same_state_file(checked: &std::fs::File, path: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let (before, now) = (checked.metadata()?, open_private_append(path)?.metadata()?);
+        if (before.dev(), before.ino()) != (now.dev(), now.ino()) {
+            return Err(refused_state_file(
+                path,
+                "a été remplacé pendant son ouverture",
+            ));
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (checked, path);
+    Ok(())
+}
+
+/// Un outil de réduction ne doit jamais empêcher la commande qu'il enveloppe :
+/// quand l'état n'est pas inscriptible (HOME en lecture seule, bac à sable,
+/// disque plein), `exec` continue sans archive. Une seule ligne sur stderr
+/// par processus, jamais de changement du code de sortie de la commande.
+fn warn_state_unwritable(path: &Path) {
+    static WARNED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !WARNED.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        eprintln!(
+            "lm-resizer: état non inscriptible ({}), réduction sans archive",
+            path.display()
+        );
+    }
+}
+
+/// Le dossier d'état dont dépend une archive, pour le message d'avertissement.
+fn state_path_for_warning(preferred: Option<&Path>) -> PathBuf {
+    preferred
+        .map(Path::to_path_buf)
+        .or_else(|| default_state_dir().ok())
+        .unwrap_or_else(|| PathBuf::from("lm-resizer"))
+}
+
+/// `open_store` sans échec : `None` (et un avertissement) si la base CCR ne
+/// peut pas être ouverte ; l'appelant réduit alors sans archive.
+fn open_store_or_warn(path: Option<PathBuf>) -> Option<Box<dyn CcrStore>> {
+    let shown = path
+        .clone()
+        .or_else(|| default_store_path().ok())
+        .unwrap_or_else(|| PathBuf::from("lm-resizer"));
+    match open_store(path) {
+        Ok(store) => Some(store),
+        Err(error) => {
+            match error.downcast_ref::<std::io::Error>() {
+                // Refus nommé (lien, lien dur, autre compte, type) : l'erreur n'a pas de code système.
+                Some(io)
+                    if io.kind() == std::io::ErrorKind::PermissionDenied
+                        && io.raw_os_error().is_none() =>
+                {
+                    eprintln!("lm-resizer: base CCR refusée, réduction sans base : {io}");
+                }
+                _ => warn_state_unwritable(&shown),
+            }
+            None
+        }
+    }
+}
+
+/// Cle CCR : hexadecimal, rien d'autre.
+fn is_ccr_hash(text: &str) -> bool {
+    !text.is_empty() && text.chars().all(|c| c.is_ascii_hexdigit())
+}
+
+/// Reduit a sa forme nue une cle CCR copiee telle qu'affichee. Seules ces
+/// formes entieres sont reconnues : `<h>`, `ccr:<h>`, `<<ccr:<h>>>`,
+/// `[full output: <<ccr:<h>>>]`, `hash=<h>` et `hash=<h>]` (fin du marqueur
+/// `Retrieve more: hash=<h>]`), ou une vue collee ne portant qu'une cle
+/// distincte. Plusieurs cles sont une erreur : jamais de choix silencieux.
+fn bare_ccr_key(shown: &str) -> Result<String> {
+    let text = shown.trim();
+    let inner = text
+        .strip_prefix("[full output: <<ccr:")
+        .and_then(|rest| rest.strip_suffix(">>]"))
+        .or_else(|| {
+            text.strip_prefix("<<ccr:")
+                .and_then(|rest| rest.strip_suffix(">>"))
+        })
+        .or_else(|| text.strip_prefix("ccr:"))
+        .or_else(|| {
+            text.strip_prefix("hash=")
+                .map(|rest| rest.strip_suffix(']').unwrap_or(rest))
+        })
+        .unwrap_or(text);
+    if is_ccr_hash(inner) {
+        return Ok(inner.to_string());
+    }
+    // Vue collee (plusieurs mots ou lignes) : les reperes `<<ccr:<12 hex>,..>>`
+    // et `<<ccr:<12 hex> N_rows_offloaded>>` ne sont pas des cles du store
+    // (l'etat en memoire de la compression JSON n'est pas la base relue ici) ;
+    // la cle est le `hash=` affiche avec la vue. Une seule cle distincte
+    // restante se resout, plusieurs sont une erreur explicite.
+    if text.contains(char::is_whitespace) {
+        let marker = regex::Regex::new(r"<<ccr:[0-9A-Fa-f]{12}[ ,][^>\n]*>>")?;
+        let stripped = marker.replace_all(text, "");
+        let key = regex::Regex::new(r"(?:^|[^A-Za-z0-9_])(?:ccr:|hash=)([0-9A-Fa-f]+)")?;
+        let mut keys: Vec<&str> = key
+            .captures_iter(&stripped)
+            .filter_map(|c| c.get(1))
+            .filter(|m| {
+                !stripped[m.end()..]
+                    .chars()
+                    .next()
+                    .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+            })
+            .map(|m| m.as_str())
+            .collect();
+        keys.sort_unstable();
+        keys.dedup();
+        match keys.as_slice() {
+            [one] => return Ok((*one).to_string()),
+            [] => {}
+            many => anyhow::bail!(
+                "ambiguous CCR reference: the input holds {} different keys; pass exactly one hash",
+                many.len()
+            ),
+        }
+    }
+    if text.starts_with("<<ccr:") && inner.contains(',') {
+        anyhow::bail!(
+            "'{text}' is a marker of the compressed view, not a retrieval key; use the `hash=<key>` shown with the view"
+        );
+    }
+    let markers = text.matches("ccr:").count() + text.matches("hash=").count();
+    if markers > 1 {
+        anyhow::bail!(
+            "ambiguous CCR reference: the input holds {markers} keys; pass exactly one hash"
+        );
+    }
+    anyhow::bail!("CCR entry not found: {shown} (not a recognised CCR key form)")
+}
+
+/// Cherche d'abord la cle telle que saisie, puis sa forme nue stricte.
+fn get_ccr_entry(store: &dyn CcrStore, shown: &str) -> Result<(String, String)> {
+    if let Some(payload) = store.get(shown) {
+        return Ok((shown.to_string(), payload));
+    }
+    let bare = bare_ccr_key(shown)?;
+    match store.get(&bare) {
+        Some(payload) => Ok((bare, payload)),
+        None => anyhow::bail!("CCR entry not found: {shown}"),
+    }
 }
 
 fn build_pipeline() -> CompressionPipeline {
@@ -1613,21 +2972,336 @@ fn compress_text_with_pipeline(
     pipeline: &CompressionPipeline,
     token_budget: Option<usize>,
 ) -> Result<CompressReport> {
+    compress_text_with_pipeline_gate(content, query, store, pipeline, token_budget, true)
+}
+
+/// `reinject = false` is for `exec`, which holds a stronger gate of its own:
+/// when the generic step loses a failure line that the command filter kept, it
+/// returns the whole filtered text — including the lines that explain the
+/// failure (`Expected:`, `Received:`) and that re-injection would not bring
+/// back. Measured on a real Playwright run: with re-injection underneath, the
+/// `exec` gate no longer fired and 4 of 11 facts were lost.
+fn compress_text_with_pipeline_gate(
+    content: &str,
+    query: &str,
+    store: &dyn CcrStore,
+    pipeline: &CompressionPipeline,
+    token_budget: Option<usize>,
+    reinject: bool,
+) -> Result<CompressReport> {
+    compress_text_with_metrics(
+        content,
+        query,
+        store,
+        pipeline,
+        token_budget,
+        reinject,
+        true,
+    )
+}
+
+// `exec` only needs the final raw/output count; intermediate counts are unused.
+fn compress_text_with_metrics(
+    content: &str,
+    query: &str,
+    store: &dyn CcrStore,
+    pipeline: &CompressionPipeline,
+    token_budget: Option<usize>,
+    reinject: bool,
+    measure_tokens: bool,
+) -> Result<CompressReport> {
+    let tokens = |output: &str| {
+        if measure_tokens {
+            TokenCounts::measure(content, output)
+        } else {
+            TokenCounts::default()
+        }
+    };
+    if let Some(output) = compact_json_rows(content) {
+        let key = lm_resizer_core::ccr::compute_key(content.as_bytes());
+        store.put(&key, content);
+        return Ok(CompressReport {
+            tokens: tokens(&output),
+            content_type: "json".to_string(),
+            original_bytes: content.len(),
+            compressed_bytes: output.len(),
+            bytes_saved: content.len() - output.len(),
+            steps_applied: vec!["json_table".to_string()],
+            cache_keys: vec![key],
+            output,
+        });
+    }
     let detection = detect_content_type(content);
     let ctx = CompressionContext {
         query: query.to_string(),
         token_budget,
     };
     let result = pipeline.run(content, detection.content_type, &ctx, store);
+
+    // Porte de conservation des diagnostics, sur le chemin commun (`compress`,
+    // outil MCP, hooks, `exec`). Mesuré sur deux vrais journaux GitHub
+    // Actions : la compression générique gardait 0/2 puis 2/10 lignes
+    // `##[error]`. Plutôt que de renoncer à toute la réduction, les lignes
+    // d'échec omises sont réinjectées, courtes et dans l'ordre, sous un
+    // marqueur ; l'original reste dans le CCR.
+    let mut steps_applied = result.steps_applied;
+    let (mut output, reinjected) = if reinject {
+        lm_resizer_core::transforms::diagnostic_gate::reinject_lost_failure_lines(
+            content,
+            &result.output,
+        )
+    } else {
+        (result.output, 0)
+    };
+    if reinjected > 0 {
+        steps_applied.push(format!("diagnostic_reinjection:{reinjected}"));
+        if output.len() >= content.len() {
+            return Ok(CompressReport {
+                tokens: tokens(content),
+                content_type: detection.content_type.as_str().to_string(),
+                original_bytes: content.len(),
+                compressed_bytes: content.len(),
+                bytes_saved: 0,
+                steps_applied: Vec::new(),
+                cache_keys: Vec::new(),
+                output: content.to_string(),
+            });
+        }
+    }
+
+    let bytes_saved = if reinjected > 0 {
+        content.len().saturating_sub(output.len())
+    } else {
+        result.bytes_saved
+    };
+    // Les clés des offloads désignent parfois une étape déjà minifiée.
+    // La première clé du CLI doit toujours retrouver l'entrée exacte, même
+    // quand seul un reformat (notamment source_compressor) a été appliqué.
+    let mut cache_keys = result.cache_keys;
+    if output != content {
+        let original_key = lm_resizer_core::ccr::compute_key(content.as_bytes());
+        store.put(&original_key, content);
+        for key in &cache_keys {
+            output = output.replace(&format!("hash={key}]"), &format!("hash={original_key}]"));
+        }
+        cache_keys = vec![original_key];
+    }
     Ok(CompressReport {
+        tokens: tokens(&output),
         content_type: detection.content_type.as_str().to_string(),
         original_bytes: content.len(),
-        compressed_bytes: result.output.len(),
-        bytes_saved: result.bytes_saved,
-        steps_applied: result.steps_applied,
-        cache_keys: result.cache_keys,
-        output: result.output,
+        compressed_bytes: output.len(),
+        bytes_saved,
+        steps_applied,
+        cache_keys,
+        output,
     })
+}
+
+/// A homogeneous JSON object array can share its keys once. `columns` and
+/// positional `rows` retain every value, including nested values and nulls.
+fn compact_json_rows(content: &str) -> Option<String> {
+    let mut document: Value = serde_json::from_str(content).ok()?;
+    let object = document.as_object_mut()?;
+    if object.contains_key("columns") {
+        return None;
+    }
+    let rows = object.get("rows")?.as_array()?;
+    let first = rows.first()?.as_object()?;
+    let columns: Vec<String> = first.keys().cloned().collect();
+    if columns.is_empty()
+        || rows.iter().any(|row| match row.as_object() {
+            Some(item) => {
+                item.len() != columns.len() || columns.iter().any(|key| !item.contains_key(key))
+            }
+            None => true,
+        })
+    {
+        return None;
+    }
+    let table: Vec<Value> = rows
+        .iter()
+        .map(|row| Value::Array(columns.iter().map(|key| row[key].clone()).collect()))
+        .collect();
+    object.insert("columns".to_string(), serde_json::to_value(columns).ok()?);
+    object.insert("rows".to_string(), Value::Array(table));
+    let output = serde_json::to_string(&document).ok()?;
+    (output.len() < content.len()).then_some(output)
+}
+
+/// `compress`, with structural advice when the caller asked for it.
+///
+/// Advice that applies replaces the pipeline for this input: it is the mode
+/// the caller chose explicitly. Advice that does not apply is reported and the
+/// pipeline runs exactly as without it.
+fn compress_with_optional_advice(
+    input_text: &str,
+    input_path: Option<&Path>,
+    query: &str,
+    store: &dyn CcrStore,
+    token_budget: Option<usize>,
+    advice_path: Option<&Path>,
+    advice_from_code_explorer: bool,
+) -> Result<(CompressReport, Option<advice_cli::AdviceReport>)> {
+    let auto_code_explorer = input_path.is_some_and(advice_cli::supports_structural_path);
+    let loaded = match (
+        advice_path,
+        advice_from_code_explorer || auto_code_explorer,
+        input_path,
+    ) {
+        (Some(path), _, _) => Some(advice_cli::load_advice_file(path).map(|a| (a, None))),
+        (None, true, Some(input)) => {
+            Some(advice_cli::advice_from_code_explorer(input).map(|(a, ms)| (a, Some(ms))))
+        }
+        _ => None,
+    };
+    let pipeline_report = |advice_report: Option<advice_cli::AdviceReport>| {
+        let pipeline = build_pipeline();
+        compress_text_with_pipeline(input_text, query, store, &pipeline, token_budget)
+            .map(|r| (r, advice_report))
+    };
+    let Some(loaded) = loaded else {
+        return pipeline_report(None);
+    };
+    let (advice, producer_ms) = match loaded {
+        Ok(ok) => ok,
+        Err(failure) => return pipeline_report(Some(failure)),
+    };
+    let source = match advice_path {
+        Some(p) => format!("file:{}", p.display()),
+        None => format!("code-explorer:{}", advice_cli::code_explorer_bin()),
+    };
+    let elision = lm_resizer_core::transforms::advice_structural::elide_bodies_with_advice(
+        input_text,
+        &advice,
+        query,
+        Some(store),
+    );
+    let advice_report = advice_cli::AdviceReport {
+        status: elision.status.as_str().to_string(),
+        source,
+        advisor: advice.advisor.clone(),
+        detail: elision.language.clone().map(|l| format!("language={l}")),
+        elided_bodies: elision.elided_bodies,
+        elided_lines: elision.elided_lines,
+        guard_rejects: elision.guard_rejects,
+        focused: elision.focused.clone(),
+        producer_ms,
+    };
+    if elision.status != lm_resizer_core::transforms::advice_structural::AdviceStatus::Applied {
+        return pipeline_report(Some(advice_report));
+    }
+    let report = CompressReport {
+        tokens: TokenCounts::measure(input_text, &elision.output),
+        content_type: "source_code".to_string(),
+        original_bytes: input_text.len(),
+        compressed_bytes: elision.output.len(),
+        bytes_saved: input_text.len() - elision.output.len(),
+        steps_applied: vec!["advice_structural".to_string()],
+        cache_keys: elision.ccr_key.into_iter().collect(),
+        output: elision.output,
+    };
+    Ok((report, Some(advice_report)))
+}
+
+fn perf_stage(stage: &str, elapsed: std::time::Duration) {
+    if std::env::var_os("LM_RESIZER_PROFILE").is_some() {
+        eprintln!("profile {stage}: {:.6}s", elapsed.as_secs_f64());
+    }
+}
+
+/// Native capture and native view selection share the existing tee and metrics.
+fn run_native_command(command: &[String]) -> Result<ExecReport> {
+    run_inspected_command(command, None, None, "")
+}
+fn run_inspected_command(
+    command: &[String],
+    mode: Option<inspection_views::Mode>,
+    store: Option<&dyn CcrStore>,
+    query: &str,
+) -> Result<ExecReport> {
+    let started = Instant::now();
+    let captured = command_capture::run(command)?;
+    let raw = display_captured_bytes(&captured.raw);
+    let (filter, mut output) = if let Some(error) = captured.launch_error {
+        let view = if matches!(mode, Some(inspection_views::Mode::Raw)) {
+            error
+        } else {
+            format!(
+                "[FAIL] Command failed (exit code: {})\n{error}",
+                captured.code
+            )
+        };
+        ("native:launch-error".to_string(), view)
+    } else {
+        if let Some(mode) = mode {
+            (
+                "native:observe".into(),
+                inspection_views::summarize(mode, &raw, captured.code),
+            )
+        } else {
+            filter_executed_command_output(command, &raw)
+        }
+    };
+    let filter = if filter.starts_with("native:")
+        || filter.starts_with("lossless:")
+        || filter.starts_with("code-outline:")
+    {
+        filter
+    } else {
+        format!("native:{filter}")
+    };
+    // Garde finale : une vue qui perd un hash de commit ou un sujet est remplacée par le brut.
+    let filter = if mode.is_none() && command_views::lost_git_identity(&raw, &output) {
+        output = raw.clone();
+        "native:git-identity-guard".to_string()
+    } else {
+        filter
+    };
+    let filtered_bytes = output.len();
+    let mut compression_steps = Vec::new();
+    let mut cache_keys = Vec::new();
+    if mode.is_none() && filter == "native:native_owned" {
+        if let Some(store) = store {
+            let compressed = compress_text(&output, query, store)?;
+            if first_lost_failure_line(&output, &compressed.output).is_none() {
+                output = compressed.output;
+                compression_steps = compressed.steps_applied;
+                cache_keys = compressed.cache_keys;
+            }
+        }
+    }
+    if !matches!(mode, Some(inspection_views::Mode::Raw)) {
+        // Une vue raccourcie finit par un retour à la ligne (l'invite ne se colle pas à sa dernière
+        // ligne) ; une sortie rendue à l'identique garde ses octets.
+        if output != raw && !output.is_empty() && !output.ends_with('\n') {
+            output.push('\n');
+        }
+        prepend_failure_status(&mut output, captured.code);
+    }
+    let tee_hint = archive_raw_bytes(&captured.raw)?;
+    if let Some(hint) = &tee_hint {
+        append_recovery_instruction(&mut output, hint, &raw);
+    } else {
+        drop_unrecoverable_json_view(&mut output, &raw, captured.code);
+    }
+    let report = ExecReport {
+        streams: None,
+        tokens: TokenCounts::measure(&raw, &output),
+        command: command.join(" "),
+        exit_code: captured.code,
+        filter,
+        original_bytes: captured.raw.len(),
+        filtered_bytes,
+        compressed_bytes: output.len(),
+        bytes_saved: captured.raw.len().saturating_sub(output.len()),
+        compression_steps,
+        cache_keys,
+        tee_hint,
+        output,
+    };
+    record_exec_history(&report, started.elapsed())?;
+    Ok(report)
 }
 
 fn run_exec_command(
@@ -1635,116 +3309,364 @@ fn run_exec_command(
     query: &str,
     raw_on_failure: bool,
     stream: bool,
-    store: &dyn CcrStore,
+    store: Option<&dyn CcrStore>,
 ) -> Result<ExecReport> {
+    if !raw_on_failure && !stream {
+        return run_inspected_command(command, None, store, query);
+    }
     let started = Instant::now();
-    let (program, args) = command.split_first().context("missing command for exec")?;
-    let resolved_program = resolve_command_path(program).unwrap_or_else(|| PathBuf::from(program));
-    let (exit_code, raw) = if stream {
-        run_command_streaming(&resolved_program, args, &command.join(" "))?
-    } else {
-        let output = Command::new(&resolved_program)
-            .args(args)
-            .output()
-            .with_context(|| format!("failed to execute '{}'", command.join(" ")))?;
-        (
-            output.status.code().unwrap_or(1),
-            combine_command_output(&output.stdout, &output.stderr),
-        )
-    };
-
-    let (filter, filtered) = if raw_on_failure && exit_code != 0 {
+    let captured = command_capture::run_separated(command, stream)?;
+    let exit_code = captured.code;
+    let raw_bytes = captured.raw;
+    let view_bytes = captured
+        .streams
+        .as_ref()
+        .map(|streams| combine_command_bytes(&streams.stdout, &streams.stderr))
+        .unwrap_or_else(|| raw_bytes.clone());
+    let streams = captured
+        .streams
+        .as_ref()
+        .map(|streams| CapturedStreams::new(&streams.stdout, &streams.stderr));
+    let launch_error = captured.launch_error;
+    let failed_to_launch = launch_error.is_some();
+    let raw = launch_error.unwrap_or_else(|| display_captured_bytes(&view_bytes));
+    perf_stage("capture", started.elapsed());
+    let phase = Instant::now();
+    let (filter, mut filtered) = if failed_to_launch {
+        ("native:launch-error".to_string(), raw.clone())
+    } else if raw_on_failure && exit_code != 0 {
         ("raw_on_failure".to_string(), raw.clone())
     } else {
-        filter_command_output(command, &raw)
+        filter_executed_command_output(command, &raw)
     };
-
-    let compressed = compress_text(&filtered, query, store)?;
-    let tee_hint = tee_raw_output_if_useful(command, &raw, &filtered, exit_code)?;
-    let mut final_output = compressed.output;
-    if let Some(hint) = &tee_hint {
-        if !final_output.ends_with('\n') && !final_output.is_empty() {
-            final_output.push('\n');
-        }
-        final_output.push_str(hint);
-        final_output.push('\n');
+    if !raw.trim().is_empty() && filtered.trim().is_empty() {
+        filtered = raw.clone();
     }
 
+    perf_stage("filter", phase.elapsed());
+    let phase = Instant::now();
+    // Sans base CCR, pas de compression générique : ses marqueurs `hash=`
+    // promettraient une récupération impossible. La vue filtrée est rendue.
+    let passthrough = filter == "raw_on_failure"
+        || filter.starts_with("native:")
+        || filter.starts_with("code-outline:")
+        || filter.starts_with("lossless:")
+        || matches!(
+            filter.as_str(),
+            "json-passthrough" | "aws-json" | "aws" | "file-read" | "cargo_test_diagnostics"
+        );
+    let mut compressed = match store {
+        Some(store) if !passthrough => compress_text_with_metrics(
+            &filtered,
+            query,
+            store,
+            &build_pipeline(),
+            None,
+            false,
+            false,
+        )?,
+        _ => CompressReport {
+            tokens: TokenCounts::default(),
+            content_type: if matches!(filter.as_str(), "json-passthrough" | "aws-json") {
+                "json"
+            } else {
+                "text"
+            }
+            .to_string(),
+            original_bytes: filtered.len(),
+            compressed_bytes: filtered.len(),
+            bytes_saved: 0,
+            steps_applied: Vec::new(),
+            cache_keys: Vec::new(),
+            output: filtered.clone(),
+        },
+    };
+    // Porte de conservation des diagnostics. Le filtre de commande a choisi
+    // les lignes qui comptent ; l'étape générique qui suit ne connaît pas la
+    // commande et range ses lignes par fréquence. Mesuré sur un vrai journal
+    // GitHub Actions : 61 lignes filtrées ramenées à 10, les dix premières
+    // gardées (bruit de stderr des tests) et les `##[error]` omises — omission
+    // annoncée et récupérable, mais le diagnostic n'était plus sous les yeux.
+    // Une ligne d'échec que le filtre gardait et que la compression perd :
+    // on rend la sortie filtrée, qui est déjà réduite.
+    perf_stage("pipeline_and_intermediate_tokens", phase.elapsed());
+    let phase = Instant::now();
+    if let Some(lost) = first_lost_indispensable_line(&filtered, &compressed.output, &filter) {
+        eprintln!(
+            "lm-resizer: compression générique annulée, elle omettait « {} »",
+            truncate_chars(lost.trim(), 80)
+        );
+        compressed.output = filtered.clone();
+        compressed
+            .steps_applied
+            .push("diagnostic_gate:kept_filtered".to_string());
+        compressed.cache_keys.clear();
+    }
+    perf_stage("diagnostic_gate", phase.elapsed());
+    let phase = Instant::now();
+    if let (Some(store), false) = (store, compressed.cache_keys.is_empty()) {
+        let key = lm_resizer_core::ccr::compute_key(raw.as_bytes());
+        store.put(&key, &raw);
+        for intermediate in &compressed.cache_keys {
+            compressed.output = compressed
+                .output
+                .replace(&format!("hash={intermediate}]"), &format!("hash={key}]"));
+        }
+        compressed.cache_keys = vec![key];
+    }
+    // La pipeline peut réduire une sortie que le filtre n'a pas modifiée.
+    // Le tee doit couvrir les omissions de toutes les étapes d'exec.
+    if command_views::lost_git_identity(&raw, &compressed.output) {
+        compressed.output = raw.clone();
+        compressed.steps_applied.clear();
+        compressed.cache_keys.clear();
+    }
+    let tee_hint = archive_raw_bytes(&raw_bytes)?;
+    let mut final_output = compressed.output;
+    if streams
+        .as_ref()
+        .is_some_and(|streams| streams.stdout_bytes > 0 && streams.stderr_bytes > 0)
+    {
+        if !final_output.ends_with('\n') {
+            final_output.push('\n');
+        }
+        final_output.push_str("[capture: stdout and stderr captured separately; displayed order is not chronological]\n");
+    }
+    if let Some(hint) = &tee_hint {
+        append_recovery_instruction(&mut final_output, hint, &raw);
+    } else {
+        drop_unrecoverable_json_view(&mut final_output, &raw, exit_code);
+    }
+    prepend_failure_status(&mut final_output, exit_code);
+
+    perf_stage("tee", phase.elapsed());
+    let phase = Instant::now();
     let report = ExecReport {
+        streams,
+        tokens: TokenCounts::measure(&raw, &final_output),
         command: command.join(" "),
         exit_code,
         filter,
-        original_bytes: raw.len(),
+        original_bytes: view_bytes.len(),
         filtered_bytes: filtered.len(),
         compressed_bytes: final_output.len(),
-        bytes_saved: raw.len().saturating_sub(final_output.len()),
+        bytes_saved: view_bytes.len().saturating_sub(final_output.len()),
         compression_steps: compressed.steps_applied,
         cache_keys: compressed.cache_keys,
         tee_hint,
         output: final_output,
     };
+    perf_stage("final_tokens", phase.elapsed());
     record_exec_history(&report, started.elapsed())?;
     Ok(report)
 }
 
-fn run_command_streaming(program: &Path, args: &[String], display: &str) -> Result<(i32, String)> {
-    let mut child = Command::new(program)
-        .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .with_context(|| format!("failed to execute '{display}'"))?;
-
-    let stdout = child.stdout.take().context("failed to capture stdout")?;
-    let stderr = child.stderr.take().context("failed to capture stderr")?;
-    let stdout_handle = std::thread::spawn(move || stream_reader(stdout, false));
-    let stderr_handle = std::thread::spawn(move || stream_reader(stderr, true));
-    let status = child.wait()?;
-    let stdout = stdout_handle
-        .join()
-        .map_err(|_| anyhow::anyhow!("stdout stream thread panicked"))??;
-    let stderr = stderr_handle
-        .join()
-        .map_err(|_| anyhow::anyhow!("stderr stream thread panicked"))??;
-    Ok((
-        status.code().unwrap_or(1),
-        combine_command_output(&stdout, &stderr),
-    ))
+fn process_captured_output(
+    command: &[String],
+    raw: &str,
+    exit_code: i32,
+    raw_on_failure: bool,
+    query: &str,
+    store: &dyn CcrStore,
+) -> Result<ExecReport> {
+    let keep_raw = raw_on_failure && exit_code != 0;
+    let (filter, mut filtered) = if keep_raw {
+        ("raw_on_failure".to_string(), raw.to_string())
+    } else {
+        filter_command_output(command, raw)
+    };
+    if !raw.trim().is_empty() && filtered.trim().is_empty() {
+        filtered = raw.to_string();
+    }
+    let (mut output, mut steps, mut keys) = if keep_raw {
+        (raw.to_string(), Vec::new(), Vec::new())
+    } else if filter.starts_with("native:")
+        || filter.starts_with("generic:")
+        || filter.starts_with("code-outline:")
+        || filter.starts_with("lossless:")
+        || matches!(
+            filter.as_str(),
+            "json-passthrough" | "aws-json" | "aws" | "file-read" | "cargo_test_diagnostics"
+        )
+    {
+        (filtered.clone(), Vec::new(), Vec::new())
+    } else {
+        let result = compress_text_with_metrics(
+            &filtered,
+            query,
+            store,
+            &build_pipeline(),
+            None,
+            false,
+            false,
+        )?;
+        (result.output, result.steps_applied, result.cache_keys)
+    };
+    if first_lost_indispensable_line(&filtered, &output, &filter).is_some() {
+        output = filtered.clone();
+        steps.push("diagnostic_gate:kept_filtered".to_string());
+        keys.clear();
+    }
+    if !filter.starts_with("native:")
+        && !filter.starts_with("generic:")
+        && output.len() >= raw.len()
+        && output != raw
+    {
+        output = raw.to_string();
+        steps.clear();
+        keys.clear();
+    }
+    // Garde finale : une vue qui perd un hash de commit ou un sujet est remplacée par le brut.
+    if !keep_raw && command_views::lost_git_identity(raw, &output) {
+        output = raw.to_string();
+        steps.clear();
+        keys.clear();
+    }
+    if output != raw {
+        let key = lm_resizer_core::ccr::compute_key(raw.as_bytes());
+        store.put(&key, raw);
+        for intermediate in &keys {
+            output = output.replace(&format!("hash={intermediate}]"), &format!("hash={key}]"));
+        }
+        keys = vec![key];
+    }
+    // Une vue raccourcie finit par un retour à la ligne (l'invite ne se colle pas à sa dernière
+    // ligne) ; une sortie rendue à l'identique garde ses octets.
+    if output != raw && !output.is_empty() && !output.ends_with('\n') {
+        output.push('\n');
+    }
+    prepend_failure_status(&mut output, exit_code);
+    Ok(ExecReport {
+        streams: None,
+        tokens: TokenCounts::measure(raw, &output),
+        command: command.join(" "),
+        exit_code,
+        filter,
+        original_bytes: raw.len(),
+        filtered_bytes: filtered.len(),
+        compressed_bytes: output.len(),
+        bytes_saved: raw.len().saturating_sub(output.len()),
+        compression_steps: steps,
+        cache_keys: keys,
+        tee_hint: None,
+        output,
+    })
 }
 
-fn stream_reader<R: std::io::Read>(reader: R, stderr: bool) -> Result<Vec<u8>> {
-    let mut reader = std::io::BufReader::new(reader);
-    let mut captured = Vec::new();
-    let mut buf = [0u8; 8192];
-    loop {
-        let read = std::io::Read::read(&mut reader, &mut buf)?;
-        if read == 0 {
-            break;
-        }
-        captured.extend_from_slice(&buf[..read]);
-        if stderr {
-            std::io::stderr().write_all(&buf[..read])?;
-            std::io::stderr().flush()?;
-        } else {
-            std::io::stdout().write_all(&buf[..read])?;
-            std::io::stdout().flush()?;
-        }
+/// Code de sortie du processus pour le code `code` de la commande. Sous Unix, seul l'octet bas
+/// d'un code de sortie survit : `256` deviendrait `0`, un succès. Un code non nul garde son octet
+/// bas s'il n'est pas nul, `1` sinon (`-1` → 255, `256` → 1). Le rapport JSON garde le code donné.
+fn process_exit_code(code: i32) -> i32 {
+    if code == 0 || !cfg!(unix) {
+        return code;
     }
-    Ok(captured)
+    match code.rem_euclid(256) {
+        0 => 1,
+        low => low,
+    }
 }
 
-fn combine_command_output(stdout: &[u8], stderr: &[u8]) -> String {
-    let stdout = String::from_utf8_lossy(stdout);
-    let stderr = String::from_utf8_lossy(stderr);
-    match (stdout.trim().is_empty(), stderr.trim().is_empty()) {
-        (false, false) => format!("{stdout}\n[stderr]\n{stderr}"),
-        (false, true) => stdout.into_owned(),
-        (true, false) => stderr.into_owned(),
-        (true, true) => String::new(),
+fn prepend_failure_status(output: &mut String, exit_code: i32) {
+    if exit_code != 0
+        && !output.starts_with("[FAIL] Command failed (exit code: ")
+        && !inspection_views::failure_verdict(output)
+    {
+        output.insert_str(
+            0,
+            &format!("[FAIL] Command failed (exit code: {exit_code})\n"),
+        );
     }
+}
+
+fn child_exit_code(status: std::process::ExitStatus) -> i32 {
+    #[cfg(unix)]
+    let interrupted = {
+        use std::os::unix::process::ExitStatusExt;
+        status.signal().map(|number| 128 + number)
+    };
+    #[cfg(not(unix))]
+    let interrupted = None;
+    status.code().or(interrupted).unwrap_or(1)
+}
+
+fn combine_command_bytes(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
+    let mut bytes = stdout.to_vec();
+    if !stderr.is_empty() {
+        if !stdout.is_empty() {
+            bytes.push(b'\n');
+        }
+        bytes.extend_from_slice(b"[stderr]\n");
+        bytes.extend_from_slice(stderr);
+    }
+    bytes
+}
+
+fn display_captured_bytes(bytes: &[u8]) -> String {
+    // Decode only a complete, valid BOM-tagged UTF-16 capture. The tee always
+    // retains the original bytes, including the BOM and Windows line endings.
+    let utf16_le = bytes.starts_with(&[0xff, 0xfe]);
+    let utf16_be = bytes.starts_with(&[0xfe, 0xff]);
+    if (utf16_le || utf16_be) && bytes.len().is_multiple_of(2) {
+        let units: Vec<u16> = bytes[2..]
+            .chunks_exact(2)
+            .map(|pair| {
+                if utf16_le {
+                    u16::from_le_bytes([pair[0], pair[1]])
+                } else {
+                    u16::from_be_bytes([pair[0], pair[1]])
+                }
+            })
+            .collect();
+        if let Ok(text) = String::from_utf16(&units) {
+            return text;
+        }
+    }
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.to_string();
+    }
+    let mut text = String::from(
+        "[non-UTF-8 capture: invalid bytes shown as \\xNN, not literal text; exact bytes in tee]\n",
+    );
+    let mut remaining = bytes;
+    while !remaining.is_empty() {
+        match std::str::from_utf8(remaining) {
+            Ok(valid) => {
+                text.push_str(valid);
+                break;
+            }
+            Err(error) => {
+                let valid = error.valid_up_to();
+                text.push_str(std::str::from_utf8(&remaining[..valid]).expect("validated prefix"));
+                remaining = &remaining[valid..];
+                let invalid = error.error_len().unwrap_or(remaining.len());
+                for byte in &remaining[..invalid] {
+                    text.push_str(&format!("\\x{byte:02X}"));
+                }
+                remaining = &remaining[invalid..];
+            }
+        }
+    }
+    text
 }
 
 fn rewrite_command_report(command: &[String]) -> RewriteReport {
+    if let Some((file, count)) = inspection_views::head_read(command) {
+        let argv = vec![
+            "lm-resizer".into(),
+            "read".into(),
+            file,
+            "--head-lines".into(),
+            count.to_string(),
+        ];
+        return RewriteReport {
+            command: command.join(" "),
+            supported: true,
+            filter: "file-read".into(),
+            rewritten: Some(shell_join(&argv)),
+            argv,
+        };
+    }
+
     let command_text = command.join(" ");
     if command.is_empty() {
         return RewriteReport {
@@ -1757,7 +3679,12 @@ fn rewrite_command_report(command: &[String]) -> RewriteReport {
     }
 
     let (filter, _) = filter_command_output(command, "");
-    let supported = filter != "none" && filter != "generic";
+    // N'est réécrite qu'une commande qu'une vue réduit vraiment. Un filtre `lossless:*` rend la
+    // sortie telle quelle (script choisi par l'utilisateur, sortie des tests demandée, identité),
+    // `git-passthrough` aussi : l'enveloppe n'y gagnerait rien et retiendrait la sortie jusqu'à la
+    // fin du processus (invite d'identifiants, journal d'un serveur).
+    let supported = !matches!(filter.as_str(), "none" | "generic" | "git-passthrough")
+        && !filter.starts_with("lossless:");
     let mut argv = vec![
         "lm-resizer".to_string(),
         "exec".to_string(),
@@ -1775,32 +3702,89 @@ fn rewrite_command_report(command: &[String]) -> RewriteReport {
     }
 }
 
+/// Rogne les espaces de bord d'un segment de commande, sauf une espace échappée finale : dans
+/// `ls dossier\ ` la dernière espace fait partie du mot (le shell lit `dossier `), la rogner
+/// laisserait une barre oblique inverse en fin de ligne.
+fn trim_shell(text: &str) -> &str {
+    let start = text.trim_start();
+    let end = start.trim_end();
+    let backslashes = end.bytes().rev().take_while(|byte| *byte == b'\\').count();
+    if backslashes % 2 == 1 && end.len() < start.len() {
+        if let Some(next) = start[end.len()..].chars().next() {
+            return &start[..end.len() + next.len_utf8()];
+        }
+    }
+    end
+}
+
+/// Vrai si la ligne contient une nouvelle ligne hors citation (ou une barre oblique inverse
+/// devant une nouvelle ligne) : pour le shell c'est un séparateur de commandes ou une
+/// continuation, que la reconstruction segment par segment ne sait pas reproduire.
+fn has_unquoted_newline(command: &str) -> bool {
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    for ch in trim_shell(command).chars() {
+        if matches!(ch, '\n' | '\r') && (escaped || (!in_single && !in_double)) {
+            return true;
+        }
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' if !in_single => escaped = true,
+            '\'' if !in_double => in_single = !in_single,
+            '"' if !in_single => in_double = !in_double,
+            _ => {}
+        }
+    }
+    false
+}
+
 fn rewrite_shell_report(command: &str) -> RewriteShellReport {
+    // Une nouvelle ligne séparant deux commandes serait perdue par la reconstruction (les
+    // segments sont rognés) : `A \n && B` est une erreur de syntaxe pour le shell, mais la ligne
+    // réécrite `A && B` exécuterait B. Dans le doute, la ligne reste telle quelle.
+    if has_unquoted_newline(command) {
+        return RewriteShellReport {
+            command: command.to_string(),
+            changed: false,
+            rewritten: trim_shell(command).to_string(),
+            rewrites: Vec::new(),
+        };
+    }
     let tokens = split_shell_operators(command);
     let mut output = String::new();
     let mut rewrites = Vec::new();
     let mut after_pipe = false;
 
-    for token in tokens {
+    for (index, token) in tokens.iter().enumerate() {
         match token {
             ShellToken::Operator(op) => {
                 if !output.is_empty() && !output.ends_with(' ') {
                     output.push(' ');
                 }
-                output.push_str(&op);
+                output.push_str(op);
                 output.push(' ');
-                after_pipe = op == "|";
+                after_pipe = operator_consumes_output(op);
             }
             ShellToken::Segment(segment) => {
-                let trimmed = segment.trim();
+                let trimmed = trim_shell(segment);
                 if trimmed.is_empty() {
                     continue;
                 }
-                let rewritten = if after_pipe {
-                    None
-                } else {
-                    rewrite_shell_segment(trimmed)
-                };
+                // Le producteur d'un tube (`|`, `|&`, donc aussi `| tee`) ne doit
+                // pas être enveloppé : le consommateur lirait la vue réduite.
+                let feeds_pipe = tokens.get(index + 1).is_some_and(
+                    |next| matches!(next, ShellToken::Operator(op) if operator_consumes_output(op)),
+                );
+                let rewritten =
+                    if after_pipe || feeds_pipe || segment_must_not_be_rewritten(trimmed) {
+                        None
+                    } else {
+                        rewrite_shell_segment(trimmed)
+                    };
                 if let Some((rewritten_segment, filter)) = rewritten {
                     output.push_str(&rewritten_segment);
                     rewrites.push(RewriteShellSegment {
@@ -1817,29 +3801,182 @@ fn rewrite_shell_report(command: &str) -> RewriteShellReport {
         }
     }
 
-    let rewritten = output.trim().to_string();
+    // Aucun segment réécrit : rendre la ligne d'origine, sans normaliser les espaces.
+    let rewritten = if rewrites.is_empty() {
+        trim_shell(command).to_string()
+    } else {
+        // `output` se termine par l'espace de séparation ajoutée ci-dessus, pas par une espace
+        // échappée d'origine : la retirer seule, sans rogner davantage.
+        let mut text = output;
+        if text.ends_with(' ') {
+            text.pop();
+        }
+        text.trim_start().to_string()
+    };
     RewriteShellReport {
         command: command.to_string(),
-        changed: rewritten != command.trim(),
+        changed: rewritten != trim_shell(command),
         rewritten,
         rewrites,
     }
 }
 
+fn operator_consumes_output(op: &str) -> bool {
+    matches!(op, "|" | "|&")
+}
+
 fn rewrite_shell_segment(segment: &str) -> Option<(String, String)> {
-    let (body, suffix) = split_trailing_redirects(segment);
-    if body.trim().is_empty() {
+    // Même refus que le hook : ne jamais recoller un suffixe de redirection sur
+    // `lm-resizer exec`, sinon `>` capture la vue réduite au lieu des octets d'origine.
+    if segment_must_not_be_rewritten(segment) {
         return None;
     }
-    let args = split_shell_words(body.trim())?;
-    let report = rewrite_command_report(&args);
-    let rewritten = report.rewritten?;
-    let suffix = suffix.trim();
-    if suffix.is_empty() {
-        Some((rewritten, report.filter))
-    } else {
-        Some((format!("{rewritten} {suffix}"), report.filter))
+    let segment = trim_shell(segment);
+    // Découpage POSIX strict : s'il refuse la ligne (citation non fermée, opérateur non cité,
+    // commentaire, nouvelle ligne), la ligne d'origine reste telle quelle.
+    let args = posix_split(segment)?;
+    // Un mot `$(...)` ou `` `...` `` qui était littéral ne doit jamais devenir une substitution.
+    if args
+        .iter()
+        .any(|word| word.contains("$(") || word.contains('`'))
+    {
+        return None;
     }
+    let report = rewrite_command_report(&args);
+    let rewritten_args = report.rewritten.as_ref()?;
+    let rewritten = if report.argv.first().map(String::as_str) == Some("lm-resizer")
+        && report.argv.get(1).map(String::as_str) == Some("exec")
+    {
+        // Enveloppe d'une commande inchangée : les octets d'origine sont recollés tels
+        // quels, comme le fait le hook. Aucun mot n'est re-cité, donc aucune citation
+        // ne peut être cassée ni une expansion (`$HOME`, `*.rs`) figée.
+        let wrapped = format!("lm-resizer exec -- {segment}");
+        let mut expected = vec![
+            "lm-resizer".to_string(),
+            "exec".to_string(),
+            "--".to_string(),
+        ];
+        expected.extend(args.iter().cloned());
+        if posix_split(&wrapped).as_ref() != Some(&expected) {
+            return None;
+        }
+        wrapped
+    } else {
+        // Commande construite à partir de données (`head -n 1 FICHIER` devient
+        // `lm-resizer read FICHIER --head-lines 1`) : les arguments sont re-cités en
+        // apostrophes POSIX, seulement s'ils sont des littéraux, et la chaîne produite doit
+        // se redécouper en exactement ces arguments.
+        if segment_has_expansion(segment) {
+            return None;
+        }
+        if posix_split(rewritten_args).as_ref() != Some(&report.argv) {
+            return None;
+        }
+        rewritten_args.clone()
+    };
+    Some((rewritten, report.filter))
+}
+
+/// Vrai si le shell interpréterait quelque chose dans ce segment (variable, substitution,
+/// globbing, tilde, accolades) : ses mots ne sont alors pas des littéraux.
+fn segment_has_expansion(segment: &str) -> bool {
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    for ch in segment.chars() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' if !in_single => escaped = true,
+            '\'' if !in_double => in_single = !in_single,
+            '"' if !in_single => in_double = !in_double,
+            '$' | '`' if !in_single => return true,
+            '*' | '?' | '[' | '{' | '~' if !in_single && !in_double => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Découpage POSIX strict d'une ligne de commande simple, sans aucune expansion : les
+/// mots rendus sont les octets que verrait le programme si le texte ne contenait ni `$` ni
+/// glob. Refuse (`None`) tout ce qui n'est pas un mot ordinaire : citation non fermée,
+/// nouvelle ligne ou opérateur non cité, commentaire, parenthèse, barre oblique inverse
+/// finale.
+fn posix_split(text: &str) -> Option<Vec<String>> {
+    #[derive(PartialEq)]
+    enum State {
+        Plain,
+        Single,
+        Double,
+    }
+    let mut words = Vec::new();
+    let mut current = String::new();
+    let mut in_word = false;
+    let mut state = State::Plain;
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match state {
+            State::Single => {
+                if ch == '\'' {
+                    state = State::Plain;
+                } else {
+                    current.push(ch);
+                }
+            }
+            State::Double => match ch {
+                '"' => state = State::Plain,
+                '\\' => match chars.next()? {
+                    '\n' => return None,
+                    next @ ('$' | '`' | '"' | '\\') => current.push(next),
+                    next => {
+                        current.push('\\');
+                        current.push(next);
+                    }
+                },
+                _ => current.push(ch),
+            },
+            State::Plain => match ch {
+                ' ' | '\t' => {
+                    if in_word {
+                        words.push(std::mem::take(&mut current));
+                        in_word = false;
+                    }
+                }
+                '\n' | '\r' | ';' | '&' | '|' | '<' | '>' | '(' | ')' => return None,
+                '#' if !in_word => return None,
+                '\'' => {
+                    state = State::Single;
+                    in_word = true;
+                }
+                '"' => {
+                    state = State::Double;
+                    in_word = true;
+                }
+                '\\' => {
+                    let next = chars.next()?;
+                    if next == '\n' {
+                        return None;
+                    }
+                    current.push(next);
+                    in_word = true;
+                }
+                _ => {
+                    current.push(ch);
+                    in_word = true;
+                }
+            },
+        }
+    }
+    if state != State::Plain {
+        return None;
+    }
+    if in_word {
+        words.push(current);
+    }
+    Some(words)
 }
 
 fn split_trailing_redirects(segment: &str) -> (&str, &str) {
@@ -1855,7 +3992,39 @@ fn split_trailing_redirects(segment: &str) -> (&str, &str) {
             '\\' if !in_single => escaped = true,
             '\'' if !in_double => in_single = !in_single,
             '"' if !in_single => in_double = !in_double,
-            '>' | '<' if !in_single && !in_double => return segment.split_at(idx),
+            '>' | '<' if !in_single && !in_double => {
+                let mut start_idx = idx;
+                if idx > 0 {
+                    let before = &segment[..idx];
+                    let last_char = before.chars().last().unwrap();
+                    if last_char.is_ascii_digit() {
+                        let mut all_digits = true;
+                        let mut digits_start = idx - last_char.len_utf8();
+                        for (i, c) in before.char_indices().rev() {
+                            if c.is_whitespace() {
+                                digits_start = i + c.len_utf8();
+                                break;
+                            } else if !c.is_ascii_digit() {
+                                all_digits = false;
+                                break;
+                            }
+                            if i == 0 {
+                                digits_start = 0;
+                            }
+                        }
+                        if all_digits {
+                            start_idx = digits_start;
+                        }
+                    }
+                }
+                return segment.split_at(start_idx);
+            }
+            '&' if !in_single && !in_double => {
+                let after = &segment[idx + ch.len_utf8()..];
+                if after.starts_with('>') {
+                    return segment.split_at(idx);
+                }
+            }
             _ => {}
         }
     }
@@ -1889,14 +4058,39 @@ fn split_shell_operators(command: &str) -> Vec<ShellToken> {
             '\'' if !in_double => in_single = !in_single,
             '"' if !in_single => in_double = !in_double,
             '&' | '|' if !in_single && !in_double => {
-                if i + 1 < chars.len() && chars[i + 1].1 == ch {
+                let is_redirect = if ch == '&' {
+                    let mut prev_char = None;
+                    if idx > 0 {
+                        let before = &command[..idx];
+                        prev_char = before.chars().last();
+                    }
+                    let next_char = if i + 1 < chars.len() {
+                        Some(chars[i + 1].1)
+                    } else {
+                        None
+                    };
+
+                    prev_char == Some('>') || prev_char == Some('<') || next_char == Some('>')
+                } else {
+                    false
+                };
+
+                if is_redirect {
+                    // Part of a redirection (e.g. 2>&1, >&2, &> /dev/null), not a command separator.
+                } else if ch == '|' && i + 1 < chars.len() && chars[i + 1].1 == '&' {
+                    // `|&` pipes both stdout and stderr (bash). The producer must stay raw.
+                    push_shell_segment(&mut tokens, &command[start..idx]);
+                    tokens.push(ShellToken::Operator("|&".to_string()));
+                    start = chars[i + 1].0 + chars[i + 1].1.len_utf8();
+                    i += 1;
+                } else if i + 1 < chars.len() && chars[i + 1].1 == ch {
                     push_shell_segment(&mut tokens, &command[start..idx]);
                     tokens.push(ShellToken::Operator(format!("{ch}{ch}")));
                     start = chars[i + 1].0 + chars[i + 1].1.len_utf8();
                     i += 1;
-                } else if ch == '|' {
+                } else if ch == '|' || ch == '&' {
                     push_shell_segment(&mut tokens, &command[start..idx]);
-                    tokens.push(ShellToken::Operator("|".to_string()));
+                    tokens.push(ShellToken::Operator(ch.to_string()));
                     start = idx + ch.len_utf8();
                 }
             }
@@ -1915,7 +4109,7 @@ fn split_shell_operators(command: &str) -> Vec<ShellToken> {
 
 fn push_shell_segment(tokens: &mut Vec<ShellToken>, segment: &str) {
     if !segment.trim().is_empty() {
-        tokens.push(ShellToken::Segment(segment.trim().to_string()));
+        tokens.push(ShellToken::Segment(trim_shell(segment).to_string()));
     }
 }
 
@@ -1925,54 +4119,309 @@ fn split_shell_words(segment: &str) -> Option<Vec<String>> {
     let mut in_single = false;
     let mut in_double = false;
     let mut escaped = false;
+    let mut has_word = false;
 
     for ch in segment.chars() {
         if escaped {
             current.push(ch);
+            has_word = true;
             escaped = false;
             continue;
         }
         match ch {
             '\\' if !in_single => escaped = true,
-            '\'' if !in_double => in_single = !in_single,
-            '"' if !in_single => in_double = !in_double,
+            '\'' if !in_double => {
+                in_single = !in_single;
+                has_word = true;
+            }
+            '"' if !in_single => {
+                in_double = !in_double;
+                has_word = true;
+            }
             ch if ch.is_whitespace() && !in_single && !in_double => {
-                if !current.is_empty() {
+                if has_word {
                     words.push(std::mem::take(&mut current));
+                    has_word = false;
                 }
             }
-            _ => current.push(ch),
+            _ => {
+                current.push(ch);
+                has_word = true;
+            }
         }
     }
 
     if escaped || in_single || in_double {
         return None;
     }
-    if !current.is_empty() {
+    if has_word {
         words.push(current);
     }
     Some(words)
 }
 
+/// Cite un argument pour un shell POSIX : tel quel s'il ne contient que des caractères
+/// sans signification pour le shell, sinon entre apostrophes (`'` devient `'\''`). Rien
+/// n'est interprété entre apostrophes, ni `\`, ni `"`, ni `$`.
+fn shell_quote(arg: &str) -> String {
+    if !arg.is_empty()
+        && arg.chars().all(|c| {
+            c.is_ascii_alphanumeric()
+                || matches!(c, '-' | '_' | '.' | '/' | ':' | ',' | '+' | '@' | '%' | '=')
+        })
+    {
+        arg.to_string()
+    } else {
+        format!("'{}'", arg.replace('\'', "'\\''"))
+    }
+}
+
 fn shell_join(args: &[String]) -> String {
     args.iter()
-        .map(|arg| {
-            if arg.chars().all(|c| {
-                c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | '/' | '\\' | ':')
-            }) {
-                arg.clone()
-            } else {
-                format!("\"{}\"", arg.replace('"', "\\\""))
-            }
-        })
+        .map(|arg| shell_quote(arg))
         .collect::<Vec<_>>()
         .join(" ")
 }
 
+fn pipe_filter_command(name: &str) -> Option<Vec<String>> {
+    command_views::pipe_command(name)
+}
+
+/// Lanceur d'une recette ou d'un script choisi par l'utilisateur : `make`/`gmake` (toute cible),
+/// `npm|pnpm|yarn|bun run|test|start|stop|restart` (ou une option inconnue avant la sous-commande),
+/// `cargo run`, `go run`, `uv|poetry|pipenv|pdm|hatch|rye run`, `just`, `task`. La recette peut
+/// produire n'importe quoi, `git log` compris : aucun format n'est établi, la sortie est rendue
+/// brute. Un lanceur de tests nommé dans l'argv (`npm run vitest`, `uv run pytest`) est reconnu
+/// avant, par `test_views::runner`.
+fn runs_a_user_script(command: &[String]) -> bool {
+    let Some(program) = command.first().map(|p| command_basename(p)) else {
+        return false;
+    };
+    let sub = command.get(1).map(String::as_str).unwrap_or("");
+    match program.as_str() {
+        "make" | "gmake" | "just" | "task" => true,
+        // Sous-commande lue après les options ; une option inconnue la rend illisible : script.
+        "npm" | "pnpm" | "yarn" | "bun" => test_views::package_manager_subcommand(&command[1..])
+            .is_none_or(|sub| {
+                matches!(
+                    sub,
+                    "run"
+                        | "run-script"
+                        | "rum"
+                        | "urn"
+                        | "test"
+                        | "t"
+                        | "tst"
+                        | "start"
+                        | "stop"
+                        | "restart"
+                )
+            }),
+        "cargo" | "go" => sub == "run",
+        "uv" | "poetry" | "pipenv" | "pdm" | "hatch" | "rye" => sub == "run",
+        _ => false,
+    }
+}
+
+/// Vue d'une sortie déjà produite (tube, `tool-output`, hook, découverte) : la commande n'est pas
+/// lancée par nous, rien ne prouve son format.
 fn filter_command_output(command: &[String], raw: &str) -> (String, String) {
+    filter_command_output_as(command, raw, false)
+}
+
+/// Vue de la sortie d'une commande que `lm-resizer` lance lui-même (`exec`).
+fn filter_executed_command_output(command: &[String], raw: &str) -> (String, String) {
+    filter_command_output_as(command, raw, true)
+}
+
+fn filter_command_output_as(command: &[String], raw: &str, executed: bool) -> (String, String) {
+    // Only unwrap a single simple shell command. Never execute/rewrite the
+    // shell expression, nor guess the producer of pipelines or compound lists.
+    if command.len() == 3
+        && matches!(
+            command_basename(&command[0]).as_str(),
+            "bash" | "sh" | "zsh"
+        )
+        && matches!(command[1].as_str(), "-c" | "-lc")
+    {
+        if let [ShellToken::Segment(segment)] = split_shell_operators(&command[2]).as_slice() {
+            if let Some(words) = split_shell_words(segment) {
+                if !words.is_empty() {
+                    // Une commande passée par un shell n'est pas un appel direct à git.
+                    return filter_command_output_as(&words, raw, false);
+                }
+            }
+        }
+    }
+    // Un lanceur peut relayer un stdout arbitraire, même en échec, sans drapeau, et dont
+    // les lignes imitent son protocole. Ni le statut ni le texte ne prouvent sa provenance.
+    // Cette porte précède toutes les vues natives, les codecs et les filtres configurés.
+    if test_views::runner(command).is_some() {
+        return ("lossless:test-output".to_string(), raw.to_string());
+    }
+    if runs_a_user_script(command) {
+        return ("lossless:script-runner".to_string(), raw.to_string());
+    }
+    // Git : la sous-commande se lit après les options globales (`--no-pager`, `-C`, `-c`…). Une
+    // sous-commande sans vue native (liste de commits, alias, `branch`, `blame`…) reste brute :
+    // le résumé générique supprime des lignes sans signal, donc des entrées.
+    if command
+        .first()
+        .is_some_and(|program| command_basename(program) == "git")
+    {
+        match command_views::git_without_globals(command) {
+            Some(plain) if plain.get(1).map(String::as_str) == Some("log") => {
+                return command_views::git_log_filter(command, raw, executed);
+            }
+            Some(plain) if plain.as_slice() != command => {
+                return filter_command_output_as(&plain, raw, executed);
+            }
+            Some(plain)
+                if !matches!(
+                    plain.get(1).map(String::as_str),
+                    Some("log" | "diff" | "show" | "status")
+                ) =>
+            {
+                return ("git-passthrough".to_string(), raw.to_string());
+            }
+            None => return ("git-passthrough".to_string(), raw.to_string()),
+            Some(_) => {}
+        }
+    }
+    if let Some(result) = command_views::filter(command, raw) {
+        // Une vue native qui rend le brut tel quel (`rg --json` mesuré ; `kubectl get -o json` non
+        // mesuré) laisse place au codec JSON sans perte, qui ne s'applique qu'à un document entier.
+        // Jamais pour le texte d'un fichier (`git show RÉV:fichier.json`).
+        if result.1 == raw && !reads_file_text(command) {
+            if let Some((name, view)) = structured_views::lossless_json(raw) {
+                return (format!("lossless:{name}"), view);
+            }
+        }
+        return result;
+    }
+    // An explicitly wrapped native producer is already filtered too. Retain its
+    // existing generic-pipeline contract, including pre-pipeline byte counts.
+    if command.first().is_some_and(|p| {
+        matches!(
+            command_basename(p).as_str(),
+            "lm-resizer" | "lm-resizer.exe"
+        )
+    }) {
+        return ("native_owned".to_string(), raw.to_owned());
+    }
+    // Never post-process a command covered by native: extra views apply only
+    // to other producers, after the exact pipe dispatch above. Le producteur n'est pas connu (script,
+    // `env …`, `timeout …`, commande assemblée) : seule une sortie entièrement structurée (un document
+    // JSON, au moins vingt lignes toutes préfixées par un niveau de journal) prend un codec où chaque
+    // ligne distincte reste visible. Les plis de chemins, le retrait des lignes `index` d'un diff et le
+    // contour de code réécrivent ou retirent des lignes : brut.
+    if reads_file_text(command) {
+        // Le texte d'un fichier reste exact : la règle d'identité `file-read` plus bas le rend.
+    } else if command_views::direct_args(command).is_none() {
+        if let Some((name, view)) = structured_views::compress(raw) {
+            if matches!(
+                name,
+                "json-columns" | "json-table" | "json-compact" | "log-runs"
+            ) {
+                return (format!("lossless:{name}"), view);
+            }
+        }
+    } else {
+        // Producteur connu sans vue native pour ce document (`cargo metadata`, `docker inspect`) :
+        // seul le codec JSON sans perte s'applique, jamais les plis de lignes.
+        if let Some((name, view)) = structured_views::lossless_json(raw) {
+            return (format!("lossless:{name}"), view);
+        }
+    }
+    if command_requests_json(command) && serde_json::from_str::<Value>(raw).is_ok() {
+        return ("json-passthrough".to_string(), raw.to_string());
+    }
+    if let Some((name, output)) = lossless_filters::filter(command, raw) {
+        return (format!("lossless:{name}"), output);
+    }
+    let (name, output) = route_command_filter(command, raw);
+    if name == "generic" {
+        return ("lossless:generic".to_string(), output);
+    }
+    guard_routed_output(name, raw, output)
+}
+
+/// Gardes d'une vue de route : séparation stdout/stderr perdue, ligne d'échec perdue, vue plus
+/// longue que le brut. Chaque cas rend le brut.
+fn guard_routed_output(name: String, raw: &str, output: String) -> (String, String) {
+    if raw.lines().any(|line| line == "[stderr]") && !output.lines().any(|line| line == "[stderr]")
+    {
+        return (format!("{name}:stream-guard"), raw.to_string());
+    }
+    // Filters are also a possible source of lost diagnostics. The later
+    // pipeline gate only compares its input with its output, so it cannot
+    // recover a failure that disappeared here.
+    if first_lost_failure_line(raw, &output).is_some() {
+        return (format!("{name}:diagnostic-guard"), raw.to_string());
+    }
+    if output.len() >= raw.len() && output != raw {
+        return (name, raw.to_string());
+    }
+    (name, output)
+}
+
+fn route_command_filter(command: &[String], raw: &str) -> (String, String) {
+    // native a déjà filtré et reformaté cette sortie pour sa commande. La
+    // refiltrer avec les règles de la commande d'origine lit un format qui
+    // n'est plus le sien : mesuré sur `native dotnet test --logger detailed`,
+    // 11 des 15 faits (Expected/Actual, fichier:ligne) disparaissaient.
+    // native garde le filtrage ; lm-resizer n'ajoute que sa compression
+    // générique, sous la porte de conservation des diagnostics.
+    if command.first().is_some_and(|p| {
+        matches!(
+            command_basename(p).as_str(),
+            "lm-resizer" | "lm-resizer.exe"
+        )
+    }) {
+        return ("native_owned".to_string(), raw.to_string());
+    }
+    if command_requests_json(command) && serde_json::from_str::<Value>(raw).is_ok() {
+        return ("json-passthrough".to_string(), raw.to_string());
+    }
+    if command
+        .first()
+        .is_some_and(|program| command_basename(program) == "journalctl")
+    {
+        return ("journalctl".to_string(), filter_journal(raw));
+    }
+    if command
+        .first()
+        .is_some_and(|program| command_basename(program) == "psql")
+    {
+        return ("psql".to_string(), filter_psql(raw));
+    }
+    if command
+        .first()
+        .is_some_and(|program| command_basename(program) == "aws")
+        && serde_json::from_str::<Value>(raw).is_ok()
+    {
+        return ("aws-json".to_string(), raw.to_string());
+    }
+    if let Some((name, summary)) = parity_filters::summarize_for_command(command, raw) {
+        return (format!("structured:{name}"), summary);
+    }
+    if command_filters::is_prisma_migrate(command) {
+        let (name, filtered) = command_filters::filter(command, raw).expect("prisma migrate route");
+        return (name.to_string(), filtered);
+    }
+    if command
+        .first()
+        .is_some_and(|program| command_basename(program) == "aws")
+    {
+        let (name, filtered) = command_filters::filter(command, raw).expect("aws route");
+        return (name.to_string(), filtered);
+    }
     let command_text = normalized_command_text(command);
     if let Some((filter, filtered)) = apply_toml_filters(&command_text, raw) {
         return (filter, filtered);
+    }
+    if let Some((name, filtered)) = command_filters::filter(command, raw) {
+        return (name.to_string(), filtered);
     }
 
     let Some(program) = command.first().map(|s| command_basename(s)) else {
@@ -1980,35 +4429,27 @@ fn filter_command_output(command: &[String], raw: &str) -> (String, String) {
     };
     let sub = command.get(1).map(String::as_str).unwrap_or("");
 
-    // JS test runners (vitest/jest) — directly or via npx/pnpm/yarn/bunx. This is the single
-    // biggest token sink in agent sessions; route it before the generic fallback.
-    if command_runs_js_test(command) {
-        return ("js_test_runner".to_string(), filter_vitest(raw));
+    // `docker build` sous ses quatre formes. Les filtres intégrés couvraient
+    // `docker ps` et `docker logs` ; le build, lui, tombait dans le générique
+    // alors que c'est la commande docker la plus bavarde.
+    if command_runs_docker_build(command) {
+        return ("docker_build".to_string(), filter_docker_build(raw));
     }
 
     match (program.as_str(), sub) {
-        ("git", "status") => ("git_status".to_string(), filter_git_status(raw)),
-        ("git", "diff") => ("diff_summary".to_string(), filter_diff_summary(raw)),
-        ("git", "log") => ("git_log".to_string(), filter_git_log(raw)),
-        ("git", "show") => ("diff_summary".to_string(), filter_diff_summary(raw)),
-        ("cargo", "test") => ("cargo_test".to_string(), filter_cargo_test(raw)),
-        ("cargo", "check" | "build" | "clippy") => {
-            ("cargo_diagnostics".to_string(), filter_diagnostics(raw))
-        }
-        ("tsc", _) => ("tsc".to_string(), filter_tsc(raw)),
-        ("pytest", _) => ("pytest".to_string(), filter_pytest(raw)),
-        ("npm" | "pnpm" | "yarn", "test" | "run") => {
-            ("js_test".to_string(), filter_diagnostics(raw))
-        }
-        ("rg" | "grep", _) => (
-            "search_results".to_string(),
-            filter_search_results(raw, 80, 6),
-        ),
-        ("find" | "fd" | "ls" | "dir" | "tree", _) => {
-            ("listing".to_string(), filter_listing(raw, 120))
-        }
-        _ => ("generic".to_string(), filter_generic(raw, 240)),
+        ("diff", _) => ("diff_summary".to_string(), filter_diff_summary(raw)),
+        ("cargo", "clippy") => ("cargo_diagnostics".to_string(), filter_diagnostics(raw)),
+        ("fd" | "dir", _) => ("listing".to_string(), filter_listing(raw)),
+        _ => ("generic".to_string(), filter_generic(raw)),
     }
+}
+
+fn command_requests_json(command: &[String]) -> bool {
+    command.iter().enumerate().any(|(index, arg)| {
+        matches!(arg.as_str(), "--json" | "--format=json" | "--output=json")
+            || (matches!(arg.as_str(), "--format" | "--output" | "-o")
+                && command.get(index + 1).is_some_and(|next| next == "json"))
+    })
 }
 
 fn normalized_command_text(command: &[String]) -> String {
@@ -2298,10 +4739,36 @@ fn load_trusted_filter_records() -> Result<Vec<TrustedFilterRecord>> {
 
 fn save_trusted_filter_records(records: &[TrustedFilterRecord]) -> Result<()> {
     let path = trusted_filters_path()?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+    write_private_config_atomic(&path, serde_json::to_string_pretty(records)?.as_bytes())
+}
+
+fn secure_config_target(path: &Path) -> Result<()> {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        anyhow::bail!("refusing symlink config: {}", path.display());
     }
-    std::fs::write(path, serde_json::to_string_pretty(records)?)?;
+    #[cfg(unix)]
+    secure_existing_state_file(path)?;
+    Ok(())
+}
+
+fn write_private_config_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    create_private_dir_all(parent)?;
+    secure_config_target(path)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        temporary
+            .as_file()
+            .set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    temporary.write_all(bytes)?;
+    temporary.as_file().sync_all()?;
+    temporary.persist(path)?;
     Ok(())
 }
 
@@ -2328,6 +4795,14 @@ fn sha256_hex(bytes: &[u8]) -> String {
 fn compile_toml_filter(def: TomlFilterDef) -> Result<CompiledTomlFilter> {
     let strip_lines_matching = compile_regex_set(def.strip_lines_matching)?;
     let keep_lines_matching = compile_regex_set(def.keep_lines_matching)?;
+    let mut keep_blocks = Vec::new();
+    for rule in def.keep_block_after_matching {
+        let until = match rule.until {
+            Some(u) => Some(Regex::new(&u)?),
+            None => None,
+        };
+        keep_blocks.push((Regex::new(&rule.start)?, until, rule.max_lines));
+    }
     let mut replace = Vec::new();
     for rule in def.replace {
         replace.push((Regex::new(&rule.pattern)?, rule.replacement));
@@ -2338,6 +4813,7 @@ fn compile_toml_filter(def: TomlFilterDef) -> Result<CompiledTomlFilter> {
         strip_ansi: def.strip_ansi,
         strip_lines_matching,
         keep_lines_matching,
+        keep_blocks,
         replace,
         truncate_lines_at: def.truncate_lines_at,
         head_lines: def.head_lines,
@@ -2648,21 +5124,22 @@ fn is_sensitive_key(key: &str) -> bool {
         .filter(|ch| ch.is_ascii_alphanumeric())
         .collect::<String>()
         .to_ascii_lowercase();
-    matches!(
-        normalized.as_str(),
-        "apikey"
-            | "authorization"
-            | "bearer"
-            | "token"
-            | "accesstoken"
-            | "refreshtoken"
-            | "secret"
-            | "secretkey"
-            | "clientsecret"
-            | "password"
-            | "privatekey"
-            | "signature"
-    )
+    // Noms d'en-têtes et de variables composés : `x-api-key`, `x-goog-api-key`,
+    // `openai_api_key`, `aws_secret_access_key`, `proxy-authorization`, `db_password`…
+    const CONTAINS: &[&str] = &[
+        "apikey",
+        "authorization",
+        "secret",
+        "password",
+        "privatekey",
+        "credential",
+    ];
+    if CONTAINS.iter().any(|part| normalized.contains(part)) {
+        return true;
+    }
+    // `token` isolé ou suffixe (`accesstoken`, `x-amz-security-token`), jamais le pluriel :
+    // `max_tokens`, `input_tokens` sont des compteurs que les fixtures doivent garder.
+    normalized.ends_with("token") || matches!(normalized.as_str(), "bearer" | "signature")
 }
 
 fn looks_like_json_payload(text: &str) -> bool {
@@ -2695,18 +5172,41 @@ fn apply_toml_filter(filter: &CompiledTomlFilter, raw: &str) -> String {
     }
 
     let mut lines = Vec::new();
+    let mut block_left = 0usize;
+    let mut block_until: Option<&Regex> = None;
     for line in text.lines() {
-        if filter
-            .strip_lines_matching
-            .as_ref()
-            .is_some_and(|set| set.is_match(line))
+        if block_left > 0 && block_until.is_some_and(|u| u.is_match(line)) {
+            block_left = 0;
+        }
+        let in_block = block_left > 0;
+        if in_block {
+            block_left -= 1;
+        }
+        let opens_block = match filter
+            .keep_blocks
+            .iter()
+            .find(|(start, _, _)| start.is_match(line))
+        {
+            Some((_, until, max)) => {
+                block_left = *max;
+                block_until = until.as_ref();
+                true
+            }
+            None => false,
+        };
+        if !opens_block
+            && filter
+                .strip_lines_matching
+                .as_ref()
+                .is_some_and(|set| set.is_match(line))
         {
             continue;
         }
-        if filter
-            .keep_lines_matching
-            .as_ref()
-            .is_some_and(|set| !set.is_match(line))
+        if !(in_block || opens_block)
+            && filter
+                .keep_lines_matching
+                .as_ref()
+                .is_some_and(|set| !set.is_match(line))
         {
             continue;
         }
@@ -2717,21 +5217,132 @@ fn apply_toml_filter(filter: &CompiledTomlFilter, raw: &str) -> String {
     }
 
     if let Some(head) = filter.head_lines {
-        lines.truncate(head);
+        lines = keep_signal_within(lines, head, TruncateFrom::Tail, &filter.name);
     }
     if let Some(tail) = filter.tail_lines {
-        if lines.len() > tail {
-            lines = lines[lines.len() - tail..].to_vec();
-        }
+        lines = keep_signal_within(lines, tail, TruncateFrom::Head, &filter.name);
     }
     if let Some(max) = filter.max_lines {
-        lines.truncate(max);
+        lines = keep_signal_within(lines, max, TruncateFrom::Middle, &filter.name);
     }
 
     if lines.is_empty() {
         return filter.on_empty.clone().unwrap_or_default();
     }
     lines.join("\n") + "\n"
+}
+
+/// A failure line of `before` that `after` no longer shows, if any.
+fn first_lost_failure_line<'a>(before: &'a str, after: &str) -> Option<&'a str> {
+    if before == after {
+        return None;
+    }
+    let lost = lm_resizer_core::transforms::diagnostic_gate::lost_failure_lines(before, after);
+    let lost: std::collections::HashSet<&str> = lost.iter().map(|line| line.trim()).collect();
+    before.lines().find(|line| {
+        let trimmed = line.trim();
+        if trimmed.starts_with("% Total    % Received")
+            || trimmed.starts_with("diff --git ")
+            || trimmed.starts_with("test result: ok.")
+            || (line.contains(" | ") && line.contains("//"))
+        {
+            return false;
+        }
+        lost.contains(trimmed)
+    })
+}
+
+fn first_lost_indispensable_line<'a>(
+    before: &'a str,
+    after: &str,
+    filter: &str,
+) -> Option<&'a str> {
+    if before == after {
+        return None;
+    }
+    if before.lines().any(|line| line == "[stderr]")
+        && !after.lines().any(|line| line == "[stderr]")
+    {
+        return Some("[stderr]");
+    }
+    first_lost_failure_line(before, after).or_else(|| {
+        if matches!(filter, "search_results" | "listing") {
+            let remaining: std::collections::HashSet<&str> = after.lines().map(str::trim).collect();
+            return before
+                .lines()
+                .filter(|line| !line.trim().is_empty())
+                .find(|line| !remaining.contains(line.trim()));
+        }
+        if filter != "diff_summary" && filter != "git_show" {
+            return None;
+        }
+        let remaining: std::collections::HashSet<&str> = after.lines().collect();
+        before.lines().find(|line| {
+            ((line.starts_with('+') && !line.starts_with("+++"))
+                || (line.starts_with('-') && !line.starts_with("---")))
+                && !remaining.contains(line)
+        })
+    })
+}
+
+/// Which end of the output a line budget cuts first.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TruncateFrom {
+    Head,
+    Tail,
+    Middle,
+}
+
+/// Bring `lines` within `budget`, cutting from `from`, but keep every failure
+/// line, and say how many lines went and where to find them. The full output
+/// stays in the tee file and the CCR store; the marker points there.
+fn keep_signal_within(
+    lines: Vec<String>,
+    budget: usize,
+    from: TruncateFrom,
+    filter_name: &str,
+) -> Vec<String> {
+    if lines.len() <= budget {
+        return lines;
+    }
+    let n = lines.len();
+    let mut keep = vec![false; n];
+    match from {
+        TruncateFrom::Tail => keep[..budget].iter_mut().for_each(|k| *k = true),
+        TruncateFrom::Head => keep[n - budget..].iter_mut().for_each(|k| *k = true),
+        TruncateFrom::Middle => {
+            let head = budget / 2;
+            let tail = budget - head;
+            keep[..head].iter_mut().for_each(|k| *k = true);
+            keep[n - tail..].iter_mut().for_each(|k| *k = true);
+        }
+    }
+    for (i, line) in lines.iter().enumerate() {
+        if FAILURE_SIGNAL.is_match(line) {
+            keep[i] = true;
+        }
+    }
+    let mut out = Vec::with_capacity(budget + 8);
+    let mut skipped = 0usize;
+    for (i, line) in lines.into_iter().enumerate() {
+        if keep[i] {
+            if skipped > 0 {
+                out.push(format!(
+                    "[lm-resizer: {skipped} lignes omises par le filtre {filter_name} ; sortie complète dans le fichier tee]"
+                ));
+                skipped = 0;
+            }
+            out.push(line);
+        } else {
+            skipped += 1;
+        }
+    }
+    if skipped > 0 {
+        out.push(format!(
+            "[lm-resizer: {skipped} lignes omises par le filtre {filter_name} ; sortie complète dans le fichier tee]"
+        ));
+    }
+    out
 }
 
 fn truncate_chars(line: &str, max: usize) -> String {
@@ -2744,6 +5355,33 @@ fn truncate_chars(line: &str, max: usize) -> String {
     out
 }
 
+/// Commande qui rend le texte d'un fichier : `cat`, `head`, `tail` (règle d'identité `file-read`),
+/// les lecteurs `bat`, `less`, `more`, `nl`, `tac`, `sed -n` (plage de lignes), `git show RÉV:chemin`
+/// et `git cat-file`. L'agent relit souvent ce texte pour l'analyser ou le
+/// réécrire : aucun codec structuré ne s'y applique, même sur un document JSON. `head` et `tail`
+/// n'étant pas des producteurs natifs, ils atteignaient avant les codecs des producteurs inconnus.
+fn reads_file_text(command: &[String]) -> bool {
+    let Some(program) = command.first() else {
+        return false;
+    };
+    match command_basename(program).as_str() {
+        "cat" | "head" | "tail" | "bat" | "batcat" | "less" | "more" | "nl" | "tac" => true,
+        // `sed -n '1,200p' f` lit une plage ; une substitution sans `-n` transforme le texte.
+        "sed" => command[1..].iter().any(|arg| {
+            matches!(arg.as_str(), "-n" | "--quiet" | "--silent")
+                || (arg.len() > 1
+                    && arg.starts_with('-')
+                    && !arg.starts_with("--")
+                    && arg[1..].chars().all(|c| c.is_ascii_alphabetic())
+                    && arg.contains('n'))
+        }),
+        "git" => command_views::git_without_globals(command).is_some_and(|plain| {
+            matches!(plain.get(1).map(String::as_str), Some("show" | "cat-file"))
+        }),
+        _ => false,
+    }
+}
+
 fn command_basename(command: &str) -> String {
     Path::new(command)
         .file_stem()
@@ -2752,44 +5390,38 @@ fn command_basename(command: &str) -> String {
         .to_ascii_lowercase()
 }
 
-fn filter_git_status(raw: &str) -> String {
+fn filter_diff_summary(raw: &str) -> String {
+    let has_unified_headers = raw
+        .lines()
+        .any(|line| line.starts_with("diff --git") || line.starts_with("@@"))
+        || (raw.lines().any(|line| line.starts_with("--- "))
+            && raw.lines().any(|line| line.starts_with("+++ ")));
+    if !has_unified_headers {
+        return raw.to_string();
+    }
     let mut kept = Vec::new();
-    let mut skipped = 0usize;
 
-    for line in raw.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty()
-            || trimmed.starts_with("(use ")
-            || trimmed.starts_with("use ")
-            || trimmed.starts_with("no changes added")
-        {
-            skipped += 1;
+    let lines: Vec<&str> = raw.lines().collect();
+    for (index, line) in lines.iter().enumerate() {
+        if line.starts_with("diff --git") {
+            // `---` and `+++` already name both paths. Keep the Git header
+            // when either marker is absent (binary or truncated diffs).
+            let file_lines = lines[index + 1..]
+                .iter()
+                .take_while(|next| !next.starts_with("diff --git"));
+            let mut old_path = false;
+            let mut new_path = false;
+            for next in file_lines {
+                old_path |= next.starts_with("--- ");
+                new_path |= next.starts_with("+++ ");
+            }
+            if !(old_path && new_path) {
+                kept.push((*line).to_string());
+            }
             continue;
         }
-        kept.push(line.to_string());
-    }
-
-    if kept.is_empty() {
-        return raw.trim().to_string();
-    }
-    append_omitted(kept, skipped)
-}
-
-fn filter_diff_summary(raw: &str) -> String {
-    let mut kept = Vec::new();
-    let mut skipped = 0usize;
-    let mut hunk_lines = 0usize;
-
-    for line in raw.lines() {
-        if line.starts_with("diff --git")
-            || line.starts_with("+++ ")
-            || line.starts_with("--- ")
-            || line.starts_with("@@")
-        {
+        if line.starts_with("+++ ") || line.starts_with("--- ") || line.starts_with("@@") {
             kept.push(line.to_string());
-            if line.starts_with("@@") {
-                hunk_lines = 0;
-            }
             continue;
         }
 
@@ -2797,19 +5429,44 @@ fn filter_diff_summary(raw: &str) -> String {
             && !line.starts_with("+++")
             && !line.starts_with("---")
         {
-            if hunk_lines < 8 {
-                kept.push(line.to_string());
-                hunk_lines += 1;
-            } else {
-                skipped += 1;
-            }
+            kept.push(line.to_string());
             continue;
         }
-
-        skipped += 1;
     }
 
-    append_omitted(kept, skipped)
+    append_omitted(kept, 0)
+}
+
+fn filter_journal(raw: &str) -> String {
+    let mut info = 0;
+    let mut kept = Vec::new();
+    for line in raw.lines() {
+        if line.split_whitespace().nth(1) == Some("INFO") && !FAILURE_SIGNAL.is_match(line) {
+            info += 1;
+        } else {
+            kept.push(line.to_string());
+        }
+    }
+    if info > 0 {
+        kept.push(format!("{info} INFO lines; raw: tee list"));
+    }
+    append_omitted(kept, 0)
+}
+
+fn filter_psql(raw: &str) -> String {
+    let mut inserts = 0;
+    let mut kept = Vec::new();
+    for line in raw.lines() {
+        if line.starts_with("INSERT 0 ") {
+            inserts += 1;
+        } else {
+            kept.push(line.to_string());
+        }
+    }
+    if inserts > 0 {
+        kept.insert(0, format!("{inserts} INSERT results"));
+    }
+    append_omitted(kept, 0)
 }
 
 fn filter_diagnostics(raw: &str) -> String {
@@ -2824,6 +5481,9 @@ fn filter_diagnostics(raw: &str) -> String {
             || lower.contains("failures:")
             || lower.contains("panic")
             || lower.contains("warning:")
+            || lower.contains("clippy::")
+            || lower.trim_start().starts_with("help:")
+            || lower.trim_start().starts_with("= note:")
             || lower.contains("test result")
             || lower.contains("could not compile")
             || lower.contains("compilation failed");
@@ -2840,307 +5500,248 @@ fn filter_diagnostics(raw: &str) -> String {
     }
 
     if kept.is_empty() {
-        filter_generic(raw, 120)
+        filter_generic(raw)
     } else {
         append_omitted(kept, skipped)
     }
 }
 
-fn filter_cargo_test(raw: &str) -> String {
-    let mut kept = Vec::new();
-    let mut in_failure = false;
-    let mut failure_lines = 0usize;
-    let mut skipped = 0usize;
+/// Les verbes docker qui excluent un build s'ils viennent en premier.
+///
+/// Ils servent de butée : `build` ne compte que s'il arrive avant eux. Sans
+/// cette butée, `docker run build` — une image nommée « build » — serait pris
+/// pour un build, et `docker ps` / `docker logs` se verraient voler leur
+/// filtre.
+const DOCKER_NON_BUILD_VERBS: [&str; 14] = [
+    "run", "ps", "logs", "exec", "pull", "push", "up", "down", "images", "inspect", "rm", "rmi",
+    "cp", "start",
+];
 
-    for line in raw.lines() {
-        let trimmed = line.trim_start();
-        if trimmed.starts_with("Compiling")
-            || trimmed.starts_with("Checking")
-            || trimmed.starts_with("Finished")
-            || trimmed.starts_with("running ")
-            || (line.starts_with("test ") && line.ends_with("... ok"))
-        {
-            skipped += 1;
-            continue;
-        }
-        if line == "failures:" || line.starts_with("---- ") {
-            in_failure = true;
-            failure_lines = 0;
-            kept.push(line.to_string());
-            continue;
-        }
-        if line.starts_with("test result:") {
-            in_failure = false;
-            kept.push(line.to_string());
-            continue;
-        }
-        if in_failure {
-            if failure_lines < 20 {
-                kept.push(line.to_string());
-                failure_lines += 1;
-            } else {
-                skipped += 1;
-            }
-            continue;
-        }
-        let lower = line.to_ascii_lowercase();
-        if lower.contains("error")
-            || lower.contains("failed")
-            || lower.contains("panic")
-            || lower.contains("could not compile")
-        {
-            kept.push(line.to_string());
-        } else {
-            skipped += 1;
-        }
-    }
+/// Les drapeaux globaux de `docker`/`podman` qui consomment l'argument suivant.
+///
+/// Sans cette liste, la **valeur** d'un drapeau est lue comme une
+/// sous-commande : `docker --context build ps` devient un build parce que le
+/// contexte s'appelle « build ». On ne peut pas non plus sauter l'argument qui
+/// suit n'importe quel drapeau : `--debug` et `--tls` sont des booléens, et
+/// `docker --debug build .` est bien un build. Seuls ces drapeaux-ci prennent
+/// une valeur séparée ; la forme collée `--context=build` se traite toute
+/// seule, elle commence par `-`.
+const DOCKER_GLOBAL_FLAGS_WITH_VALUE: [&str; 16] = [
+    "--context",
+    "-c",
+    "--host",
+    "-H",
+    "--log-level",
+    "-l",
+    "--config",
+    "--tlscacert",
+    "--tlscert",
+    "--tlskey",
+    "--connection",
+    "--url",
+    "--identity",
+    "--root",
+    "--runroot",
+    "--storage-driver",
+];
 
-    if kept.is_empty() {
-        "cargo test: passed\n".to_string()
-    } else {
-        append_omitted(kept, skipped)
-    }
-}
-
-fn filter_git_log(raw: &str) -> String {
-    let mut out = Vec::new();
-    let mut skipped = 0usize;
-    for line in raw.lines() {
-        let trimmed = line.trim();
-        if trimmed.starts_with("commit ") {
-            let hash = trimmed.strip_prefix("commit ").unwrap_or(trimmed);
-            out.push(format!(
-                "commit {}",
-                hash.chars().take(12).collect::<String>()
-            ));
-        } else if trimmed.starts_with("Author:")
-            || trimmed.starts_with("Date:")
-            || trimmed.starts_with("Merge:")
-        {
-            skipped += 1;
-        } else if !trimmed.is_empty() {
-            out.push(trimmed.to_string());
-        }
-        if out.len() >= 80 {
-            skipped += 1;
-            break;
-        }
-    }
-    append_omitted(out, skipped)
-}
-
-fn filter_tsc(raw: &str) -> String {
-    let mut by_file = std::collections::BTreeMap::<String, Vec<String>>::new();
-    let mut skipped = 0usize;
-
-    for line in raw.lines() {
-        if let Some((file, rest)) = line.split_once('(') {
-            if rest.contains("): error TS") || rest.contains("): warning TS") {
-                by_file
-                    .entry(file.to_string())
-                    .or_default()
-                    .push(truncate_chars(line, 180));
-                continue;
-            }
-        }
-        if line.contains("Found 0 errors") {
-            return "TypeScript: no errors\n".to_string();
-        }
-        skipped += 1;
-    }
-
-    if by_file.is_empty() {
-        return filter_diagnostics(raw);
-    }
-
-    let error_count = by_file.values().map(Vec::len).sum::<usize>();
-    let mut out = vec![format!(
-        "TypeScript: {error_count} diagnostics in {} files",
-        by_file.len()
-    )];
-    for (file, lines) in by_file {
-        out.push(format!("{file}: {} diagnostics", lines.len()));
-        for line in lines.into_iter().take(5) {
-            out.push(format!("  {line}"));
-        }
-    }
-    append_omitted(out, skipped)
-}
-
-fn filter_pytest(raw: &str) -> String {
-    let mut kept = Vec::new();
-    let mut keep_following = 0usize;
-    let mut skipped = 0usize;
-
-    for line in raw.lines() {
-        let trimmed = line.trim();
-        let important = trimmed.starts_with("FAILED ")
-            || trimmed.starts_with("ERROR ")
-            || trimmed.starts_with("====")
-            || trimmed.contains(" failed")
-            || trimmed.contains(" passed")
-            || trimmed.contains(" error")
-            || trimmed.contains(" warnings")
-            || line.starts_with("E   ")
-            || line.starts_with("File ");
-
-        if important {
-            kept.push(line.to_string());
-            keep_following = 2;
-        } else if keep_following > 0 {
-            kept.push(line.to_string());
-            keep_following -= 1;
-        } else {
-            skipped += 1;
-        }
-    }
-
-    if kept.is_empty() {
-        "pytest: passed\n".to_string()
-    } else {
-        append_omitted(kept, skipped)
-    }
-}
-
-/// True when the command invokes the vitest/jest JS test runners — directly (`vitest run`,
-/// `jest`) or via a JS launcher (`npx vitest`, `bunx jest`, `pnpm exec vitest`, `yarn jest`).
-/// Deliberately does NOT match `grep vitest` / `cat jest.config.js`: the runner must be the
-/// program itself or an argument to a known launcher, never an arbitrary search pattern/path.
-fn command_runs_js_test(command: &[String]) -> bool {
+/// Reconnaît un build d'image, sous les formes que docker et podman acceptent.
+///
+/// La position du verbe n'est pas fixe : `docker --context distant build .`
+/// place un drapeau global et **sa valeur** avant `build`. On lit donc les
+/// arguments dans l'ordre, en sautant la valeur des drapeaux qui en prennent
+/// une, et on s'arrête au premier verbe concurrent. `bake` est la forme buildx
+/// multi-cibles ; sa sortie a la même forme. `compose up --build` n'est pas
+/// pris : ses logs de services ne sont pas un build.
+///
+/// Un `bash -lc "docker build …"` n'est pas reconnu : le programme est le shell.
+fn command_runs_docker_build(command: &[String]) -> bool {
     let Some(first) = command.first().map(|s| command_basename(s)) else {
         return false;
     };
-    if first == "vitest" || first == "jest" {
-        return true;
+    if !matches!(
+        first.as_str(),
+        "docker" | "podman" | "docker-compose" | "podman-compose"
+    ) {
+        return false;
     }
-    const LAUNCHERS: [&str; 6] = ["npx", "bunx", "pnpm", "yarn", "npm", "bun"];
-    if LAUNCHERS.contains(&first.as_str()) {
-        return command
-            .iter()
-            .skip(1)
-            .map(|tok| command_basename(tok))
-            .any(|b| b == "vitest" || b == "jest");
+    let mut args = command.iter().skip(1).map(String::as_str);
+    while let Some(tok) = args.next() {
+        if DOCKER_GLOBAL_FLAGS_WITH_VALUE.contains(&tok) {
+            // Ce qui suit est la valeur du drapeau, jamais la sous-commande.
+            args.next();
+            continue;
+        }
+        if tok.starts_with('-') {
+            continue;
+        }
+        if tok == "build" || tok == "bake" {
+            return true;
+        }
+        if DOCKER_NON_BUILD_VERBS.contains(&tok) {
+            return false;
+        }
     }
     false
 }
 
-/// Filter vitest/jest output down to the real signal: failing files/tests, assertion diffs,
-/// stack frames, and the final `Test Files` / `Tests` summary. Passing-noise, the RUN banner,
-/// deprecation notices and timing footers are dropped. When everything passed, collapse hard to
-/// just the summary line(s) — matching rtk's `vitest run` semantic collapse.
-fn filter_vitest(raw: &str) -> String {
-    let mut kept = Vec::new();
-    let mut keep_following = 0usize;
-    let mut skipped = 0usize;
-    let mut saw_failure = false;
+/// Une ligne de `docker build` qui annonce un échec ou une annulation.
+///
+/// BuildKit dit l'échec trois fois — sur l'étape (`#8 ERROR:`), dans le rappel
+/// (`> [4/9] RUN …`) et en conclusion (`failed to solve:`). Le builder
+/// classique (`DOCKER_BUILDKIT=0`) ne dit rien de tout cela : sa seule phrase
+/// d'échec est `returned a non-zero code`. Une annulation n'est souvent qu'une
+/// ligne `CANCELED`. Aucune de ces formes ne doit être lue comme un succès.
+fn docker_build_line_is_failure(line: &str) -> bool {
+    let lower = line.to_ascii_lowercase();
+    lower.contains("error:")
+        || lower.contains(" error ")
+        || lower.starts_with("error:")
+        || lower.starts_with("error ")
+        || lower.contains("failed to solve")
+        || lower.contains("did not complete successfully")
+        || lower.contains("returned a non-zero code")
+        || lower.contains("executor failed")
+        || lower.contains("canceled")
+        || lower.contains("cancelled")
+}
 
-    for line in raw.lines() {
-        let trimmed = line.trim();
+/// En-tête d'étape, builder classique (`Step N/M`), Buildah (`STEP N/M`) ou
+/// BuildKit plain (`#N [stage] RUN …`). Sert à rattacher la sortie d'un `RUN`
+/// à l'échec qui la conclut : le classique ne répète pas cette sortie après.
+fn docker_build_line_is_step_header(line: &str) -> bool {
+    let t = line.trim_start();
+    if t.starts_with("Step ") || t.starts_with("STEP ") {
+        return true;
+    }
+    let Some(rest) = t.strip_prefix('#') else {
+        return false;
+    };
+    let Some((step, rest)) = rest.split_once(' ') else {
+        return false;
+    };
+    step.chars().all(|c| c.is_ascii_digit()) && rest.starts_with('[')
+}
 
-        // Final counters (vitest: "Test Files …" / "Tests …"; jest: "Tests:" / "Test Suites:").
-        let is_summary = trimmed.starts_with("Test Files")
-            || trimmed.starts_with("Test Suites")
-            || trimmed.starts_with("Tests")
-            || trimmed.starts_with("Snapshots:");
+/// Identité de l'image produite, sous les formes que les builders écrivent
+/// vraiment : BuildKit (`writing image`, `naming to`, `unpacking to`,
+/// `pushing manifest for`), builder classique (`Successfully built` /
+/// `tagged`), `docker build -q` (une ligne `sha256:` et rien d'autre) et
+/// Podman (`COMMIT`).
+fn docker_build_line_is_identity(line: &str) -> bool {
+    let trimmed = line.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("writing image")
+        || lower.contains("naming to")
+        || lower.contains("unpacking to")
+        || lower.contains("pushing manifest for")
+        || lower.contains("successfully built")
+        || lower.contains("successfully tagged")
+    {
+        return true;
+    }
+    if trimmed.starts_with("COMMIT ") {
+        return true;
+    }
+    let Some(hex) = trimmed.strip_prefix("sha256:") else {
+        return false;
+    };
+    (12..=64).contains(&hex.len()) && hex.chars().all(|c| c.is_ascii_hexdigit())
+}
 
-        // Failure markers across vitest + jest output shapes.
-        let is_failure = trimmed.starts_with("FAIL ")
-            || trimmed.starts_with('\u{00D7}') // × vitest failed test
-            || trimmed.starts_with('\u{2715}') // ✕ jest failed test
-            || trimmed.starts_with('\u{276F}') // ❯ vitest failing file header / stack frame
-            || trimmed.starts_with('\u{25CF}') // ● jest failure header
-            || trimmed.contains("Failed Tests")
-            || trimmed.contains("AssertionError")
-            || trimmed.contains("Error:")
-            || trimmed.contains("Expected")
-            || trimmed.contains("Received")
-            || trimmed.starts_with("expect(");
+/// Le bruit mécanique de BuildKit : un préfixe `#N` suivi d'un mot d'état.
+///
+/// Ces lignes ne portent que des octets transférés, des durées et des
+/// condensats de couches. Elles ne disent rien qu'un agent puisse utiliser, et
+/// elles constituent l'essentiel du volume d'un build qui se passe bien.
+fn docker_build_line_is_mechanical(line: &str) -> bool {
+    let Some(rest) = line.strip_prefix('#') else {
+        return false;
+    };
+    let Some((step, rest)) = rest.split_once(' ') else {
+        return false;
+    };
+    if !step.chars().all(|c| c.is_ascii_digit()) {
+        return false;
+    }
+    // `writing image` et `naming to` portent l'identité de ce qui a été
+    // produit : ce sont les deux lignes d'export qu'on garde.
+    matches!(
+        rest.split_whitespace().next(),
+        Some(
+            "DONE" | "CACHED" | "transferring" | "extracting" | "resolve" | "preparing" | "sha256:"
+        )
+    ) || rest.starts_with("exporting layers")
+        || rest.starts_with("exporting manifest")
+        || rest.starts_with("exporting config")
+        || rest.starts_with("sha256:")
+}
 
-        if is_summary {
-            kept.push(line.to_string());
-            keep_following = 0; // final counters end the failure block; drop trailing Start at/Duration
-        } else if is_failure {
-            saw_failure = true;
-            kept.push(line.to_string());
-            keep_following = 3; // grab a little trailing context (diff/stack/code frame)
-        } else if keep_following > 0 && !trimmed.is_empty() {
-            kept.push(line.to_string());
-            keep_following -= 1;
-        } else {
-            if keep_following > 0 {
-                keep_following -= 1;
+/// Sortie d'un `docker build` (BuildKit, builder classique, buildx, podman).
+///
+/// Un build qui réussit est presque entièrement mécanique : numéros d'étape,
+/// octets transférés, durées, couches en cache. On n'en garde que les
+/// identités d'image et les avertissements. Un build qui échoue se lit depuis
+/// l'en-tête de l'étape fautive : le classique écrit la sortie du `RUN` *avant*
+/// `returned a non-zero code` et ne la répète pas. Remplacer ce bloc par
+/// `docker build: completed` serait un faux succès. Ce message n'est émis que
+/// lorsqu'il ne reste aucune ligne utile et aucun signal d'échec.
+fn filter_docker_build(raw: &str) -> String {
+    let lines: Vec<&str> = raw.lines().collect();
+    let keep_from = lines
+        .iter()
+        .position(|line| docker_build_line_is_failure(line))
+        .map(|idx| {
+            let mut start = idx;
+            for i in (0..idx).rev() {
+                if docker_build_line_is_step_header(lines[i]) {
+                    start = i;
+                    break;
+                }
             }
+            start
+        });
+
+    let mut kept = Vec::new();
+    let mut skipped = 0usize;
+    for (i, line) in lines.iter().enumerate() {
+        if keep_from.is_some_and(|start| i >= start) {
+            kept.push((*line).to_string());
+            continue;
+        }
+        if line.trim().is_empty() || docker_build_line_is_mechanical(line) {
+            skipped += 1;
+            continue;
+        }
+        let lower = line.to_ascii_lowercase();
+        // `npm ERR!` ne contient pas le mot « error ». « deprecat » couvre
+        // `deprecated` et `DEPRECATION NOTICE`, que le builder écrit sans
+        // le mot « warn ».
+        if lower.contains("error")
+            || lower.contains("err!")
+            || lower.contains("warn")
+            || lower.contains("deprecat")
+            || lower.contains("failed")
+            || lower.contains("fatal")
+            || docker_build_line_is_identity(line)
+        {
+            kept.push((*line).to_string());
+        } else {
             skipped += 1;
         }
     }
 
     if kept.is_empty() {
-        return "vitest: passed\n".to_string();
+        if lines.iter().any(|line| docker_build_line_is_failure(line)) {
+            return append_omitted(lines.iter().map(|line| (*line).to_string()).collect(), 0);
+        }
+        "docker build: completed\n".to_string()
+    } else {
+        append_omitted(kept, skipped)
     }
-    if !saw_failure {
-        // All green: collapse to the summary counters only.
-        let summary: Vec<String> = kept
-            .into_iter()
-            .filter(|l| {
-                let t = l.trim();
-                t.starts_with("Test Files")
-                    || t.starts_with("Test Suites")
-                    || t.starts_with("Tests")
-            })
-            .collect();
-        return if summary.is_empty() {
-            "vitest: passed\n".to_string()
-        } else {
-            summary.join("\n") + "\n"
-        };
-    }
-    append_omitted(kept, skipped)
 }
 
-fn filter_search_results(raw: &str, max_total: usize, max_per_file: usize) -> String {
-    use std::collections::BTreeMap;
-
-    let mut by_file: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut passthrough = Vec::new();
-
-    for line in raw.lines() {
-        if let Some((file, _rest)) = line.split_once(':') {
-            by_file
-                .entry(file.to_string())
-                .or_default()
-                .push(line.to_string());
-        } else {
-            passthrough.push(line.to_string());
-        }
-    }
-
-    let mut out = Vec::new();
-    let mut skipped = 0usize;
-
-    for (file, lines) in by_file {
-        out.push(format!("{file}: {} matches", lines.len()));
-        for line in lines.iter().take(max_per_file) {
-            if out.len() >= max_total {
-                skipped += 1;
-                continue;
-            }
-            out.push(format!("  {line}"));
-        }
-        skipped += lines.len().saturating_sub(max_per_file);
-    }
-
-    for line in passthrough {
-        if out.len() < max_total {
-            out.push(line);
-        } else {
-            skipped += 1;
-        }
-    }
-
-    append_omitted(out, skipped)
-}
-
-fn filter_listing(raw: &str, max_lines: usize) -> String {
+fn filter_listing(raw: &str) -> String {
     let mut out = Vec::new();
     let mut skipped = 0usize;
     for line in raw.lines() {
@@ -3149,42 +5750,14 @@ fn filter_listing(raw: &str, max_lines: usize) -> String {
             skipped += 1;
             continue;
         }
-        if out.len() < max_lines {
-            out.push(line.to_string());
-        } else {
-            skipped += 1;
-        }
+        out.push(line.to_string());
     }
     append_omitted(out, skipped)
 }
 
-fn filter_generic(raw: &str, max_lines: usize) -> String {
-    let mut out = Vec::new();
-    let mut skipped = 0usize;
-    let mut last = "";
-    let mut repeat_count = 0usize;
-
-    for line in raw.lines() {
-        if line == last {
-            repeat_count += 1;
-            skipped += 1;
-            continue;
-        }
-        if repeat_count > 0 && out.len() < max_lines {
-            out.push(format!("... previous line repeated {repeat_count} times"));
-        }
-        repeat_count = 0;
-        last = line;
-        if out.len() < max_lines {
-            out.push(line.to_string());
-        } else {
-            skipped += 1;
-        }
-    }
-    if repeat_count > 0 && out.len() < max_lines {
-        out.push(format!("... previous line repeated {repeat_count} times"));
-    }
-    append_omitted(out, skipped)
+fn filter_generic(raw: &str) -> String {
+    // Unknown output has no safe semantic grammar: do not hide facts in a codec.
+    raw.to_string()
 }
 
 fn append_omitted(mut lines: Vec<String>, skipped: usize) -> String {
@@ -3198,45 +5771,168 @@ fn append_omitted(mut lines: Vec<String>, skipped: usize) -> String {
     }
 }
 
-fn tee_raw_output_if_useful(
-    command: &[String],
-    raw: &str,
-    filtered: &str,
-    exit_code: i32,
-) -> Result<Option<String>> {
-    if std::env::var("LM_RESIZER_TEE").ok().as_deref() == Some("0") || raw.len() < 500 {
-        return Ok(None);
-    }
-    let materially_filtered = filtered.len().saturating_mul(2) < raw.len();
-    if exit_code == 0 && !materially_filtered {
-        return Ok(None);
-    }
-
-    let tee_dir = default_state_dir()?.join("tee");
-    std::fs::create_dir_all(&tee_dir)?;
-    let path = tee_dir.join(format!(
-        "{}_{}.log",
-        unix_timestamp(),
-        sanitize_slug(&command.join("_"))
-    ));
-    std::fs::write(&path, raw)?;
-    cleanup_tee_files(&tee_dir, 20)?;
-    Ok(Some(format!("[full output: {}]", path.display())))
-}
-
-fn cleanup_tee_files(dir: &Path, max_files: usize) -> Result<()> {
-    let mut entries = std::fs::read_dir(dir)?
-        .filter_map(Result::ok)
-        .filter(|entry| entry.path().extension().is_some_and(|ext| ext == "log"))
-        .collect::<Vec<_>>();
-    if entries.len() <= max_files {
+fn attach_report_recovery(raw: &str, report: &mut ExecReport) -> Result<()> {
+    report.tee_hint = tee_raw_output_if_useful(raw, &report.output)?;
+    if let Some(hint) = &report.tee_hint {
+        // Le rappel dépend de l'archive écrite, jamais du texte de la vue : une ligne de la
+        // commande contenant `lm-resizer tee read ` supprimait le vrai pointeur (audit du
+        // 21/10/2026, C5). La vue JSON qui porte son propre rappel est traitée dans
+        // `append_recovery_instruction`.
+        append_recovery_instruction(&mut report.output, hint, raw);
+    } else if json_columns::is_own_view(&report.output, raw) {
+        drop_unrecoverable_json_view(&mut report.output, raw, report.exit_code);
+        report.cache_keys.clear();
+    } else {
         return Ok(());
     }
-    entries.sort_by_key(|entry| entry.file_name());
-    for entry in entries.iter().take(entries.len() - max_files) {
-        let _ = std::fs::remove_file(entry.path());
-    }
+    report.tokens = TokenCounts::measure(raw, &report.output);
+    report.compressed_bytes = report.output.len();
+    report.bytes_saved = raw.len().saturating_sub(report.output.len());
     Ok(())
+}
+
+/// Sans archive (`LM_RESIZER_TEE=0`, état non inscriptible), une vue JSON compacte annoncerait
+/// une commande `tee read` qui ne rendrait rien : la sortie redevient le brut.
+fn drop_unrecoverable_json_view(output: &mut String, raw: &str, exit_code: i32) {
+    if json_columns::is_own_view(output, raw) {
+        *output = raw.to_string();
+        prepend_failure_status(output, exit_code);
+    }
+}
+
+fn append_recovery_instruction(output: &mut String, hint: &str, raw: &str) {
+    // Une vue JSON compacte porte la commande de récupération dans son en-tête : elle y
+    // désigne l'identifiant réellement archivé, sans ligne finale en double. Seule la vue
+    // écrite pour ce brut est concernée, jamais un texte qui en contient une copie.
+    if json_columns::is_own_view(output, raw) {
+        if let Some(id) = hint
+            .strip_prefix("[raw: ")
+            .and_then(|s| s.strip_suffix(']'))
+        {
+            json_columns::rebind_recovery(output, id);
+        }
+        return;
+    }
+    // Unchanged output cannot pay for a trailer. Avoid tokenizing a candidate
+    // which the contract would always reject; final metrics still count raw.
+    if raw == output {
+        return;
+    }
+    let Some(id) = hint
+        .strip_prefix("[raw: ")
+        .and_then(|s| s.strip_suffix(']'))
+    else {
+        return;
+    };
+    let mut candidate = output.clone();
+    if !candidate.ends_with('\n') && !candidate.is_empty() {
+        candidate.push('\n');
+    }
+    candidate.push_str(&format!("[tee:{id}] lm-resizer tee read {id}\n"));
+    // Storage and JSON metadata remain available even when the visible hint
+    // would consume more tokens than the reduction pays for. Reserve a visible
+    // trailer for substantial savings: at least 30% including the trailer.
+    // Small reductions keep their entire token benefit; tee list / JSON still
+    // expose every archive. This threshold is independent of the benchmark.
+    let counts = TokenCounts::measure(raw, &candidate);
+    if counts.compressed_tokens <= counts.original_tokens.saturating_mul(7) / 10 && raw != output {
+        *output = candidate;
+    }
+}
+
+fn tee_raw_output_if_useful(raw: &str, output: &str) -> Result<Option<String>> {
+    tee_raw_bytes_if_useful(raw.as_bytes(), output)
+}
+
+fn tee_raw_bytes_if_useful(raw: &[u8], output: &str) -> Result<Option<String>> {
+    if std::env::var("LM_RESIZER_TEE").ok().as_deref() == Some("0") || raw == output.as_bytes() {
+        return Ok(None);
+    }
+
+    archive_raw_bytes(raw)
+}
+
+fn archive_raw_bytes(raw: &[u8]) -> Result<Option<String>> {
+    if std::env::var("LM_RESIZER_TEE").ok().as_deref() == Some("0") {
+        return Ok(None);
+    }
+    let Ok(state_dir) = default_state_dir() else {
+        warn_state_unwritable(&state_path_for_warning(None));
+        return Ok(None);
+    };
+    let tee_dir = state_dir.join("tee");
+    let digest = format!("{:x}", Sha256::digest(raw));
+    let path = tee_dir.join(format!("{digest}.log"));
+    if create_private_dir_all(&tee_dir).is_err() {
+        warn_state_unwritable(&state_dir);
+        return Ok(None);
+    }
+    match write_private_archive(&path, raw) {
+        Ok(()) => Ok(Some(format!("[raw: {}]", &digest[..12]))),
+        Err(error) if error.kind() == std::io::ErrorKind::PermissionDenied => {
+            eprintln!(
+                "lm-resizer: archive tee refusée, sortie brute non archivée : {error}. \
+                 Supprimez le fichier ou lancez `chmod -R go-rwx {}`",
+                state_dir.display()
+            );
+            Ok(None)
+        }
+        Err(_) => {
+            warn_state_unwritable(&state_dir);
+            Ok(None)
+        }
+    }
+}
+
+/// Écrit une archive tee sans jamais suivre de lien symbolique. Un fichier neuf est créé en 0600
+/// (`O_CREAT|O_EXCL|O_NOFOLLOW`). Un fichier déjà là n'est utilisé que s'il est ordinaire, à un seul
+/// lien, à l'utilisateur courant et fermé au groupe et aux autres (contrôle sur le descripteur
+/// ouvert, pas sur le chemin) ; son contenu est alors comparé au nouveau et réécrit s'il diffère.
+/// Sinon il est refusé (`PermissionDenied`) et rien n'y est écrit : lien symbolique, lien dur,
+/// FIFO, dossier.
+fn write_private_archive(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        let nofollow = rustix::fs::OFlags::NOFOLLOW.bits() as i32;
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .custom_flags(nofollow)
+            .open(path)
+        {
+            Ok(mut file) => return file.write_all(bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+        use std::io::Seek;
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(nofollow | rustix::fs::OFlags::NONBLOCK.bits() as i32)
+            .open(path)
+            .map_err(|error| refused_open(path, error))?;
+        refuse_unless_private(&file, path, LooseMode::Refuse)?;
+        let metadata = file.metadata()?;
+        // Le nom est l'empreinte du contenu, mais rien ne garantit que le fichier déjà là la
+        // respecte (écriture interrompue, fichier altéré) : son contenu est relu et comparé, puis
+        // réécrit s'il diffère. La longueur seule ne suffit pas (revue du 9 octobre).
+        let mut existing = Vec::new();
+        if metadata.len() == bytes.len() as u64 {
+            file.read_to_end(&mut existing)?;
+        }
+        if existing != bytes {
+            file.seek(std::io::SeekFrom::Start(0))?;
+            file.set_len(0)?;
+            file.write_all(bytes)?;
+        }
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        write_private_file(path, bytes)
+    }
 }
 
 fn run_tee_command(command: TeeCommand) -> Result<()> {
@@ -3255,7 +5951,7 @@ fn run_tee_command(command: TeeCommand) -> Result<()> {
         }
         TeeCommand::Read { file } => {
             let path = resolve_tee_file(&file)?;
-            print!("{}", std::fs::read_to_string(path)?);
+            std::io::stdout().write_all(&std::fs::read(path)?)?;
         }
         TeeCommand::Purge { all, file, json } => {
             let report = purge_tee_files(all, file.as_deref())?;
@@ -3301,7 +5997,17 @@ fn list_tee_files() -> Result<TeeListReport> {
 fn resolve_tee_file(file: &str) -> Result<PathBuf> {
     let dir = tee_dir()?;
     let candidate = PathBuf::from(file);
-    let path = if candidate.components().count() == 1 {
+    let path = if candidate.components().count() == 1 && !dir.join(&candidate).exists() {
+        let matches: Vec<_> = list_tee_files()?
+            .files
+            .into_iter()
+            .filter(|entry| entry.name.starts_with(file))
+            .collect();
+        if matches.len() != 1 {
+            anyhow::bail!("tee reference {file} matched {} files", matches.len());
+        }
+        PathBuf::from(&matches[0].path)
+    } else if candidate.components().count() == 1 {
         dir.join(candidate)
     } else {
         candidate
@@ -3342,33 +6048,38 @@ fn purge_tee_files(all: bool, file: Option<&str>) -> Result<TeePurgeReport> {
     })
 }
 
-fn sanitize_slug(value: &str) -> String {
-    let mut slug = value
-        .chars()
-        .map(|c| {
-            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
-                c
-            } else {
-                '_'
-            }
-        })
-        .collect::<String>();
-    slug.truncate(48);
-    if slug.is_empty() {
-        "command".to_string()
-    } else {
-        slug
-    }
-}
-
+/// Les compteurs sont un confort : un échec d'écriture n'a jamais d'effet sur
+/// la commande ni sur son code de sortie.
 fn record_exec_history(report: &ExecReport, elapsed: Duration) -> Result<()> {
     if std::env::var("LM_RESIZER_TRACKING").ok().as_deref() == Some("0") {
         return Ok(());
     }
+    if let Err(error) = write_exec_history(report, elapsed) {
+        match error.downcast_ref::<std::io::Error>() {
+            // Refus nommé (lien, lien dur, droits) : l'erreur n'a pas de code système.
+            Some(io)
+                if io.kind() == std::io::ErrorKind::PermissionDenied
+                    && io.raw_os_error().is_none() =>
+            {
+                eprintln!(
+                    "lm-resizer: historique non écrit, fichier refusé : {io}. Supprimez-le, \
+                     un nouvel historique privé sera créé ({})",
+                    state_path_for_warning(None).display()
+                );
+            }
+            _ => warn_state_unwritable(&state_path_for_warning(None)),
+        }
+    }
+    Ok(())
+}
+
+fn write_exec_history(report: &ExecReport, elapsed: Duration) -> Result<()> {
     let dir = default_state_dir()?;
-    std::fs::create_dir_all(&dir)?;
+    create_private_dir_all(&dir)?;
     let path = dir.join("exec-history.jsonl");
     let record = ExecHistoryRecord {
+        cwd: std::env::current_dir()?.to_string_lossy().into_owned(),
+        tokens: report.tokens.clone(),
         timestamp_unix: unix_timestamp(),
         command: report.command.clone(),
         exit_code: report.exit_code,
@@ -3379,10 +6090,7 @@ fn record_exec_history(report: &ExecReport, elapsed: Duration) -> Result<()> {
         bytes_saved: report.bytes_saved,
         duration_ms: elapsed.as_millis(),
     };
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)?;
+    let mut file = open_private_append(&path)?;
     writeln!(file, "{}", serde_json::to_string(&record)?)?;
     Ok(())
 }
@@ -3394,21 +6102,468 @@ fn segment_has_redirect(seg: &str) -> bool {
     !suffix.trim().is_empty()
 }
 
+/// Partagé par `rewrite-shell` et le hook PreToolUse. Vrai quand envelopper le segment dans
+/// `lm-resizer exec` remplacerait les octets qu'un fichier, un tube, une substitution, un
+/// here-doc ou un terminal attendent. Le hook refuse en plus tout opérateur (`&&`, `;`, `&`).
+fn segment_must_not_be_rewritten(segment: &str) -> bool {
+    segment_has_redirect(segment)
+        || segment_has_command_substitution(segment)
+        || segment_has_heredoc(segment)
+        || segment_is_interactive(segment)
+}
+
+/// `$(...)` et les backticks, y compris entre guillemets doubles. Pas `${var}` ni `'$(littéral)'`.
+fn segment_has_command_substitution(segment: &str) -> bool {
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    let chars: Vec<char> = segment.chars().collect();
+    let mut index = 0;
+    while index < chars.len() {
+        let ch = chars[index];
+        if escaped {
+            escaped = false;
+            index += 1;
+            continue;
+        }
+        match ch {
+            '\\' if !in_single => escaped = true,
+            '\'' if !in_double => in_single = !in_single,
+            '"' if !in_single => in_double = !in_double,
+            '`' if !in_single => return true,
+            '$' if !in_single && index + 1 < chars.len() && chars[index + 1] == '(' => {
+                return true;
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    false
+}
+
+/// Here-document (`<<` / `<<-`), y compris `<<'EOF'`. Le corps est des octets littéraux
+/// destinés à l'écrivain ou à l'interpréteur ; l'envelopper les ferait filtrer ou détacher.
+fn segment_has_heredoc(segment: &str) -> bool {
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    let chars: Vec<char> = segment.chars().collect();
+    let mut index = 0;
+    while index < chars.len() {
+        let ch = chars[index];
+        if escaped {
+            escaped = false;
+            index += 1;
+            continue;
+        }
+        match ch {
+            '\\' if !in_single => escaped = true,
+            '\'' if !in_double => in_single = !in_single,
+            '"' if !in_single => in_double = !in_double,
+            '<' if !in_single
+                && !in_double
+                && index + 1 < chars.len()
+                && chars[index + 1] == '<' =>
+            {
+                return true;
+            }
+            _ => {}
+        }
+        index += 1;
+    }
+    false
+}
+
+fn segment_is_interactive(segment: &str) -> bool {
+    let Some(words) = split_shell_words(segment) else {
+        return false;
+    };
+    command_is_interactive(&words)
+}
+
+fn command_is_interactive(words: &[String]) -> bool {
+    let Some(program) = words.first() else {
+        return false;
+    };
+    let base = command_basename(program);
+    // `bash -lc '<ligne>'` (forme des commandes en tableau) : chaque segment de la ligne compte.
+    if matches!(base.as_str(), "bash" | "sh" | "zsh" | "dash")
+        && words.len() == 3
+        && matches!(words[1].as_str(), "-c" | "-lc" | "-ic")
+    {
+        return words[1] == "-ic"
+            || split_shell_operators(&words[2]).iter().any(
+                |token| matches!(token, ShellToken::Segment(seg) if segment_is_interactive(seg)),
+            );
+    }
+    // Même lecture que la reconnaissance des lanceurs de tests : enveloppes retirées (`npx`,
+    // `npm exec`, `pnpm dlx|exec`, `uv run`, `python -m`…), nom normalisé. Une enveloppe illisible
+    // (`npx -c '<ligne>'`, option inconnue) : on ne sait pas ce qui tourne, la commande part
+    // directement.
+    let Some(inner) = test_views::after_wrappers(words) else {
+        return true;
+    };
+    if inner.len() < words.len() && command_is_interactive(inner) {
+        return true;
+    }
+    if command_requires_live_output(&test_views::program_name(program), &words[1..]) {
+        return true;
+    }
+    const ALWAYS: &[&str] = &[
+        "vim",
+        "nvim",
+        "vi",
+        "nano",
+        "emacs",
+        "less",
+        "more",
+        "most",
+        "top",
+        "htop",
+        "btop",
+        "watch",
+        "man",
+        "ssh",
+        "sftp",
+        "ftp",
+        "telnet",
+        "tmux",
+        "screen",
+        "fzf",
+        "mysql",
+        "mongo",
+        "mongosh",
+        "redis-cli",
+        "irb",
+        "ipython",
+        "pgcli",
+        "lazygit",
+        "tig",
+    ];
+    if ALWAYS.contains(&base.as_str()) {
+        return true;
+    }
+    if matches!(base.as_str(), "python" | "python3" | "node" | "nodejs") {
+        return repl_without_script(words);
+    }
+    if base == "psql" {
+        return !psql_is_scripted(words);
+    }
+    if matches!(base.as_str(), "docker" | "podman" | "kubectl")
+        && container_exec_is_interactive(words)
+    {
+        return true;
+    }
+    if base == "git" {
+        return git_command_is_interactive(words);
+    }
+    prompts_or_never_ends(&base, &words[1..])
+}
+
+/// Commande qui peut lire le terminal (mot de passe, confirmation, éditeur) ou qui ne se termine
+/// pas d'elle-même (programme ou serveur lancé) : `exec` garde la sortie jusqu'à la fin du
+/// processus, l'invite ou le journal n'apparaîtrait jamais. Décision lue sur l'argv seul.
+fn prompts_or_never_ends(base: &str, args: &[String]) -> bool {
+    let first = args.first().map(String::as_str).unwrap_or("");
+    let has = |word: &str| args.iter().any(|arg| arg == word);
+    let has_any = |words: &[&str]| args.iter().any(|arg| words.contains(&arg.as_str()));
+    // Débogueur interactif de pytest, quel que soit le lanceur (`python -m pytest --pdb`).
+    if args
+        .iter()
+        .any(|arg| matches!(arg.as_str(), "--pdb" | "--trace") || arg.starts_with("--pdbcls"))
+    {
+        return true;
+    }
+    match base {
+        "scp" | "sudo" | "su" | "doas" | "passwd" | "login" | "gpg" | "gpg2" | "ssh-add"
+        | "ssh-keygen" | "ssh-copy-id" | "mosh" => true,
+        "cargo" => matches!(first, "run" | "r" | "login"),
+        "go" | "dotnet" => first == "run",
+        "npm" | "pnpm" | "yarn" | "bun" => {
+            has_any(&["init", "create", "login", "adduser", "publish"])
+        }
+        "next" => matches!(first, "dev" | "start"),
+        "docker" | "podman" => container_run_is_interactive(args),
+        "kubectl" => {
+            has_any(&[
+                "attach",
+                "port-forward",
+                "proxy",
+                "edit",
+                "exec",
+                "run",
+                "debug",
+            ]) || (has("get") && has_any(&["-w", "--watch-only"]))
+        }
+        // Toute commande Terraform peut demander une variable manquante ou une confirmation, sauf
+        // avec `-input=false` ; `console` et `login` lisent toujours le terminal.
+        "terraform" | "tofu" => has_any(&["console", "login"]) || !has("-input=false"),
+        "pip" | "pip3" => has("uninstall") && !has_any(&["-y", "--yes"]),
+        "aws" => {
+            (first == "configure" && args.len() <= 2 && !has("list"))
+                || (has("sso") && has("login"))
+                || (has("ssm") && has("start-session"))
+                || (has("ecs") && has("execute-command"))
+        }
+        "gh" => {
+            let sub = args.get(1).map(String::as_str).unwrap_or("");
+            match (first, sub) {
+                ("auth", "login") | ("run", "watch") => true,
+                ("pr" | "issue" | "repo", "create") => !args.iter().any(|arg| {
+                    matches!(
+                        arg.as_str(),
+                        "--fill"
+                            | "--fill-first"
+                            | "--fill-verbose"
+                            | "--title"
+                            | "-t"
+                            | "--web"
+                            | "-w"
+                    ) || arg.starts_with("--title=")
+                }),
+                ("pr", "merge") => !has_any(&[
+                    "--merge",
+                    "-m",
+                    "--squash",
+                    "-s",
+                    "--rebase",
+                    "-r",
+                    "--auto",
+                    "--disable-auto",
+                ]),
+                _ => false,
+            }
+        }
+        "make" | "gmake" | "just" | "task" => {
+            has_any(&["run", "serve", "server", "dev", "start", "watch", "up"])
+        }
+        "mvn" | "mvnw" => args.iter().any(|arg| {
+            matches!(
+                arg.as_str(),
+                "spring-boot:run"
+                    | "exec:java"
+                    | "exec:exec"
+                    | "jetty:run"
+                    | "quarkus:dev"
+                    | "liberty:dev"
+            )
+        }),
+        "gradle" | "gradlew" => args.iter().any(|arg| {
+            matches!(arg.as_str(), "--continuous" | "-t")
+                || matches!(
+                    arg.rsplit(':').next(),
+                    Some("run" | "bootRun" | "appRun" | "quarkusDev" | "jettyRun")
+                )
+        }),
+        _ => false,
+    }
+}
+
+/// `docker|podman run|create|start|exec|attach|login` : un conteneur lance n'importe quel
+/// programme (un serveur, un shell), au premier plan ou non ; `compose run|exec|attach` : l'entrée
+/// reste ouverte même avec `-T`, qui ne retire que le pseudo-terminal (revue du 9 octobre) ;
+/// `… prune` sans `-f` demande une confirmation.
+fn container_run_is_interactive(args: &[String]) -> bool {
+    let has_any = |words: &[&str]| args.iter().any(|arg| words.contains(&arg.as_str()));
+    has_any(&["run", "create", "start", "exec", "attach", "login"])
+        || (has("prune", args) && !has_any(&["-f", "--force"]))
+}
+
+fn has(word: &str, args: &[String]) -> bool {
+    args.iter().any(|arg| arg == word)
+}
+
+/// Capturing until exit hides output from followers, watchers and foreground
+/// servers. Keep this policy in the engine so every native hook shares it.
+fn command_requires_live_output(base: &str, args: &[String]) -> bool {
+    if args.iter().any(|arg| {
+        matches!(
+            arg.as_str(),
+            "--watch" | "--watchAll" | "--follow" | "--looponfail"
+        ) || arg.starts_with("--watch=")
+            || arg.starts_with("--watchAll=")
+            || arg.starts_with("--follow=")
+    }) {
+        return true;
+    }
+    let short_follow = args.iter().any(|arg| {
+        arg.starts_with('-')
+            && !arg.starts_with("--")
+            && (arg.contains('f') || (base == "tail" && arg.contains('F')))
+    });
+    if matches!(base, "tail" | "journalctl") && short_follow {
+        return true;
+    }
+    if matches!(base, "docker" | "podman" | "kubectl")
+        && args.iter().any(|arg| arg == "logs")
+        && short_follow
+    {
+        return true;
+    }
+    // `pytest -f` (looponfail), seul ou groupé (`-fv`, `-xf`).
+    if matches!(base, "pytest" | "py.test") && test_views::pytest_short_option(args, 'f') {
+        return true;
+    }
+    // `-w` ne veut dire « watch » que pour ces programmes ; ailleurs il veut dire autre chose
+    // (`grep -w`, `git diff -w`, `curl -w`) et ne décide rien. `jest -w` est `--maxWorkers`, mais
+    // la forme est trop proche d'une veille pour être lue sûrement : elle part directement.
+    if matches!(
+        base,
+        "tsc" | "vitest" | "mocha" | "webpack" | "rollup" | "babel" | "nodemon" | "jest"
+    ) && args.iter().any(|arg| arg == "-w")
+    {
+        return true;
+    }
+    if matches!(base, "cargo" | "dotnet") && args.first().is_some_and(|arg| arg == "watch") {
+        return true;
+    }
+    if base == "cat"
+        && (args.iter().all(|arg| arg.starts_with('-')) || args.iter().any(|arg| arg == "-"))
+    {
+        return !args
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "--help" | "--version"));
+    }
+    if matches!(base, "npm" | "pnpm" | "yarn" | "bun") {
+        let server_script = |arg: &str| {
+            matches!(
+                arg.split(':').next(),
+                Some("dev" | "start" | "serve" | "watch" | "preview")
+            )
+        };
+        if args.iter().any(|arg| server_script(arg)) {
+            return true;
+        }
+    }
+    if (base == "docker-compose"
+        || (matches!(base, "docker" | "podman") && args.iter().any(|arg| arg == "compose")))
+        && args.iter().any(|arg| arg == "up")
+        && !args
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "-d" | "--detach" | "--detach=true"))
+    {
+        return true;
+    }
+    base == "vitest"
+        && !args
+            .iter()
+            .any(|arg| matches!(arg.as_str(), "run" | "--run" | "--help" | "--version"))
+}
+
+fn repl_without_script(words: &[String]) -> bool {
+    if words
+        .iter()
+        .any(|word| word == "-i" || word == "--interactive")
+    {
+        return true;
+    }
+    let scripted = words.iter().skip(1).any(|word| {
+        matches!(
+            word.as_str(),
+            "-c" | "-m" | "-e" | "--eval" | "--version" | "-V" | "--help" | "-h"
+        ) || !word.starts_with('-')
+    });
+    !scripted
+}
+
+fn psql_is_scripted(words: &[String]) -> bool {
+    words.iter().any(|word| {
+        matches!(
+            word.as_str(),
+            "-c" | "--command"
+                | "-f"
+                | "--file"
+                | "-l"
+                | "--list"
+                | "--version"
+                | "-V"
+                | "--help"
+                | "-?"
+        ) || word.starts_with("--command=")
+            || word.starts_with("--file=")
+    })
+}
+
+fn container_exec_is_interactive(words: &[String]) -> bool {
+    let Some(pos) = words.iter().position(|word| word == "exec") else {
+        return false;
+    };
+    words[pos + 1..].iter().any(|word| {
+        matches!(
+            word.as_str(),
+            "-i" | "-t" | "-it" | "-ti" | "--interactive" | "--tty"
+        ) || word.starts_with("--interactive=")
+            || word.starts_with("--tty=")
+    })
+}
+
+fn git_command_is_interactive(words: &[String]) -> bool {
+    let Some(sub_index) = git_subcommand_index(words) else {
+        return false;
+    };
+    let sub = words[sub_index].as_str();
+    // Uniquement les arguments de la sous-commande : `git -C dir` n'est pas un `-C <commit>`.
+    let flags = &words[sub_index + 1..];
+    match sub {
+        "difftool" | "mergetool" => true,
+        // Réseau : invite d'identifiants, de phrase de passe SSH ou d'empreinte d'hôte.
+        "push" | "pull" | "fetch" | "clone" | "ls-remote" | "submodule" | "send-email" | "svn"
+        | "p4" => true,
+        "remote" => flags
+            .iter()
+            .any(|word| matches!(word.as_str(), "update" | "prune" | "show")),
+        "rebase" => flags
+            .iter()
+            .any(|word| word == "-i" || word == "--interactive"),
+        "add" | "checkout" | "restore" => flags
+            .iter()
+            .any(|word| matches!(word.as_str(), "-i" | "--interactive" | "-p" | "--patch")),
+        "commit" | "merge" | "cherry-pick" => !git_supplies_message(flags),
+        _ => false,
+    }
+}
+
+/// Index de la sous-commande git après les options globales (`-C`, `-c`, `--git-dir`, …).
+fn git_subcommand_index(words: &[String]) -> Option<usize> {
+    let mut index = 1;
+    while index < words.len() {
+        match words[index].as_str() {
+            "-C" | "-c" | "--git-dir" | "--work-tree" | "--namespace" => index += 2,
+            flag if flag.starts_with('-') => index += 1,
+            _ => return Some(index),
+        }
+    }
+    None
+}
+
+fn git_supplies_message(flags: &[String]) -> bool {
+    flags.iter().any(|word| {
+        matches!(
+            word.as_str(),
+            "-m" | "--message" | "-F" | "--file" | "-C" | "--no-edit"
+        ) || word.starts_with("--message=")
+            || word.starts_with("--file=")
+            || (word.starts_with("-m") && word.len() > 2 && !word.starts_with("--"))
+    })
+}
+
 /// Rewrite a Bash command to run through `"{exe}" exec -- <cmd>` for the hook, ONLY when it is a
-/// single simple command (no `&&`/`||`/`;`/`|`, no redirect) whose program has a real filter.
-/// Crucially the wrap is VERBATIM — the original segment bytes are reused untouched, never
-/// re-tokenized — so quoting/backslash-escaping (e.g. a grep BRE `"\|"`) can't be corrupted the way
-/// a split-and-rejoin would. Compound/piped/redirected commands run raw (safety over coverage).
+/// single simple command (no `&&`/`||`/`;`/`|`/`&`, and [`segment_must_not_be_rewritten`] is
+/// false) whose program has a real filter. Crucially the wrap is VERBATIM — the original segment
+/// bytes are reused untouched, never re-tokenized — so quoting/backslash-escaping (e.g. a grep BRE
+/// `"\|"`) can't be corrupted the way a split-and-rejoin would. Compound, piped, redirected,
+/// substituted, here-document and interactive commands run raw (safety over coverage).
 fn rewrite_command_for_hook(command: &str, exe: &str) -> Option<String> {
     let tokens = split_shell_operators(command.trim());
     let [ShellToken::Segment(seg)] = tokens.as_slice() else {
         return None; // operators present → don't touch (avoid pipe/&& semantics + re-quoting)
     };
     let seg = seg.trim();
-    if segment_has_redirect(seg) {
+    if segment_must_not_be_rewritten(seg) {
         return None;
     }
-    let words = split_shell_words(seg)?;
+    // Découpage POSIX strict : refuse citation non fermée, commentaire, nouvelle ligne.
+    let words = posix_split(seg)?;
     // empty, or our own exec invocation (anti-recursion) → leave raw
     if words.is_empty() || command_basename(&words[0]) == "lm-resizer" {
         return None;
@@ -3416,7 +6571,7 @@ fn rewrite_command_for_hook(command: &str, exe: &str) -> Option<String> {
     if !rewrite_command_report(&words).supported {
         return None;
     }
-    Some(format!("\"{exe}\" exec -- {seg}"))
+    Some(format!("{} exec -- {seg}", agent_hooks::quote_program(exe)))
 }
 
 /// Build the PreToolUse `hookSpecificOutput` that rewrites a supported Bash command to run
@@ -3424,12 +6579,46 @@ fn rewrite_command_for_hook(command: &str, exe: &str) -> Option<String> {
 /// nothing → run raw) when the command is unsupported/compound/redirected or is our own exec
 /// invocation. Pure/testable: takes the parsed event + resolved exe path.
 fn pretooluse_rewrite_json(value: &Value, exe: &str, event: &str) -> Option<Value> {
+    if value
+        .pointer("/tool_input/run_in_background")
+        .and_then(Value::as_bool)
+        == Some(true)
+    {
+        return None;
+    }
     let command = extract_hook_command(value)?;
-    let rewritten = rewrite_command_for_hook(&command, exe)?;
+    let mut rewritten = rewrite_command_for_hook(&command, exe)?;
+    let shell = value
+        .pointer("/tool_input/shell")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let tool = value.get("tool_name").and_then(Value::as_str).unwrap_or("");
+    if shell.contains("powershell")
+        || shell.contains("pwsh")
+        || tool.eq_ignore_ascii_case("powershell")
+        || (cfg!(windows) && shell.is_empty() && tool == "exec_command")
+    {
+        rewritten = format!("& '{}' exec -- {}", exe.replace('\'', "''"), command.trim());
+    }
     let updated_input = match value.pointer("/tool_input") {
         Some(Value::Object(map)) => {
             let mut map = map.clone();
-            map.insert("command".to_string(), Value::String(rewritten));
+            let key = if map.contains_key("cmd") && !map.contains_key("command") {
+                "cmd"
+            } else {
+                "command"
+            };
+            // Un tableau reçu reste un tableau : l'argv est exécuté sans shell, rien n'est recollé.
+            let replacement = match map.get(key).and_then(value_to_argv) {
+                Some(argv) => {
+                    let mut wrapped = vec![exe.to_string(), "exec".into(), "--".into()];
+                    wrapped.extend(argv);
+                    json!(wrapped)
+                }
+                None => Value::String(rewritten),
+            };
+            map.insert(key.to_string(), replacement);
             Value::Object(map)
         }
         _ => serde_json::json!({ "command": rewritten }),
@@ -3449,7 +6638,7 @@ fn pretooluse_rewrite_json(value: &Value, exe: &str, event: &str) -> Option<Valu
 
 /// PreToolUse hook entry: read the event from stdin, print the rewrite JSON if any, else nothing.
 /// Never-throws / never-blocks — any parse failure silently lets the command run raw.
-fn emit_pretooluse_rewrite(event: &str) {
+fn emit_pretooluse_rewrite(event: &str, client: &str) {
     let mut input = String::new();
     if io::stdin().read_to_string(&mut input).is_err() {
         return;
@@ -3461,7 +6650,21 @@ fn emit_pretooluse_rewrite(event: &str) {
         .ok()
         .and_then(|p| p.to_str().map(String::from))
         .unwrap_or_else(|| "lm-resizer".to_string());
-    if let Some(out) = pretooluse_rewrite_json(&value, &exe, event) {
+    if let Some(out) = agent_hooks::rewrite(&value, &exe, event, client) {
+        if std::env::var("LM_RESIZER_TRACKING").as_deref() != Ok("0") {
+            // Local counters only; no command arguments or remote telemetry.
+            let _ = (|| -> Result<()> {
+                let dir = default_state_dir()?;
+                create_private_dir_all(&dir)?;
+                let mut file = open_private_append(&dir.join("hook-audit.jsonl"))?;
+                writeln!(
+                    file,
+                    "{}",
+                    json!({"timestamp_unix":unix_timestamp(),"client":client,"event":event})
+                )?;
+                Ok(())
+            })();
+        }
         println!("{out}");
     }
 }
@@ -3497,6 +6700,8 @@ fn run_native_hook(client: &str, event: &str) -> NativeHookRunReport {
     match compress_text(&filtered, &format!("{client} {event} hook"), &store).and_then(
         |compressed| {
             let exec_report = ExecReport {
+                streams: None,
+                tokens: TokenCounts::measure(&output, &compressed.output),
                 command: command.clone(),
                 exit_code: extract_hook_exit_code(value.as_ref()).unwrap_or(0),
                 filter: filter.clone(),
@@ -3584,23 +6789,25 @@ fn extract_hook_exit_code(value: Option<&Value>) -> Option<i32> {
     None
 }
 
+/// Une commande en tableau est un argv : chaque argument est cité (apostrophes POSIX), jamais
+/// recollé avec des espaces, pour que `*` reste littéral et qu'un argument avec espace reste entier.
+/// Un élément qui n'est pas du texte : pas de commande lisible.
 fn value_to_command_string(value: &Value) -> Option<String> {
     match value {
         Value::String(text) => Some(text.clone()),
-        Value::Array(items) => {
-            let parts = items
-                .iter()
-                .filter_map(Value::as_str)
-                .map(str::to_string)
-                .collect::<Vec<_>>();
-            if parts.is_empty() {
-                None
-            } else {
-                Some(parts.join(" "))
-            }
-        }
+        Value::Array(_) => value_to_argv(value).map(|argv| shell_join(&argv)),
         _ => None,
     }
+}
+
+/// Les éléments d'un tableau JSON non vide dont chaque élément est du texte.
+fn value_to_argv(value: &Value) -> Option<Vec<String>> {
+    let items = value.as_array()?;
+    let argv = items
+        .iter()
+        .map(|item| item.as_str().map(str::to_string))
+        .collect::<Option<Vec<_>>>()?;
+    (!argv.is_empty()).then_some(argv)
 }
 
 fn value_to_output_string(value: &Value) -> Option<String> {
@@ -3652,72 +6859,12 @@ fn find_string_by_key(value: &Value, keys: &[&str]) -> Option<String> {
 
 fn summarize_exec_history() -> Result<Value> {
     let path = default_state_dir()?.join("exec-history.jsonl");
-    if !path.exists() {
-        return Ok(json!({
-            "commands": 0,
-            "original_bytes": 0,
-            "compressed_bytes": 0,
-            "bytes_saved": 0,
-            "estimated_tokens_saved": 0,
-            "by_filter": [],
-            "by_command": [],
-        }));
-    }
-
-    let content = std::fs::read_to_string(path)?;
-    let mut commands = 0usize;
-    let mut original_bytes = 0usize;
-    let mut compressed_bytes = 0usize;
-    let mut bytes_saved = 0usize;
-    let mut by_filter = std::collections::BTreeMap::<String, (usize, usize)>::new();
-    let mut by_command = std::collections::BTreeMap::<String, (usize, usize)>::new();
-    for line in content.lines().filter(|line| !line.trim().is_empty()) {
-        let Ok(record) = serde_json::from_str::<Value>(line) else {
-            continue;
-        };
-        commands += 1;
-        original_bytes += record
-            .get("original_bytes")
-            .and_then(Value::as_u64)
-            .unwrap_or(0) as usize;
-        compressed_bytes += record
-            .get("compressed_bytes")
-            .and_then(Value::as_u64)
-            .unwrap_or(0) as usize;
-        bytes_saved += record
-            .get("bytes_saved")
-            .and_then(Value::as_u64)
-            .unwrap_or(0) as usize;
-        let saved = record
-            .get("bytes_saved")
-            .and_then(Value::as_u64)
-            .unwrap_or(0) as usize;
-        let filter = record
-            .get("filter")
-            .and_then(Value::as_str)
-            .unwrap_or("unknown")
-            .to_string();
-        let command = record
-            .get("command")
-            .and_then(Value::as_str)
-            .unwrap_or("unknown")
-            .split_whitespace()
-            .take(2)
-            .collect::<Vec<_>>()
-            .join(" ");
-        add_history_bucket(&mut by_filter, filter, saved);
-        add_history_bucket(&mut by_command, command, saved);
-    }
-
-    Ok(json!({
-        "commands": commands,
-        "original_bytes": original_bytes,
-        "compressed_bytes": compressed_bytes,
-        "bytes_saved": bytes_saved,
-        "estimated_tokens_saved": bytes_saved / 4,
-        "by_filter": history_bucket_json(by_filter),
-        "by_command": history_bucket_json(by_command),
-    }))
+    let content = if path.exists() {
+        std::fs::read_to_string(path)?
+    } else {
+        String::new()
+    };
+    Ok(token_metrics::summarize_history(&content))
 }
 
 fn record_retrieval_feedback(hash: &str, bytes: usize, source: &str) -> Result<()> {
@@ -3725,7 +6872,7 @@ fn record_retrieval_feedback(hash: &str, bytes: usize, source: &str) -> Result<(
         return Ok(());
     }
     let dir = default_state_dir()?;
-    std::fs::create_dir_all(&dir)?;
+    create_private_dir_all(&dir)?;
     let path = dir.join("retrieval-feedback.jsonl");
     let record = json!({
         "timestamp_unix": unix_timestamp(),
@@ -3733,10 +6880,7 @@ fn record_retrieval_feedback(hash: &str, bytes: usize, source: &str) -> Result<(
         "bytes": bytes,
         "source": source,
     });
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)?;
+    let mut file = open_private_append(&path)?;
     writeln!(file, "{}", serde_json::to_string(&record)?)?;
     Ok(())
 }
@@ -3791,35 +6935,6 @@ fn summarize_retrieval_feedback() -> Result<Value> {
     }))
 }
 
-fn add_history_bucket(
-    buckets: &mut std::collections::BTreeMap<String, (usize, usize)>,
-    key: String,
-    saved: usize,
-) {
-    let entry = buckets.entry(key).or_insert((0, 0));
-    entry.0 += 1;
-    entry.1 += saved;
-}
-
-fn history_bucket_json(buckets: std::collections::BTreeMap<String, (usize, usize)>) -> Vec<Value> {
-    let mut rows = buckets
-        .into_iter()
-        .map(|(name, (commands, bytes_saved))| {
-            json!({
-                "name": name,
-                "commands": commands,
-                "bytes_saved": bytes_saved,
-                "estimated_tokens_saved": bytes_saved / 4,
-            })
-        })
-        .collect::<Vec<_>>();
-    rows.sort_by_key(|row| {
-        std::cmp::Reverse(row.get("bytes_saved").and_then(Value::as_u64).unwrap_or(0))
-    });
-    rows.truncate(20);
-    rows
-}
-
 fn format_stats_markdown(report: &Value) -> String {
     let history = report.get("exec_history").unwrap_or(&Value::Null);
     let retrieval_feedback = report.get("retrieval_feedback").unwrap_or(&Value::Null);
@@ -3841,11 +6956,27 @@ fn format_stats_markdown(report: &Value) -> String {
             .unwrap_or(0)
     ));
     out.push_str(&format!(
-        "- Estimated tokens saved: {}\n\n",
+        "- Legacy estimated tokens saved (bytes / 4, unmeasured records only): {}\n\n",
         history
             .get("estimated_tokens_saved")
             .and_then(Value::as_u64)
             .unwrap_or(0)
+    ));
+    out.push_str(&format!(
+        "- Tokens saved: {} ({}; exact text count, {} measured / {} unmeasured commands)\n\n",
+        history
+            .get("tokens_saved")
+            .and_then(Value::as_i64)
+            .unwrap_or(0),
+        TOKENIZER,
+        history
+            .get("measured_commands")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
+        history
+            .get("unmeasured_commands")
+            .and_then(Value::as_u64)
+            .unwrap_or(0),
     ));
     out.push_str(&format!(
         "- CCR retrievals: {}\n",
@@ -3864,17 +6995,18 @@ fn format_stats_markdown(report: &Value) -> String {
 
     if let Some(filters) = history.get("by_filter").and_then(Value::as_array) {
         out.push_str("## Top Filters\n\n");
-        out.push_str("| Filter | Commands | Bytes saved | Est. tokens saved |\n");
-        out.push_str("| --- | ---: | ---: | ---: |\n");
+        out.push_str("| Filter | Commands | Bytes saved | Legacy est. tokens saved (bytes / 4) | Tokens saved (o200k_base) |\n");
+        out.push_str("| --- | ---: | ---: | ---: | ---: |\n");
         for row in filters.iter().take(10) {
             out.push_str(&format!(
-                "| `{}` | {} | {} | {} |\n",
+                "| `{}` | {} | {} | {} | {} |\n",
                 markdown_escape(row.get("name").and_then(Value::as_str).unwrap_or("")),
                 row.get("commands").and_then(Value::as_u64).unwrap_or(0),
                 row.get("bytes_saved").and_then(Value::as_u64).unwrap_or(0),
                 row.get("estimated_tokens_saved")
                     .and_then(Value::as_u64)
-                    .unwrap_or(0)
+                    .unwrap_or(0),
+                row.get("tokens_saved").and_then(Value::as_i64).unwrap_or(0)
             ));
         }
         out.push('\n');
@@ -3882,10 +7014,45 @@ fn format_stats_markdown(report: &Value) -> String {
     out
 }
 
+fn format_gain(report: &Value) -> String {
+    let history = &report["exec_history"];
+    let commands = history["commands"].as_u64().unwrap_or(0);
+    let original = history["original_tokens"].as_u64().unwrap_or(0);
+    let compressed = history["compressed_tokens"].as_u64().unwrap_or(0);
+    let saved = history["tokens_saved"].as_i64().unwrap_or(0);
+    let pct = if original == 0 {
+        0.0
+    } else {
+        saved as f64 * 100.0 / original as f64
+    };
+    let mut output = "LM Resizer gain\n".to_string();
+    if let Some(project) = history["project"].as_str() {
+        output.push_str(&format!("Project: {project}\n"));
+    }
+    output.push_str(&format!("Total commands: {commands}\nOriginal tokens: {original}\nOutput tokens: {compressed}\nTokens saved: {saved} ({pct:.1}%)\nTokenizer: {TOKENIZER}\n"));
+    if let Some(rows) = report["history"].as_array() {
+        output.push_str("Recent executions:\n");
+        for row in rows {
+            let command = row["command"]
+                .as_str()
+                .unwrap_or("")
+                .replace(['\n', '\r'], " ");
+            output.push_str(&format!(
+                "  exit {} | {} tokens saved | {}\n",
+                row["exit_code"], row["tokens_saved"], command
+            ));
+        }
+    }
+    output
+}
+
 fn inspect_image(path: &Path) -> Result<ImageReport> {
     let bytes =
         std::fs::read(path).with_context(|| format!("failed to read {}", path.display()))?;
     let (format, width, height) = image_dimensions(&bytes);
+    if width.is_none() || height.is_none() || width == Some(0) || height == Some(0) {
+        anyhow::bail!("invalid or unsupported image: {}", path.display());
+    }
     let recommendation = image_recommendation(bytes.len() as u64, width, height);
     Ok(ImageReport {
         path: path.display().to_string(),
@@ -3894,14 +7061,117 @@ fn inspect_image(path: &Path) -> Result<ImageReport> {
         width,
         height,
         recommendation,
+        description: None,
+        output: None,
+        output_bytes: None,
     })
 }
 
+fn describe_image(path: &Path) -> Result<String> {
+    use image::GenericImageView;
+    let img = image::open(path).with_context(|| format!("could not decode {}", path.display()))?;
+    let (width, height) = img.dimensions();
+    if width == 0 || height == 0 {
+        anyhow::bail!("empty image");
+    }
+    let stride = (((width as u64 * height as u64) / 4096) as f64)
+        .sqrt()
+        .floor()
+        .max(1.0) as usize;
+    let mut total = [0u64; 3];
+    let mut transparent = 0u64;
+    let mut count = 0u64;
+    for y in (0..height).step_by(stride) {
+        for x in (0..width).step_by(stride) {
+            let rgba = img.get_pixel(x, y).0;
+            for i in 0..3 {
+                total[i] += u64::from(rgba[i]);
+            }
+            transparent += u64::from(rgba[3] < 255);
+            count += 1;
+        }
+    }
+    let rgb = total.map(|v| (v / count) as u8);
+    let lightness = (u16::from(rgb[0]) + u16::from(rgb[1]) + u16::from(rgb[2])) / 3;
+    let tone = if lightness < 85 {
+        "dark"
+    } else if lightness > 170 {
+        "light"
+    } else {
+        "mid-tone"
+    };
+    let channel_range = *rgb.iter().max().unwrap() - *rgb.iter().min().unwrap();
+    let palette = if channel_range < 20 {
+        "near-grayscale"
+    } else {
+        "colored"
+    };
+    Ok(format!(
+        "{width}x{height} {tone}, {palette}, transparency: {} (sampled color metadata; no OCR or scene recognition)",
+        if transparent > 0 { "yes" } else { "no" }
+    ))
+}
+
+fn encode_smaller_image(
+    input: &Path,
+    output: &Path,
+    max_dimension: Option<u32>,
+    quality: Option<u8>,
+) -> Result<Option<u64>> {
+    use image::{GenericImageView, ImageFormat, ImageOutputFormat};
+    if output.exists() {
+        anyhow::bail!("output already exists: {}", output.display());
+    }
+    let format = ImageFormat::from_path(input)?;
+    if ImageFormat::from_path(output)? != format {
+        anyhow::bail!("input and output formats must match");
+    }
+    let mut img = image::open(input)?;
+    if let Some(limit) = max_dimension {
+        if limit < 64 {
+            anyhow::bail!("max-dimension must be at least 64");
+        }
+        let (width, height) = img.dimensions();
+        if width > limit || height > limit {
+            img = img.resize(limit, limit, image::imageops::FilterType::Triangle);
+        }
+    }
+    let encoded_format = match format {
+        ImageFormat::Png => ImageOutputFormat::Png,
+        ImageFormat::Jpeg => {
+            let q = quality.unwrap_or(90);
+            if !(1..=100).contains(&q) {
+                anyhow::bail!("JPEG quality must be between 1 and 100");
+            }
+            ImageOutputFormat::Jpeg(q)
+        }
+        _ => anyhow::bail!("only PNG and JPEG encoding is supported"),
+    };
+    let original_bytes = std::fs::metadata(input)?.len();
+    let mut encoded = std::io::Cursor::new(Vec::new());
+    img.write_to(&mut encoded, encoded_format)?;
+    let encoded = encoded.into_inner();
+    if encoded.len() as u64 >= original_bytes {
+        return Ok(None);
+    }
+    let mut target = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(output)?;
+    target.write_all(&encoded)?;
+    Ok(Some(encoded.len() as u64))
+}
+
 fn image_dimensions(bytes: &[u8]) -> (String, Option<u32>, Option<u32>) {
-    if bytes.len() >= 24 && bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        let width = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
-        let height = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
-        return ("png".to_string(), Some(width), Some(height));
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let reader =
+            image::io::Reader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
+        return match reader.into_dimensions() {
+            Ok((width, height)) if width > 0 && height > 0 => {
+                ("png".to_string(), Some(width), Some(height))
+            }
+            _ => ("png".to_string(), None, None),
+        };
     }
     if bytes.len() >= 10 && bytes.starts_with(b"GIF") {
         let width = u16::from_le_bytes([bytes[6], bytes[7]]) as u32;
@@ -4052,11 +7322,12 @@ fn discover_exec_savings(paths: &[PathBuf], recursive: bool) -> Result<DiscoverR
         report.rewritable_commands += file_report.rewritable_commands;
         report.original_bytes += file_report.original_bytes;
         report.filtered_bytes += file_report.filtered_bytes;
+        report.tokens.add(&file_report.tokens);
         report.candidates.append(&mut file_report.candidates);
     }
 
     report.estimated_bytes_saved = report.original_bytes.saturating_sub(report.filtered_bytes);
-    report.estimated_tokens_saved = report.estimated_bytes_saved / 4;
+    report.estimated_tokens_saved = report.tokens.tokens_saved;
     report
         .candidates
         .sort_by_key(|candidate| std::cmp::Reverse(candidate.estimated_bytes_saved));
@@ -4081,7 +7352,7 @@ fn format_discover_markdown(report: &DiscoverReport) -> String {
         report.estimated_bytes_saved
     ));
     out.push_str(&format!(
-        "- Estimated tokens saved: {}\n\n",
+        "- Prospective tokens saved (tiktoken-rs/o200k_base; exact text count): {}\n\n",
         report.estimated_tokens_saved
     ));
 
@@ -4212,11 +7483,12 @@ fn run_eval(paths: &[PathBuf], recursive: bool) -> Result<EvalReport> {
     }
     if discover.estimated_tokens_saved > 0 {
         notes.push(format!(
-            "estimated {} tokens saved by command-output filtering",
+            "prospective {} tokens saved by command-output filtering (tiktoken-rs/o200k_base; exact text count)",
             discover.estimated_tokens_saved
         ));
     }
     Ok(EvalReport {
+        tokens: discover.tokens.clone(),
         files_scanned: discover.files_scanned,
         command_outputs: discover.command_outputs,
         candidates: discover.candidates.len(),
@@ -4239,7 +7511,7 @@ fn format_eval_markdown(report: &EvalReport) -> String {
         report.estimated_bytes_saved
     ));
     out.push_str(&format!(
-        "- Estimated tokens saved: {}\n\n",
+        "- Prospective tokens saved (tiktoken-rs/o200k_base; exact text count): {}\n\n",
         report.estimated_tokens_saved
     ));
     if !report.notes.is_empty() {
@@ -4274,15 +7546,21 @@ fn run_learn(
         let learning_dir = project_dir.join(".lm-resizer").join("learning");
         std::fs::create_dir_all(&learning_dir)?;
         let path = learning_dir.join("recommendations.json");
+        // L'historique est global (tous les projets) et garde les commandes en clair : seuls ses
+        // agrégats par filtre, ceux du Markdown, entrent dans le projet (audit du 21/10/2026, C4).
+        let mut project_history = exec_history.clone();
+        if let Some(map) = project_history.as_object_mut() {
+            map.remove("by_command");
+        }
         let memory = json!({
             "generated_at_unix": unix_timestamp(),
             "discover": discover,
-            "exec_history": exec_history,
+            "exec_history": project_history,
             "recommendations": recommendations,
         });
-        std::fs::write(&path, serde_json::to_string_pretty(&memory)?)?;
+        write_private_state(&path, serde_json::to_string_pretty(&memory)?.as_bytes())?;
         let markdown_path = learning_dir.join("AGENT_RECOMMENDATIONS.md");
-        std::fs::write(&markdown_path, &markdown)?;
+        write_private_state(&markdown_path, markdown.as_bytes())?;
         memory_file = Some(path.display().to_string());
     }
 
@@ -4315,7 +7593,7 @@ fn build_learn_recommendations(
         recommendations.push(LearnRecommendation {
             title: "Route noisy commands through lm-resizer".to_string(),
             reason: format!(
-                "Session mining found {} rewritable command outputs with about {} tokens saved.",
+                "Session mining found {} rewritable command outputs with {} prospective tokens saved (tiktoken-rs/o200k_base; exact text count).",
                 discover.rewritable_commands, discover.estimated_tokens_saved
             ),
             instruction: "Before running noisy commands such as tests, builds, searches, package installs, infra CLIs, or large listings, run `lm-resizer rewrite-shell \"<command>\"`; if it returns `lm-resizer exec -- ...`, use the rewritten command.".to_string(),
@@ -4338,14 +7616,14 @@ fn build_learn_recommendations(
         .and_then(Value::as_u64)
         .unwrap_or(0);
     let history_saved = exec_history
-        .get("estimated_tokens_saved")
-        .and_then(Value::as_u64)
+        .get("tokens_saved")
+        .and_then(Value::as_i64)
         .unwrap_or(0);
     if commands > 0 {
         recommendations.push(LearnRecommendation {
             title: "Keep command-output savings visible".to_string(),
             reason: format!(
-                "`lm-resizer exec` history contains {commands} commands and about {history_saved} estimated tokens saved."
+                "`lm-resizer exec` history contains {commands} commands and {history_saved} measured tokens saved (tiktoken-rs/o200k_base; unmeasured legacy commands excluded)."
             ),
             instruction: "Use `lm-resizer stats --markdown` during long agent sessions to review which filters save context and which command families deserve project-specific TOML filters.".to_string(),
             evidence: learn_history_evidence(exec_history),
@@ -4419,7 +7697,7 @@ fn format_learn_markdown(
         discover.command_outputs
     ));
     out.push_str(&format!(
-        "- Estimated discover tokens saved: {}\n",
+        "- Prospective discover tokens saved (tiktoken-rs/o200k_base; exact text count): {}\n",
         discover.estimated_tokens_saved
     ));
     out.push_str(&format!(
@@ -4446,6 +7724,13 @@ fn format_learn_markdown(
     out
 }
 
+#[cfg(unix)]
+fn make_script_executable(path: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755))?;
+    Ok(())
+}
+
 fn init_hook_helpers(project_dir: Option<PathBuf>, force: bool) -> Result<InitHooksReport> {
     let project_dir = project_dir.unwrap_or(std::env::current_dir()?);
     let hook_dir = project_dir.join(".lm-resizer").join("hooks");
@@ -4464,13 +7749,11 @@ fn init_hook_helpers(project_dir: Option<PathBuf>, force: bool) -> Result<InitHo
     let mut written = Vec::new();
     for (name, content) in files {
         let path = hook_dir.join(name);
-        if path.exists() && !force {
-            anyhow::bail!(
-                "hook helper already exists: {} (rerun with --force to overwrite)",
-                path.display()
-            );
+        write_managed_text_file(&path, &content, force, "hook helper")?;
+        #[cfg(unix)]
+        if name.ends_with(".sh") {
+            make_script_executable(&path)?;
         }
-        std::fs::write(&path, content)?;
         written.push(path.display().to_string());
     }
 
@@ -4491,21 +7774,14 @@ fn init_native_hooks(
         .unwrap_or_else(|_| "lm-resizer".to_string());
     let mut files = Vec::new();
     for target in native_hook_targets(client, &project_dir)? {
-        if target.path.exists() && !force {
-            anyhow::bail!(
-                "native hook config already exists: {} (rerun with --force to overwrite)",
-                target.path.display()
-            );
-        }
-        if let Some(parent) = target.path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
         let content = match target.client.as_str() {
             "codex" => codex_native_hooks_json(&exe_path)?,
             "claude" => claude_native_hooks_json(&exe_path)?,
-            _ => unreachable!("validated native hook target"),
+            client => serde_json::to_string_pretty(
+                &agent_hooks::config(&exe_path, client).context("unknown hook schema")?,
+            )?,
         };
-        std::fs::write(&target.path, content)?;
+        write_managed_text_file(&target.path, &content, force, "native hook config")?;
         files.push(target.path.display().to_string());
     }
     Ok(NativeHooksReport {
@@ -4521,6 +7797,14 @@ struct NativeHookTarget {
 
 fn native_hook_targets(client: &str, project_dir: &Path) -> Result<Vec<NativeHookTarget>> {
     match client {
+        "gemini" | "copilot" | "cursor" => Ok(vec![NativeHookTarget {
+            client: client.into(),
+            path: project_dir.join(match client {
+                "gemini" => ".gemini/settings.json",
+                "copilot" => ".github/hooks/lm-resizer.json",
+                _ => ".cursor/hooks.json",
+            }),
+        }]),
         "codex" => Ok(vec![NativeHookTarget {
             client: "codex".to_string(),
             path: project_dir.join(".codex").join("hooks.json"),
@@ -4540,13 +7824,18 @@ fn native_hook_targets(client: &str, project_dir: &Path) -> Result<Vec<NativeHoo
             },
         ]),
         other => {
-            anyhow::bail!("unsupported native hook client '{other}'. Use codex, claude, or all")
+            anyhow::bail!("unsupported native hook client '{other}'. Use codex, claude, gemini, copilot, cursor, or all")
         }
     }
 }
 
 fn codex_native_hooks_json(exe_path: &str) -> Result<String> {
-    native_hooks_json(exe_path, "codex", &["PreToolUse", "PostToolUse"], "Bash")
+    native_hooks_json(
+        exe_path,
+        "codex",
+        &["PreToolUse", "PostToolUse"],
+        "Bash|exec_command",
+    )
 }
 
 fn claude_native_hooks_json(exe_path: &str) -> Result<String> {
@@ -4554,7 +7843,7 @@ fn claude_native_hooks_json(exe_path: &str) -> Result<String> {
 }
 
 /// One hook entry per event: PreToolUse rewrites supported commands through
-/// `exec` (in-place output substitution — the active rtk role; never blocks:
+/// `exec` (in-place output substitution — the active native role; never blocks:
 /// unsupported commands emit nothing and run raw), PostToolUse records
 /// command-output savings telemetry.
 fn native_hooks_json(
@@ -4565,14 +7854,20 @@ fn native_hooks_json(
 ) -> Result<String> {
     let mut hooks = serde_json::Map::new();
     for event in events {
-        let command = format!("\"{exe_path}\" hook --client {client} --event {event}");
+        let command = format!(
+            "{} hook --client {client} --event {event}",
+            agent_hooks::quote_program(exe_path)
+        );
         let mut hook = json!({
             "type": "command",
             "command": command,
             "timeout": 30
         });
         if cfg!(windows) {
-            hook["commandWindows"] = hook["command"].clone();
+            hook["commandWindows"] = Value::String(format!(
+                "powershell -NoProfile -Command \"& '{}' hook --client {client} --event {event}\"",
+                exe_path.replace('\'', "''")
+            ));
         }
         hooks.insert(
             (*event).to_string(),
@@ -4651,6 +7946,8 @@ fn init_command_shims(project_dir: Option<PathBuf>, force: bool) -> Result<ShimR
             command_shim_sh(&exe_path, &original)
         };
         std::fs::write(&path, content)?;
+        #[cfg(unix)]
+        make_script_executable(&path)?;
         files.push(path.display().to_string());
     }
 
@@ -4675,9 +7972,10 @@ exit /b %ERRORLEVEL%
 fn command_shim_sh(exe_path: &str, original: &Path) -> String {
     format!(
         r#"#!/usr/bin/env sh
-exec "{exe_path}" exec -- "{original}" "$@"
+exec {exe} exec -- {original} "$@"
 "#,
-        original = original.display()
+        exe = agent_hooks::quote_program(exe_path),
+        original = agent_hooks::quote_program(&original.display().to_string())
     )
 }
 
@@ -4693,11 +7991,14 @@ fn shim_path_hint(shim_dir: &Path) -> String {
 }
 
 fn hook_rewrite_sh(exe_path: &str) -> String {
+    // Chemin cité par `quote_program` : un `$(...)` ou un guillemet dans un nom de dossier
+    // ne doit pas être exécuté par le script.
+    let exe_word = agent_hooks::quote_program(exe_path);
     format!(
         r#"#!/usr/bin/env sh
 set -eu
 
-LM_RESIZER_BIN="${{LM_RESIZER_BIN:-{exe_path}}}"
+[ -n "${{LM_RESIZER_BIN:-}}" ] || LM_RESIZER_BIN={exe_word}
 if [ "$#" -eq 1 ]; then
   exec "$LM_RESIZER_BIN" rewrite-shell "$1"
 fi
@@ -4780,8 +8081,9 @@ run the original command.
 Useful target command families include `git`, `cargo`, `rg`/`grep`, listings,
 Terraform/OpenTofu, Docker/Podman, `tsc`, and `pytest`.
 
-Do not use lm-resizer for commands whose raw output is intentionally consumed by
-another program unless `rewrite-shell` left that pipe consumer unchanged.
+Do not use lm-resizer when stdout or stderr is redirected, piped (including `| tee`),
+captured by `$(...)` or backticks, fed by a here-document, or when the command is
+interactive. `rewrite-shell` leaves those lines unchanged.
 "#
     .to_string()
 }
@@ -4796,6 +8098,14 @@ fn install_agent_hooks(
     project_dir: Option<PathBuf>,
     force: bool,
 ) -> Result<AgentHooksReport> {
+    // Instruction clients only: gemini/copilot/cursor read a native config, never
+    // AGENTS.md/CLAUDE.md, so writing helpers alone would report a useless success.
+    if matches!(client, "gemini" | "copilot" | "cursor") {
+        anyhow::bail!(
+            "install-hooks writes AGENTS.md/CLAUDE.md instructions, which {client} does not read. \
+             Use `lm-resizer init-native-hooks --client {client}` instead"
+        );
+    }
     let project_dir = project_dir.unwrap_or(std::env::current_dir()?);
     let helpers = init_hook_helpers(Some(project_dir.clone()), force)?;
     let targets = hook_instruction_targets(client, &project_dir)?;
@@ -4825,9 +8135,19 @@ fn uninstall_agent_hooks(
             updated.push(path.display().to_string());
         }
     }
+    // Helpers are produced by install-hooks for instruction clients; native-only
+    // clients (gemini/copilot/cursor) leave them alone so a mixed setup survives.
+    let helpers_removed = if matches!(client, "codex" | "claude" | "claude-code" | "all") {
+        uninstall_hook_helpers(&project_dir)?
+    } else {
+        Vec::new()
+    };
+    let native_files_removed = uninstall_native_hook_files(client, &project_dir)?;
     Ok(UninstallHooksReport {
         instruction_files: updated,
         removed,
+        helpers_removed,
+        native_files_removed,
     })
 }
 
@@ -4835,12 +8155,137 @@ fn hook_instruction_targets(client: &str, project_dir: &Path) -> Result<Vec<Path
     match client {
         "codex" => Ok(vec![project_dir.join("AGENTS.md")]),
         "claude" | "claude-code" => Ok(vec![project_dir.join("CLAUDE.md")]),
+        "gemini" | "copilot" | "cursor" => Ok(vec![]),
         "all" => Ok(vec![
             project_dir.join("AGENTS.md"),
             project_dir.join("CLAUDE.md"),
         ]),
-        other => anyhow::bail!("unsupported hook client '{other}'. Use codex, claude, or all"),
+        other => anyhow::bail!(
+            "unsupported hook client '{other}'. Use codex, claude, gemini, copilot, cursor, or all"
+        ),
     }
+}
+
+fn uninstall_hook_helpers(project_dir: &Path) -> Result<Vec<String>> {
+    let hook_dir = project_dir.join(".lm-resizer").join("hooks");
+    let mut removed = Vec::new();
+    for name in ["rewrite.sh", "rewrite.ps1", "AGENT_RULES.md", "README.md"] {
+        let path = hook_dir.join(name);
+        if path.exists() {
+            std::fs::remove_file(&path)?;
+            removed.push(path.display().to_string());
+        }
+    }
+    let _ = std::fs::remove_dir(&hook_dir);
+    let lm = project_dir.join(".lm-resizer");
+    if lm.is_dir() && std::fs::read_dir(&lm)?.next().is_none() {
+        let _ = std::fs::remove_dir(&lm);
+    }
+    Ok(removed)
+}
+
+fn uninstall_native_hook_files(client: &str, project_dir: &Path) -> Result<Vec<String>> {
+    let exe_path = std::env::current_exe()
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|_| "lm-resizer".to_string());
+    let mut removed = Vec::new();
+    // `all` retire les cinq configurations natives ; à l'installation, `all` garde sa portée
+    // historique Codex + Claude.
+    let targets = if client == "all" {
+        let mut targets = native_hook_targets("all", project_dir)?;
+        for name in ["gemini", "copilot", "cursor"] {
+            targets.extend(native_hook_targets(name, project_dir)?);
+        }
+        targets
+    } else {
+        native_hook_targets(client, project_dir)?
+    };
+    for target in targets {
+        if !target.path.exists() {
+            continue;
+        }
+        let generated = |exe: &str| -> Result<String> {
+            Ok(match target.client.as_str() {
+                "codex" => codex_native_hooks_json(exe)?,
+                "claude" => claude_native_hooks_json(exe)?,
+                name => serde_json::to_string_pretty(
+                    &agent_hooks::config(exe, name).context("unknown hook schema")?,
+                )?,
+            })
+        };
+        let existing = std::fs::read_to_string(&target.path)?;
+        // Contenu généré pour le binaire courant, ou pour le chemin de binaire que le fichier
+        // contient (installation faite depuis un autre emplacement). Un fichier modifié à la main
+        // ne correspond à aucun des deux : il reste.
+        let mut ours = generated(&exe_path)? == existing;
+        if !ours {
+            if let Some(other) = generated_hook_program(&existing) {
+                ours = generated(&other)? == existing;
+            }
+        }
+        if !ours {
+            continue;
+        }
+        std::fs::remove_file(&target.path)?;
+        removed.push(target.path.display().to_string());
+        if let Some(parent) = target.path.parent() {
+            let _ = std::fs::remove_dir(parent);
+            if let Some(grand) = parent.parent() {
+                if grand.ends_with(".github") {
+                    let _ = std::fs::remove_dir(grand);
+                }
+            }
+        }
+    }
+    Ok(removed)
+}
+
+/// Chemin du binaire écrit dans un fichier de crochets généré : la commande
+/// `<programme cité> hook --client … --event …` du premier crochet.
+fn generated_hook_program(text: &str) -> Option<String> {
+    fn find(value: &Value) -> Option<&str> {
+        match value {
+            Value::Object(map) => map.iter().find_map(|(key, value)| match value {
+                Value::String(text)
+                    if matches!(key.as_str(), "command" | "bash")
+                        && text.contains(" hook --client ") =>
+                {
+                    Some(text.as_str())
+                }
+                other => find(other),
+            }),
+            Value::Array(items) => items.iter().find_map(find),
+            _ => None,
+        }
+    }
+    let value: Value = serde_json::from_str(text).ok()?;
+    let command = find(&value)?;
+    let program = &command[..command.find(" hook --client ")?];
+    match split_shell_words(program)?.as_slice() {
+        [single] => Some(single.clone()),
+        _ => None,
+    }
+}
+
+/// Write `content` when missing; leave identical content alone; refuse a divergent
+/// file unless `force` overwrites it. Creates parent directories as needed.
+fn write_managed_text_file(path: &Path, content: &str, force: bool, kind: &str) -> Result<()> {
+    if path.exists() {
+        let existing = std::fs::read_to_string(path)?;
+        if existing == content {
+            return Ok(());
+        }
+        if !force {
+            anyhow::bail!(
+                "{kind} already exists: {} (--force overwrites the whole file, including any permissions or other hooks in it: back it up first)",
+                path.display()
+            );
+        }
+    } else if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    std::fs::write(path, content)?;
+    Ok(())
 }
 
 fn hook_instruction_block() -> String {
@@ -4925,8 +8370,16 @@ fn upsert_marked_block(path: &Path, block: &str) -> Result<()> {
     } else {
         String::new()
     };
-    let stripped = strip_marked_block(&existing);
-    let mut next = stripped.trim_end().to_string();
+    let mut next = existing.clone();
+    if let Some(start) = existing.find(HOOK_BLOCK_START) {
+        if let Some(end) = existing[start..].find(HOOK_BLOCK_END) {
+            let end = start + end + HOOK_BLOCK_END.len();
+            next.replace_range(start..end, block.trim());
+            std::fs::write(path, next)?;
+            return Ok(());
+        }
+    }
+    next = next.trim_end().to_string();
     if !next.is_empty() {
         next.push_str("\n\n");
     }
@@ -4974,7 +8427,8 @@ fn collect_discover_files(paths: &[PathBuf], recursive: bool) -> Result<Vec<Path
             files.push(path.clone());
         } else if path.is_dir() {
             if recursive {
-                for entry in WalkDir::new(path).into_iter().filter_map(Result::ok) {
+                for entry in WalkDir::new(path) {
+                    let entry = entry?;
                     if entry.file_type().is_file() && discover_file_allowed(entry.path()) {
                         files.push(entry.path().to_path_buf());
                     }
@@ -4988,6 +8442,11 @@ fn collect_discover_files(paths: &[PathBuf], recursive: bool) -> Result<Vec<Path
                     }
                 }
             }
+        } else {
+            anyhow::bail!(
+                "session/log path does not exist or is not a file/directory: {}",
+                path.display()
+            );
         }
     }
     Ok(files)
@@ -5039,8 +8498,12 @@ fn add_discover_candidate(report: &mut DiscoverReport, command: &str, output: &s
     report.command_outputs += 1;
     report.original_bytes += output.len();
     report.filtered_bytes += filtered.len();
+    let tokens = TokenCounts::measure(output, &filtered);
+    report.tokens.add(&tokens);
+    report.estimated_tokens_saved = report.tokens.tokens_saved;
     if filter != "generic" || filtered.len() < output.len() {
         report.candidates.push(DiscoverCandidate {
+            tokens,
             command: command.to_string(),
             filter,
             original_bytes: output.len(),
@@ -5189,6 +8652,99 @@ fn split_command_for_filter(command: &str) -> Vec<String> {
         .collect()
 }
 
+fn record_proxy_history(
+    provider: &str,
+    path: &str,
+    stats: &ProxyCompressionStats,
+    upstream_status: Option<u16>,
+) -> Result<()> {
+    if std::env::var("LM_RESIZER_TRACKING").ok().as_deref() == Some("0") {
+        return Ok(());
+    }
+    let dir = default_state_dir()?;
+    create_private_dir_all(&dir)?;
+    let history_path = dir.join("proxy-history.jsonl");
+    // `bytes_saved` is measured (bytes in, bytes out). `provider_usage` is what
+    // the provider reported. They are never added together.
+    let record = json!({
+        "timestamp_unix": unix_timestamp(),
+        "provider": provider,
+        "path": path,
+        "input_bytes_saved": stats.bytes_saved,
+        "upstream_status": upstream_status,
+        "provider_usage": stats.provider_usage,
+    });
+    let line = serde_json::to_string(&record)?;
+    use std::io::Write;
+    let mut file = open_private_append(&history_path)?;
+    writeln!(file, "{line}")?;
+    Ok(())
+}
+
+fn summarize_proxy_history() -> Result<Value> {
+    let path = default_state_dir()?.join("proxy-history.jsonl");
+    if !path.exists() {
+        return Ok(json!({
+            "requests": 0,
+            "provider_reported": {
+                "requests_with_usage": 0,
+                "input_tokens": 0,
+                "output_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "cache_creation_input_tokens": 0,
+                "streams_incomplete": 0,
+                "conventions": [],
+            },
+        }));
+    }
+    let content = std::fs::read_to_string(path)?;
+    let mut requests = 0usize;
+    let mut reported = json!({
+        "requests_with_usage": 0u64, "input_tokens": 0u64, "output_tokens": 0u64,
+        "cache_read_input_tokens": 0u64, "cache_creation_input_tokens": 0u64,
+        "streams_incomplete": 0u64, "conventions": [],
+    });
+    for line in content.lines().filter(|line| !line.trim().is_empty()) {
+        let Ok(record) = serde_json::from_str::<Value>(line) else {
+            continue;
+        };
+        requests += 1;
+        if let Some(usage) = record.get("provider_usage").filter(|u| u.is_object()) {
+            let add = |r: &mut Value, key: &str| {
+                let n = usage.get(key).and_then(Value::as_u64).unwrap_or(0);
+                r[key] = json!(r[key].as_u64().unwrap_or(0) + n);
+            };
+            reported["requests_with_usage"] =
+                json!(reported["requests_with_usage"].as_u64().unwrap_or(0) + 1);
+            for key in [
+                "input_tokens",
+                "output_tokens",
+                "cache_read_input_tokens",
+                "cache_creation_input_tokens",
+            ] {
+                add(&mut reported, key);
+            }
+            if usage.get("stream_completed").and_then(Value::as_bool) == Some(false) {
+                reported["streams_incomplete"] =
+                    json!(reported["streams_incomplete"].as_u64().unwrap_or(0) + 1);
+            }
+            if let Some(conv) = usage.get("convention").and_then(Value::as_str) {
+                let list = reported["conventions"].as_array_mut().expect("array");
+                if !list.iter().any(|c| c == conv) {
+                    list.push(json!(conv));
+                }
+            }
+        }
+    }
+    Ok(json!({
+        "requests": requests,
+        // Provider counters, summed as reported. Conventions differ: Anthropic
+        // input excludes cache, OpenAI input includes cached tokens — do not
+        // add them across conventions without reading `conventions`.
+        "provider_reported": reported,
+    }))
+}
+
 fn unix_timestamp() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -5196,7 +8752,7 @@ fn unix_timestamp() -> u64 {
         .unwrap_or_default()
 }
 
-const BUILTIN_EXEC_FILTERS_TOML: &str = r#"
+const BUILTIN_EXEC_FILTERS_TOML: &str = r###"
 [[filters]]
 name = "terraform-plan"
 match_command = "^(terraform|tofu)\\s+plan\\b"
@@ -5215,7 +8771,6 @@ on_empty = "terraform plan: no relevant changes"
 name = "docker-ps"
 match_command = "^(docker|podman)\\s+ps\\b"
 strip_ansi = true
-max_lines = 80
 
 [[filters]]
 name = "systemctl-status"
@@ -5296,17 +8851,55 @@ keep_lines_matching = [
 max_lines = 160
 on_empty = "make: completed"
 
+# Job logs put the failure at the end. Keep failure lines and what follows
+# them; the budget is paid with setup noise, never with `##[error]`.
+[[filters]]
+name = "gh-run-log"
+match_command = "^gh\\s+run\\s+view\\b.*--log"
+strip_ansi = true
+keep_lines_matching = [
+  "##\\[error\\]",
+  "##\\[warning\\]",
+  "exit code",
+  "\\bFAIL\\b",
+  "✘|✗|×",
+  "Error",
+  "error",
+  "failed",
+  "Failed",
+  "Tests? ",
+  "Assertion",
+  "Expected",
+  "Actual",
+  "Received",
+  ":line [0-9]+",
+]
+# The explanation of a failure usually sits *before* the final `##[error]`
+# annotation, inside the step's group: `Failed X` / `Error Message:` then the
+# message, Expected/Actual, a frame with file:line. A block opened on those
+# headers is not cut by `##[group]`, which only frames the step.
+keep_block_after_matching = [
+  { start = "\\bFAIL\\s", until = "\\bFAIL\\s|⎯⎯⎯", max_lines = 40 },
+  { start = "\\bFailed\\s+[A-Za-z_][A-Za-z0-9_.]*(\\s\\[|\\()", until = "\\bFailed\\s+[A-Za-z_][A-Za-z0-9_.]*(\\s\\[|\\()|\\b(Passed|Failed)!", max_lines = 60 },
+  { start = "Error Message:", until = "\\bFailed\\s+[A-Za-z_][A-Za-z0-9_.]*(\\s\\[|\\()|\\b(Passed|Failed)!", max_lines = 60 },
+  { start = "##\\[error\\]", until = "##\\[(group|endgroup)\\]", max_lines = 6 },
+]
+max_lines = 160
+on_empty = "gh run log: no failure lines"
+
 [[filters]]
 name = "gh"
 match_command = "^gh\\s+(pr|issue|run|workflow)\\b"
 strip_ansi = true
 strip_lines_matching = ["^\\s*$"]
-max_lines = 120
 
 [[filters]]
 name = "go-test"
 match_command = "^go\\s+test\\b"
 strip_ansi = true
+keep_block_after_matching = [
+  { start = "^--- FAIL:", until = "^--- FAIL:|^FAIL|^ok\\s", max_lines = 40 },
+]
 keep_lines_matching = [
   "^--- FAIL:",
   "^FAIL",
@@ -5323,20 +8916,57 @@ on_empty = "go test: passed"
 name = "dotnet"
 match_command = "^dotnet\\s+(test|build)\\b"
 strip_ansi = true
+# Frames of the runtime and the test framework say nothing about the failure.
+# Only frames *without* a source location are stripped: a frame with a file and
+# a line (`in /src/X.cs:line 12`) is kept whatever its namespace — tests of
+# `Microsoft.Extensions.*` live under `Microsoft.` too.
+strip_lines_matching = [
+  "^\\s*at (System|Microsoft|Xunit|NUnit|InvokeStub_|Castle)[.A-Za-z_][^:]*$",
+]
+# A failed test is a header followed by its explanation: message, expected and
+# actual values, stack trace. None of those lines carries a keyword.
+keep_block_after_matching = [
+  { start = "^\\s*Failed\\s+\\S", until = "^\\s*(Passed|Failed|Skipped)\\s+\\S|^\\[xUnit\\.net|^\\s*(Failed|Passed)!", max_lines = 60 },
+]
+# Diagnostics, not words: `-v n` prints hundreds of property lines such as
+# `TreatWarningsAsErrors = false` that a bare "error" pattern keeps.
 keep_lines_matching = [
+  "\\[FAIL\\]",
   "FAILED",
   "Failed",
-  "Error",
-  "error",
-  "Warning",
-  "warning",
+  "Error Message",
+  "\\b(error|warning) [A-Z]{2,}[0-9]+",
+  "\\b(error|warning)\\s*:",
+  "^\\s*[0-9]+ (Warning|Error)\\(s\\)",
+  "Unhandled exception",
+  "aborted|crashed",
   "Passed!",
+  "Failed!",
   "Total tests:",
+  "Test Run Successful",
+  "^\\s*Passed:\\s*[0-9]+",
   "Build FAILED",
   "Build succeeded",
 ]
 max_lines = 180
 on_empty = "dotnet: completed"
+
+# `dotnet format --verify-no-changes` prints one diagnostic per line, then
+# analyzer noise ("Running 154 analyzers") that is not a formatting fact.
+[[filters]]
+name = "dotnet-format"
+match_command = "^dotnet\\s+format\\b|^dotnet-format\\b"
+strip_ansi = true
+keep_lines_matching = [
+  "\\berror\\b",
+  "\\bwarning\\b",
+  "WHITESPACE",
+  "Formatted ",
+  "Format complete",
+  "verify",
+]
+max_lines = 80
+on_empty = "dotnet format: no changes"
 
 [[filters]]
 name = "jvm-build"
@@ -5401,6 +9031,10 @@ name = "js-quality"
 match_command = "^(eslint|vitest|playwright|next)\\b|^(npm|pnpm|yarn)\\s+(run\\s+)?(lint|test|build)\\b"
 strip_ansi = true
 keep_lines_matching = [
+  "^[^ ]+\\.(js|jsx|ts|tsx)$",
+  "^\\s*[^\\s✓].*\\.(js|jsx|ts|tsx):[0-9]+(:[0-9]+)?",
+  "^Route \\(app\\)",
+  "^[┌├└]",
   "FAIL",
   "failed",
   "Failed",
@@ -5408,11 +9042,27 @@ keep_lines_matching = [
   "error",
   "Warning",
   "warning",
-  "✓",
+  "✘",
+  "×",
+  "Expected",
+  "Received",
+  "Timeout",
+  "timed out",
   "passed",
+  "flaky",
+  "skipped",
+  "interrupted",
+  "did not run",
   "Tests",
   "Duration",
   "Compiled",
+]
+# Playwright/Vitest failure sections: `  1) file:line › title` or `FAIL file > test`,
+# then the message, Expected/Received, call log and code frame.
+keep_block_after_matching = [
+  { start = "^\\s+\\d+\\) \\S", until = "^\\s+\\d+\\) \\S|^\\s+\\d+ (failed|passed|flaky|skipped)", max_lines = 60 },
+  { start = "^\\s*FAIL\\s", until = "^\\s*(FAIL|✓|Test Files)\\s|^⎯", max_lines = 40 },
+  { start = "^\\s*❯\\s", until = "^\\s*❯\\s|^\\s*Test Files", max_lines = 40 },
 ]
 max_lines = 180
 on_empty = "js quality: completed"
@@ -5453,26 +9103,75 @@ keep_lines_matching = [
 max_lines = 180
 on_empty = "kubectl: no relevant warnings"
 
+# ruby-prisma-debut
+# RSpec : l'échec est un en-tête numéroté, puis `expected:` / `got:` et le
+# cadre `# ./fichier.rb:ligne`. `got:` n'est pas un mot du filtre ligne à
+# ligne. `FF` et le chronomètre de chargement ne sont pas des faits.
 [[filters]]
-name = "aws"
-match_command = "^aws\\s+"
+name = "rspec"
+match_command = "^(rspec|bundle\\s+exec\\s+rspec|ruby\\s+-S\\s+rspec)(\\s|$)"
 strip_ansi = true
+strip_lines_matching = ["^\\s*$"]
+keep_block_after_matching = [
+  { start = "^\\s+\\d+\\) ", until = "^\\s+\\d+\\) |^Finished in |^Failed examples:|^\\d+ examples?", max_lines = 40 },
+]
 keep_lines_matching = [
-  "Error",
-  "ERROR",
-  "Failed",
-  "FAILED",
-  "Arn",
-  "Name",
-  "State",
-  "Status",
-  "FunctionName",
-  "InstanceId",
-  "StackName",
+  "^Failures:",
+  "^\\d+ examples?,",
+  "^Failed examples:",
+  "^rspec\\s+\\S+:\\d+",
+  "^Randomized with seed ",
+]
+max_lines = 160
+on_empty = "rspec: no examples"
+
+# Minitest : `N) Failure:` ou `N) Error:` puis `Classe#methode [fichier:ligne]`,
+# `Expected:` et `Actual:`. `--seed` fixe l'ordre des échecs. `# Running:`,
+# `FF` et le débit en runs/s ne sont pas des faits.
+[[filters]]
+name = "minitest"
+match_command = "^ruby\\b.*(?:minitest|_test\\.rb)(?:\\s|$)|^rake\\s+(?:test|minitest)\\b|^rails\\s+test\\b|^bundle\\s+exec\\s+(?:rake\\s+(?:test|minitest)\\b|rails\\s+test\\b|ruby\\b.*(?:minitest|_test\\.rb))"
+strip_ansi = true
+strip_lines_matching = ["^\\s*$"]
+keep_block_after_matching = [
+  { start = "^\\s+\\d+\\) (?:Failure|Error|Skipped):", until = "^\\s+\\d+\\) (?:Failure|Error|Skipped):|^\\d+ runs,", max_lines = 50 },
+]
+keep_lines_matching = [
+  "^Run options:",
+  "^\\d+ runs,",
+]
+max_lines = 160
+on_empty = "minitest: no runs"
+
+# Prisma (migrate, generate, validate). L'en-tête `Error:` / `error:` ou un
+# code P1xxx / P3xxx ouvre le bloc : le message et le cadre
+# `schema.prisma:ligne` ne portent pas un mot-clé sur chaque ligne. Le
+# préambule et « Prisma CLI Version » ne sont pas des faits.
+[[filters]]
+name = "prisma"
+match_command = "^(?:prisma|npx(?:\\s+(?:--yes|-y))?\\s+prisma|bunx\\s+prisma|npm\\s+exec\\s+prisma|pnpm\\s+(?:exec\\s+)?prisma|yarn\\s+(?:exec\\s+)?prisma)(?:\\s|$)"
+strip_ansi = true
+strip_lines_matching = ["^\\s*$"]
+keep_block_after_matching = [
+  { start = "^(?:Error|error)\\b|\\bP[13][0-9]{3}\\b", until = "^Prisma CLI Version\\b|^Environment variables loaded\\b", max_lines = 80 },
+]
+keep_lines_matching = [
+  "\\bP[13][0-9]{3}\\b",
+  "^Validation Error Count:",
+  "^\\[Context:",
+  "^Database error",
+  "^Migration name:",
+  "^\\s*-->",
+  "^\\s*\\d+\\s+\\|",
+  "^\\s*\\|",
+  "Generated Prisma Client",
+  "in sync with your schema",
+  "have been applied",
 ]
 max_lines = 180
-on_empty = "aws: completed"
-"#;
+on_empty = "prisma: completed"
+# ruby-prisma-fin
+"###;
 
 fn compress_batch(options: BatchOptions) -> Result<BatchReport> {
     let files = collect_batch_files(&options.paths, options.recursive, &options.extensions)?;
@@ -5651,6 +9350,7 @@ fn run_doctor(json_output: bool, store: Option<PathBuf>) -> Result<()> {
         store_ok,
         mcp_tools: vec![
             "lm_resizer_compress".to_string(),
+            "lm_resizer_tool_output".to_string(),
             "lm_resizer_retrieve".to_string(),
             "lm_resizer_stats".to_string(),
         ],
@@ -5811,6 +9511,21 @@ fn mcp_tools() -> Value {
             }
         },
         {
+            "name": "lm_resizer_tool_output",
+            "description": "Compress already captured output using the named command's filter; never execute that command.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "content": { "type": "string" },
+                    "command": { "type": "string" },
+                    "exit_code": { "type": "integer", "default": 0 },
+                    "raw_on_failure": { "type": "boolean", "default": false },
+                    "query": { "type": "string" }
+                },
+                "required": ["content", "command"]
+            }
+        },
+        {
             "name": "lm_resizer_retrieve",
             "description": "Retrieve original content by CCR hash.",
             "inputSchema": {
@@ -5841,20 +9556,57 @@ fn handle_mcp_tool_call(id: Value, params: Value, store_path: &Path) -> Value {
             let report = compress_text(content, query, store.as_ref())?;
             Ok(json!(report))
         }
+        "lm_resizer_tool_output" => {
+            let started = Instant::now();
+            let content = args
+                .get("content")
+                .and_then(Value::as_str)
+                .context("missing content")?;
+            let command = args
+                .get("command")
+                .and_then(Value::as_str)
+                .context("missing command")?;
+            let parts = split_shell_words(command).context("invalid command quoting")?;
+            if parts.is_empty() {
+                anyhow::bail!("empty command");
+            }
+            let exit_code = args.get("exit_code").and_then(Value::as_i64).unwrap_or(0);
+            let exit_code = i32::try_from(exit_code).context("exit_code out of range")?;
+            let raw_on_failure = args
+                .get("raw_on_failure")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let query = args.get("query").and_then(Value::as_str).unwrap_or("");
+            let store = open_store(Some(store_path.to_path_buf()))?;
+            let mut report = process_captured_output(
+                &parts,
+                content,
+                exit_code,
+                raw_on_failure,
+                query,
+                store.as_ref(),
+            )?;
+            attach_report_recovery(content, &mut report)?;
+            record_exec_history(&report, started.elapsed())?;
+            Ok(json!(report))
+        }
         "lm_resizer_retrieve" => {
             let hash = args
                 .get("hash")
                 .and_then(Value::as_str)
                 .context("missing hash")?;
             let store = open_store(Some(store_path.to_path_buf()))?;
-            let content = store
-                .get(hash)
-                .with_context(|| format!("CCR entry not found: {hash}"))?;
+            let (hash, content) = get_ccr_entry(store.as_ref(), hash)?;
             Ok(json!({ "hash": hash, "content": content }))
         }
         "lm_resizer_stats" => {
             let store = open_store(Some(store_path.to_path_buf()))?;
-            Ok(json!({ "entries": store.len(), "empty": store.is_empty() }))
+            Ok(json!({
+                "entries": store.len(), "empty": store.is_empty(),
+                "exec_history": summarize_exec_history()?,
+                "retrieval_feedback": summarize_retrieval_feedback()?,
+                "proxy_history": summarize_proxy_history()?,
+            }))
         }
         _ => Err(anyhow::anyhow!("unknown tool: {name}")),
     })();
@@ -5864,6 +9616,8 @@ fn handle_mcp_tool_call(id: Value, params: Value, store_path: &Path) -> Value {
             "jsonrpc": "2.0",
             "id": id,
             "result": {
+                "isError": name == "lm_resizer_tool_output"
+                    && payload["exit_code"].as_i64().is_some_and(|code| code != 0),
                 "content": [{
                     "type": "text",
                     "text": serde_json::to_string_pretty(&payload).unwrap_or_else(|_| payload.to_string())
@@ -5925,6 +9679,119 @@ fn install_mcp(
             anyhow::bail!("unsupported client '{other}'. Use claude, codex, cursor, vscode, or all")
         }
     }
+}
+
+/// Inverse d'[`install_mcp`] : retire la seule entrée `lm-resizer` (table `mcp_servers.lm_resizer`
+/// pour Codex) et garde le reste du fichier ; un fichier qui ne contient plus rien est supprimé.
+fn uninstall_mcp(client: &str, scope: &str, project_dir: Option<PathBuf>) -> Result<()> {
+    let project_dir = project_dir.unwrap_or(std::env::current_dir()?);
+    // `all` : les deux portées. Codex n'a que la portée globale, VS Code que la portée projet.
+    if scope == "all" {
+        return match client {
+            "codex" => uninstall_codex(),
+            "vscode" | "vs-code" => uninstall_mcp(client, "project", Some(project_dir)),
+            _ => {
+                uninstall_mcp(client, "project", Some(project_dir.clone()))?;
+                uninstall_mcp(client, "global", Some(project_dir))
+            }
+        };
+    }
+    match client {
+        "claude" | "claude-code" => uninstall_json_mcp(scope, ClientConfig::Claude, &project_dir),
+        "codex" => {
+            if scope != "global" {
+                anyhow::bail!("Codex MCP config is user-scoped; use --client codex --scope global");
+            }
+            uninstall_codex()
+        }
+        "cursor" => uninstall_json_mcp(scope, ClientConfig::Cursor, &project_dir),
+        "vscode" | "vs-code" => uninstall_json_mcp(scope, ClientConfig::VsCode, &project_dir),
+        "all" => {
+            uninstall_json_mcp(scope, ClientConfig::Claude, &project_dir)?;
+            uninstall_codex()?;
+            uninstall_json_mcp(scope, ClientConfig::Cursor, &project_dir)?;
+            if scope == "global" {
+                println!("VS Code MCP config is project-scoped only: nothing to remove globally");
+                Ok(())
+            } else {
+                uninstall_json_mcp(scope, ClientConfig::VsCode, &project_dir)
+            }
+        }
+        other => {
+            anyhow::bail!("unsupported client '{other}'. Use claude, codex, cursor, vscode, or all")
+        }
+    }
+}
+
+fn uninstall_json_mcp(scope: &str, client: ClientConfig, project_dir: &Path) -> Result<()> {
+    let config_path = client.path(scope, project_dir)?;
+    if !config_path.exists() {
+        println!(
+            "No {} MCP config at {}",
+            client.name(),
+            config_path.display()
+        );
+        return Ok(());
+    }
+    let mut config: Value = serde_json::from_str(&std::fs::read_to_string(&config_path)?)
+        .with_context(|| format!("invalid JSON in {}", config_path.display()))?;
+    let root_key = client.root_key();
+    let removed = config
+        .get_mut(root_key)
+        .and_then(Value::as_object_mut)
+        .and_then(|servers| servers.remove("lm-resizer"))
+        .is_some();
+    if !removed {
+        println!(
+            "No lm-resizer MCP server in {} config at {}",
+            client.name(),
+            config_path.display()
+        );
+        return Ok(());
+    }
+    if config
+        .get(root_key)
+        .and_then(Value::as_object)
+        .is_some_and(serde_json::Map::is_empty)
+    {
+        if let Some(map) = config.as_object_mut() {
+            map.remove(root_key);
+        }
+    }
+    if config.as_object().is_some_and(serde_json::Map::is_empty) {
+        std::fs::remove_file(&config_path)?;
+        if let Some(parent) = config_path.parent().filter(|dir| dir != &project_dir) {
+            let _ = std::fs::remove_dir(parent);
+        }
+    } else {
+        std::fs::write(&config_path, serde_json::to_string_pretty(&config)?)?;
+    }
+    println!(
+        "Removed {} MCP server from {}",
+        client.name(),
+        config_path.display()
+    );
+    Ok(())
+}
+
+fn uninstall_codex() -> Result<()> {
+    let config_path = codex_home_dir()?.join("config.toml");
+    secure_config_target(&config_path)?;
+    if !config_path.exists() {
+        println!("No Codex MCP config at {}", config_path.display());
+        return Ok(());
+    }
+    let existing = std::fs::read_to_string(&config_path)?;
+    let mut content = remove_toml_table(&existing, "mcp_servers.lm_resizer")?;
+    trim_blank_suffix(&mut content);
+    if content.trim().is_empty() {
+        std::fs::remove_file(&config_path)?;
+    } else {
+        content.push('\n');
+        write_private_config_atomic(&config_path, content.as_bytes())?;
+    }
+    println!("Removed Codex MCP server from {}", config_path.display());
+    Ok(())
 }
 
 #[derive(Clone, Copy)]
@@ -6008,15 +9875,16 @@ fn install_codex(scope: &str, exe_path: &str, store: Option<PathBuf>) -> Result<
     }
     let config_path = codex_home_dir()?.join("config.toml");
     if let Some(parent) = config_path.parent() {
-        std::fs::create_dir_all(parent)?;
+        create_private_dir_all(parent)?;
     }
+    secure_config_target(&config_path)?;
     let existing = if config_path.exists() {
         std::fs::read_to_string(&config_path)?
     } else {
         String::new()
     };
     let next = build_codex_mcp_config(&existing, exe_path, store)?;
-    std::fs::write(&config_path, next)?;
+    write_private_config_atomic(&config_path, next.as_bytes())?;
     println!("Configured Codex MCP server at {}", config_path.display());
     Ok(())
 }
@@ -6035,7 +9903,7 @@ fn build_codex_mcp_config(
     exe_path: &str,
     store: Option<PathBuf>,
 ) -> Result<String> {
-    let mut content = remove_toml_table(existing, "mcp_servers.lm_resizer");
+    let mut content = remove_toml_table(existing, "mcp_servers.lm_resizer")?;
     trim_blank_suffix(&mut content);
     if !content.is_empty() {
         content.push_str("\n\n");
@@ -6052,24 +9920,25 @@ fn build_codex_mcp_config(
     Ok(content)
 }
 
-fn remove_toml_table(existing: &str, table_name: &str) -> String {
-    let header = format!("[{table_name}]");
-    let mut out = Vec::new();
-    let mut skipping = false;
-    for line in existing.lines() {
-        let trimmed = line.trim();
-        if trimmed == header {
-            skipping = true;
-            continue;
+fn remove_toml_table(existing: &str, table_name: &str) -> Result<String> {
+    // Parse TOML rather than interpreting lines inside comments or multiline strings.
+    let mut doc = existing.parse::<toml_edit::DocumentMut>()?;
+    let mut parts = table_name.split('.').peekable();
+    let mut table: &mut dyn toml_edit::TableLike = doc.as_table_mut();
+    while let Some(part) = parts.next() {
+        if parts.peek().is_none() {
+            table.remove(part);
+            break;
         }
-        if skipping && trimmed.starts_with('[') && trimmed.ends_with(']') {
-            skipping = false;
-        }
-        if !skipping {
-            out.push(line);
-        }
+        let Some(child) = table
+            .get_mut(part)
+            .and_then(|item| item.as_table_like_mut())
+        else {
+            break;
+        };
+        table = child;
     }
-    out.join("\n")
+    Ok(doc.to_string())
 }
 
 fn trim_blank_suffix(content: &mut String) {
@@ -6092,6 +9961,7 @@ fn codex_home_dir() -> Result<PathBuf> {
     Ok(home_dir()?.join(".codex"))
 }
 
+#[allow(clippy::too_many_arguments)] // Mirrors the CLI arguments at this boundary.
 async fn wrap_agent(
     agent: String,
     args: Vec<String>,
@@ -6101,9 +9971,10 @@ async fn wrap_agent(
     provider: ProviderKind,
     store: Option<PathBuf>,
     timeout_sec: Option<u64>,
+    allow_non_loopback: bool,
 ) -> Result<()> {
     let proxy_url = format!("http://{bind}");
-    let mut proxy = spawn_proxy(bind, upstream, api_key, provider, store)?;
+    let mut proxy = spawn_proxy(bind, upstream, api_key, provider, store, allow_non_loopback)?;
     if let Err(err) = wait_for_proxy(&proxy_url).await {
         let _ = proxy.kill();
         return Err(err);
@@ -6150,24 +10021,102 @@ fn spawn_proxy(
     api_key: Option<String>,
     provider: ProviderKind,
     store: Option<PathBuf>,
+    allow_non_loopback: bool,
 ) -> Result<Child> {
     let exe = std::env::current_exe().context("could not resolve current executable")?;
-    let mut cmd = Command::new(exe);
-    cmd.arg("serve").arg("--bind").arg(bind.to_string());
-    if let Some(upstream) = upstream {
-        cmd.arg("--upstream").arg(upstream);
-    }
-    if let Some(api_key) = api_key {
-        cmd.arg("--api-key").arg(api_key);
-    }
-    cmd.arg("--provider").arg(provider_label(provider));
-    if let Some(store) = store {
-        cmd.arg("--store").arg(store);
-    }
+    let mut cmd = proxy_command(
+        &exe,
+        bind,
+        upstream,
+        api_key,
+        provider,
+        store,
+        allow_non_loopback,
+    );
     cmd.stdin(Stdio::null());
     cmd.stdout(Stdio::null());
     cmd.stderr(Stdio::null());
     cmd.spawn().context("failed to start lm-resizer proxy")
+}
+
+/// Ligne de commande du proxy lancé par `wrap`. La clé d'API n'y figure jamais : `/proc/<pid>/cmdline`
+/// est lisible par tous les comptes locaux, `/proc/<pid>/environ` seulement par le propriétaire.
+/// Le fils la reçoit par `LM_RESIZER_API_KEY`, que `serve` lit déjà.
+fn proxy_command(
+    exe: &Path,
+    bind: SocketAddr,
+    upstream: Option<String>,
+    api_key: Option<String>,
+    provider: ProviderKind,
+    store: Option<PathBuf>,
+    allow_non_loopback: bool,
+) -> Command {
+    let mut cmd = Command::new(exe);
+    cmd.arg("serve").arg("--bind").arg(bind.to_string());
+    if allow_non_loopback {
+        cmd.arg("--allow-non-loopback");
+    }
+    if let Some(upstream) = upstream {
+        cmd.arg("--upstream").arg(upstream);
+    }
+    match api_key {
+        Some(api_key) => {
+            cmd.env("LM_RESIZER_API_KEY", api_key);
+        }
+        None => {
+            cmd.env_remove("LM_RESIZER_API_KEY");
+        }
+    }
+    // Le fichier de clé a déjà été lu par le parent ; le fils n'a pas à le relire.
+    cmd.env_remove("LM_RESIZER_API_KEY_FILE");
+    cmd.arg("--provider").arg(provider_label(provider));
+    if let Some(store) = store {
+        cmd.arg("--store").arg(store);
+    }
+    cmd
+}
+
+/// Clé d'API : `--api-key-file` l'emporte sur `--api-key` / `LM_RESIZER_API_KEY`. Le fichier
+/// doit rester privé (0600) ; sa première ligne est la clé.
+fn resolve_api_key(api_key: Option<String>, file: Option<PathBuf>) -> Result<Option<String>> {
+    let Some(file) = file else {
+        return Ok(api_key);
+    };
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&file)
+            .with_context(|| format!("cannot read API key file {}", file.display()))?
+            .permissions()
+            .mode();
+        if mode & 0o077 != 0 {
+            anyhow::bail!(
+                "API key file {} is accessible to other accounts (mode {:04o}); run `chmod 600 {}`",
+                file.display(),
+                mode & 0o7777,
+                file.display()
+            );
+        }
+    }
+    let text = std::fs::read_to_string(&file)
+        .with_context(|| format!("cannot read API key file {}", file.display()))?;
+    let key = text.lines().next().unwrap_or("").trim().to_string();
+    anyhow::ensure!(!key.is_empty(), "API key file {} is empty", file.display());
+    Ok(Some(key))
+}
+
+/// Une clé donnée par `--api-key` reste dans la ligne de commande de CE processus, donc visible
+/// par `ps` : le signaler plutôt que de laisser croire que l'aide masque aussi la ligne de commande.
+fn warn_if_api_key_on_command_line() {
+    let given = std::env::args_os().skip(1).any(|arg| {
+        arg.to_str()
+            .is_some_and(|a| a == "--api-key" || a.starts_with("--api-key="))
+    });
+    if given {
+        eprintln!(
+            "lm-resizer: --api-key est visible par tous les comptes locaux (ps, /proc). Préférez LM_RESIZER_API_KEY ou --api-key-file."
+        );
+    }
 }
 
 async fn wait_for_proxy(proxy_url: &str) -> Result<()> {
@@ -6234,12 +10183,29 @@ fn resolve_command_path(command: &str) -> Option<PathBuf> {
     for dir in std::env::split_paths(&path_var) {
         for ext in &extensions {
             let candidate = dir.join(format!("{command}{ext}"));
-            if candidate.is_file() {
+            if candidate.is_file() && program_is_executable(&candidate) {
                 return Some(candidate);
             }
         }
     }
     None
+}
+
+fn program_is_executable(path: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        rustix::fs::accessat(
+            rustix::fs::CWD,
+            path,
+            rustix::fs::Access::EXEC_OK,
+            rustix::fs::AtFlags::EACCESS,
+        )
+        .is_ok()
+    }
+    #[cfg(not(unix))]
+    {
+        path.is_file()
+    }
 }
 
 fn command_extensions(command: &str) -> Vec<String> {
@@ -6275,15 +10241,23 @@ async fn run_http(
     provider: ProviderKind,
     store: Option<PathBuf>,
     dashboard_enabled: bool,
+    allow_non_loopback: bool,
 ) -> Result<()> {
-    let state = AppState {
+    let state = Arc::new(AppState {
         store_path: store.unwrap_or(default_store_path()?),
         upstream,
         api_key,
         provider,
-        client: Client::new(),
+        // Jamais de redirection : l'amont choisirait l'hôte qui reçoit `x-api-key`, que
+        // reqwest ne retire pas quand l'origine change (audit du 08/10/2026).
+        client: Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()?,
         dashboard_enabled,
-    };
+        // Hors boucle locale explicitement voulue, les noms d'hôte légitimes sont inconnus.
+        host_guard: (!allow_non_loopback).then_some(bind),
+        bind,
+    });
     let app = Router::new()
         .route("/health", get(|| async { Json(json!({"ok": true})) }))
         .route("/compress", post(http_compress))
@@ -6310,12 +10284,126 @@ async fn run_http(
             "/v1beta/projects/:project/locations/:location/publishers/:publisher/models/*model_method",
             post(http_provider_original_uri),
         )
-        .with_state(Arc::new(state));
+        .layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            require_local_host,
+        ))
+        .layer(axum::extract::DefaultBodyLimit::max(PROXY_MAX_REQUEST_BODY_BYTES))
+        .with_state(state);
 
     let listener = tokio::net::TcpListener::bind(bind).await?;
     println!("lm-resizer listening on http://{bind}");
     axum::serve(listener, app).await?;
     Ok(())
+}
+
+fn ensure_loopback_bind(bind: SocketAddr, allow_non_loopback: bool) -> Result<()> {
+    if bind.ip().is_loopback() || allow_non_loopback {
+        return Ok(());
+    }
+    anyhow::bail!(
+        "refusing to listen on {bind}: the proxy has no client authentication, so anyone who can reach it can spend the upstream API key; use a loopback address or pass --allow-non-loopback"
+    )
+}
+
+/// Nom d'hôte d'un en-tête `Host` (sans port, crochets d'IPv6 retirés).
+fn host_name(value: &str) -> &str {
+    let value = value.trim();
+    if let Some(rest) = value.strip_prefix('[') {
+        return rest.split(']').next().unwrap_or(rest);
+    }
+    value.rsplit_once(':').map_or(value, |(host, port)| {
+        if port.chars().all(|c| c.is_ascii_digit()) {
+            host
+        } else {
+            value
+        }
+    })
+}
+
+/// `Origin` désigne le proxy lui-même : `http`, port et adresse d'écoute
+/// exacte. Une autre adresse de boucle locale sur le même port est un autre service (contre-revue
+/// du 21/10/2026) ; `null` (iframe sandboxée, fichier local) n'est jamais le proxy.
+fn is_own_origin(origin: &axum::http::HeaderValue, bind: SocketAddr) -> bool {
+    let Some(uri) = origin
+        .to_str()
+        .ok()
+        .and_then(|origin| origin.parse::<axum::http::Uri>().ok())
+    else {
+        return false;
+    };
+    uri.scheme_str() == Some("http")
+        && uri.port_u16() == Some(bind.port())
+        && uri.host().is_some_and(|host| {
+            let name = host
+                .trim_start_matches('[')
+                .trim_end_matches(']')
+                .to_ascii_lowercase();
+            name.parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip == bind.ip())
+        })
+}
+
+/// Requête qu'un navigateur envoie pour le compte d'une page d'une autre origine : `Origin`
+/// présent et étranger (envoyé sur tout POST inter-origines et toute montée WebSocket), ou
+/// `Sec-Fetch-Site: cross-site|same-site`. Les agents, SDK et curl n'envoient ni l'un ni l'autre ;
+/// `Sec-Fetch-Site: none` est une adresse tapée ou un favori, voulus par l'utilisateur.
+fn is_foreign_browser_request(headers: &axum::http::HeaderMap, bind: SocketAddr) -> bool {
+    let foreign_origin = headers
+        .get(axum::http::header::ORIGIN)
+        .is_some_and(|origin| !is_own_origin(origin, bind));
+    let foreign_site = headers
+        .get("sec-fetch-site")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|site| {
+            site.eq_ignore_ascii_case("cross-site") || site.eq_ignore_ascii_case("same-site")
+        });
+    foreign_origin || foreign_site
+}
+
+/// Refuse (403) une requête qu'une page web d'une autre origine fait envoyer au navigateur : elle
+/// vise `http://127.0.0.1:<port>`, donc `Host` est local, et partirait chez le fournisseur avec la
+/// clé du proxy (audit de sécurité du 21/10/2026, C1). Refuse aussi (421) une requête dont `Host`
+/// n'est pas la boucle locale ou l'adresse d'écoute : une page web qui rebinde son nom DNS vers
+/// 127.0.0.1 joindrait sinon le proxy depuis le navigateur. Toutes les routes passent ici, montée
+/// WebSocket comprise.
+async fn require_local_host(
+    State(state): State<Arc<AppState>>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    if is_foreign_browser_request(request.headers(), state.bind) {
+        return (
+            axum::http::StatusCode::FORBIDDEN,
+            Json(json!({"error": "cross-origin request refused: web pages cannot use this proxy"})),
+        )
+            .into_response();
+    }
+    let Some(bind) = state.host_guard else {
+        return next.run(request).await;
+    };
+    let host = request
+        .headers()
+        .get(axum::http::header::HOST)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_owned)
+        .or_else(|| request.uri().authority().map(|a| a.to_string()));
+    let allowed = host.as_deref().is_none_or(|host| {
+        let name = host_name(host).to_ascii_lowercase();
+        name == "localhost" || name == bind.ip().to_string() || {
+            name.parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip.is_loopback())
+        }
+    });
+    if allowed {
+        next.run(request).await
+    } else {
+        (
+            axum::http::StatusCode::MISDIRECTED_REQUEST,
+            Json(json!({"error": "host not allowed: this proxy only answers on its loopback address"})),
+        )
+            .into_response()
+    }
 }
 
 async fn http_compress(
@@ -6335,18 +10423,19 @@ async fn http_retrieve(
     axum::extract::Path(hash): axum::extract::Path<String>,
 ) -> Result<Json<Value>, HttpError> {
     let store = open_store(Some(state.store_path.clone()))?;
-    let content = store
-        .get(&hash)
-        .with_context(|| format!("CCR entry not found: {hash}"))?;
+    let (hash, content) = get_ccr_entry(store.as_ref(), &hash)?;
     let _ = record_retrieval_feedback(&hash, content.len(), "http");
     Ok(Json(json!({ "hash": hash, "content": content })))
 }
 
 async fn http_stats(State(state): State<Arc<AppState>>) -> Result<Json<Value>, HttpError> {
     let store = open_store(Some(state.store_path.clone()))?;
-    Ok(Json(
-        json!({ "entries": store.len(), "empty": store.is_empty() }),
-    ))
+    Ok(Json(json!({
+        "entries": store.len(), "empty": store.is_empty(),
+        "exec_history": summarize_exec_history()?,
+        "retrieval_feedback": summarize_retrieval_feedback()?,
+        "proxy_history": summarize_proxy_history()?,
+    })))
 }
 
 async fn http_dashboard(State(state): State<Arc<AppState>>) -> Result<Response, HttpError> {
@@ -6376,7 +10465,15 @@ fn dashboard_html(entries: usize, empty: bool, exec_history: &Value) -> String {
         .and_then(Value::as_u64)
         .unwrap_or(0);
     let tokens_saved = exec_history
+        .get("tokens_saved")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
+    let legacy_estimate = exec_history
         .get("estimated_tokens_saved")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let unmeasured = exec_history
+        .get("unmeasured_commands")
         .and_then(Value::as_u64)
         .unwrap_or(0);
     format!(
@@ -6404,7 +10501,8 @@ code{{background:#eef2f7;padding:2px 5px;border-radius:4px}}
 <div class="card"><div>Store empty</div><div class="metric">{empty}</div></div>
 <div class="card"><div>Exec commands</div><div class="metric">{commands}</div></div>
 <div class="card"><div>Bytes saved</div><div class="metric">{bytes_saved}</div></div>
-<div class="card"><div>Est. tokens saved</div><div class="metric">{tokens_saved}</div></div>
+<div class="card"><div>Tokens saved (tiktoken-rs/o200k_base; measured)</div><div class="metric">{tokens_saved}</div></div>
+<div class="card"><div>Legacy estimated tokens saved (bytes / 4; {unmeasured} unmeasured commands)</div><div class="metric">{legacy_estimate}</div></div>
 </section>
 <p>JSON stats remain available at <code>/stats</code>.</p>
 </main>
@@ -6419,7 +10517,7 @@ async fn http_openai_chat_completions(
     body: Bytes,
 ) -> Result<Response, HttpError> {
     let body = proxy_body_to_json(&headers, &body)?;
-    proxy_or_preview(state, "/v1/chat/completions", body).await
+    proxy_or_preview(state, "/v1/chat/completions", body, &headers).await
 }
 
 async fn http_openai_responses(
@@ -6428,7 +10526,7 @@ async fn http_openai_responses(
     body: Bytes,
 ) -> Result<Response, HttpError> {
     let body = proxy_body_to_json(&headers, &body)?;
-    proxy_or_preview(state, "/v1/responses", body).await
+    proxy_or_preview(state, "/v1/responses", body, &headers).await
 }
 
 async fn http_anthropic_messages(
@@ -6437,7 +10535,7 @@ async fn http_anthropic_messages(
     body: Bytes,
 ) -> Result<Response, HttpError> {
     let body = proxy_body_to_json(&headers, &body)?;
-    proxy_or_preview(state, "/v1/messages", body).await
+    proxy_or_preview(state, "/v1/messages", body, &headers).await
 }
 
 async fn http_provider_original_uri(
@@ -6451,8 +10549,11 @@ async fn http_provider_original_uri(
         .map(|part| part.as_str())
         .unwrap_or_else(|| uri.path());
     match proxy_body_to_json(&headers, &body) {
-        Ok(body) => proxy_or_preview(state, path, body).await,
-        Err(err) if !is_json_like_content_type(&headers) => {
+        Ok(body) => proxy_or_preview(state, path, body, &headers).await,
+        Err(err)
+            if err.downcast_ref::<ProxyBodyLimit>().is_none()
+                && !is_json_like_content_type(&headers) =>
+        {
             proxy_raw_or_preview(state, path, headers, body, err.to_string()).await
         }
         Err(err) => Err(HttpError(err)),
@@ -6481,7 +10582,9 @@ async fn proxy_or_preview(
     state: Arc<AppState>,
     path: &str,
     mut body: Value,
+    headers: &HeaderMap,
 ) -> Result<Response, HttpError> {
+    let auth_mode = lm_resizer_core::auth_mode::classify(headers);
     let stream_requested = body.get("stream").and_then(Value::as_bool).unwrap_or(false)
         || is_streaming_proxy_path(path);
     let store = open_store(Some(state.store_path.clone()))?;
@@ -6489,14 +10592,22 @@ async fn proxy_or_preview(
     // Provider-aware live-zone compression for the JSON chat/messages/responses
     // routes; fall back to the generic field-walk for everything else (Bedrock,
     // Vertex, /model/:id/invoke, unknown routes) or when the dispatcher errors.
-    if !try_live_zone_compress(path, &mut body, store.as_ref(), &mut stats) {
+    if auth_mode == lm_resizer_core::auth_mode::AuthMode::Payg
+        && !try_live_zone_compress_with_auth(
+            path,
+            &mut body,
+            store.as_ref(),
+            &mut stats,
+            auth_mode.into(),
+        )
+    {
         let pipeline = build_pipeline();
         compress_json_payload(&mut body, store.as_ref(), &pipeline, &mut stats)?;
     }
     stats.provider_cache_policy = provider_cache_policy(state.provider).to_string();
 
     if let Some(upstream) = &state.upstream {
-        let url = format!("{}{}", upstream.trim_end_matches('/'), path);
+        let url = upstream_request_url(upstream, path)?;
         let payload = serde_json::to_vec(&body)?;
         let mut req = state
             .client
@@ -6528,16 +10639,48 @@ async fn proxy_or_preview(
                 "x-lm-resizer-compression",
                 serde_json::to_string(&stats).unwrap_or_else(|_| "{}".to_string()),
             );
-            let stream = response.bytes_stream();
+            // Bytes go to the client untouched; usage events are read on the
+            // way and recorded when the stream ends — or when the client drops
+            // it, marked incomplete.
+            let provider_owned = provider_label(state.provider).to_string();
+            let path_owned = path.to_string();
+            let mut stats_for_record = stats.clone();
+            let status_code = status.as_u16();
+            let stream = provider_usage::UsageTap::new(
+                Box::pin(response.bytes_stream()),
+                Box::new(move |usage, _completed| {
+                    stats_for_record.provider_usage = usage;
+                    let _ = record_proxy_history(
+                        &provider_owned,
+                        &path_owned,
+                        &stats_for_record,
+                        Some(status_code),
+                    );
+                }),
+            );
             return builder
                 .body(Body::from_stream(stream))
                 .map_err(|err| HttpError(anyhow::anyhow!(err)));
         }
 
         let response_headers = response.headers().clone();
-        let response_bytes = response.bytes().await?;
-        let decoded_response = decode_http_body(&response_headers, &response_bytes)?;
+        let response_bytes = read_upstream_body_bounded(response).await?;
+        let decoded_response = decode_http_body_bounded(
+            &response_headers,
+            &response_bytes,
+            PROXY_MAX_UPSTREAM_BODY_BYTES,
+            true,
+        )?;
         let mut value = serde_json::from_slice::<Value>(&decoded_response)?;
+        // The provider's own `usage` stays where it is, untouched; a copy goes
+        // into our side record, clearly separated from any estimate.
+        stats.provider_usage = provider_usage::from_response(&value);
+        let _ = record_proxy_history(
+            provider_label(state.provider),
+            path,
+            &stats,
+            Some(status.as_u16()),
+        );
         if let Some(obj) = value.as_object_mut() {
             obj.insert(
                 "lm_resizer".to_string(),
@@ -6545,9 +10688,13 @@ async fn proxy_or_preview(
             );
         }
         if !status.is_success() {
-            return Err(HttpError(anyhow::anyhow!(
-                "upstream returned HTTP {status}: {value}"
-            )));
+            // Relay the provider's status and error body. Folding every
+            // upstream failure into a 400 hid what an agent must react to: a
+            // 401 (bad key), 429 (rate limit) or 529 (overloaded) are not the
+            // same failure, and none of them is a bad request from the client.
+            let code = axum::http::StatusCode::from_u16(status.as_u16())
+                .unwrap_or(axum::http::StatusCode::BAD_GATEWAY);
+            return Ok((code, Json(value)).into_response());
         }
         return Ok(Json(value).into_response());
     }
@@ -6576,7 +10723,7 @@ async fn proxy_raw_or_preview(
     parse_error: String,
 ) -> Result<Response, HttpError> {
     if let Some(upstream) = &state.upstream {
-        let url = format!("{}{}", upstream.trim_end_matches('/'), path);
+        let url = upstream_request_url(upstream, path)?;
         let mut req = state.client.post(url.clone()).body(body.clone());
         if let Some(content_type) = headers.get(reqwest::header::CONTENT_TYPE) {
             req = req.header(reqwest::header::CONTENT_TYPE, content_type.clone());
@@ -6736,6 +10883,45 @@ async fn websocket_bridge(
     let _ = upstream_tx.close().await;
 }
 
+fn validate_upstream_path(path: &str) -> Result<()> {
+    let mut decoded = path.split('?').next().unwrap_or("").as_bytes().to_vec();
+    loop {
+        if decoded.contains(&b'\\')
+            || decoded
+                .split(|b| *b == b'/')
+                .any(|s| s == b".." || s == b".")
+        {
+            anyhow::bail!("upstream path traversal is not allowed");
+        }
+        let mut next = Vec::with_capacity(decoded.len());
+        let mut i = 0;
+        while i < decoded.len() {
+            if decoded[i] == b'%' && i + 2 < decoded.len() {
+                if let (Some(a), Some(b)) = (
+                    (decoded[i + 1] as char).to_digit(16),
+                    (decoded[i + 2] as char).to_digit(16),
+                ) {
+                    next.push((a * 16 + b) as u8);
+                    i += 3;
+                    continue;
+                }
+            }
+            next.push(decoded[i]);
+            i += 1;
+        }
+        if next == decoded {
+            break;
+        }
+        decoded = next;
+    }
+    Ok(())
+}
+
+fn upstream_request_url(upstream: &str, path: &str) -> Result<String> {
+    validate_upstream_path(path)?;
+    Ok(format!("{}{}", upstream.trim_end_matches('/'), path))
+}
+
 fn websocket_upstream_url(upstream: &str, path: &str) -> Result<String> {
     let mut base = upstream.trim_end_matches('/').to_string();
     if base.starts_with("http://") {
@@ -6745,7 +10931,7 @@ fn websocket_upstream_url(upstream: &str, path: &str) -> Result<String> {
     } else if !base.starts_with("ws://") && !base.starts_with("wss://") {
         anyhow::bail!("WebSocket upstream must start with http://, https://, ws://, or wss://");
     }
-    Ok(format!("{base}{path}"))
+    upstream_request_url(&base, path)
 }
 
 fn websocket_connect_request(
@@ -6794,7 +10980,7 @@ fn axum_ws_to_tungstenite(message: WsMessage) -> Option<TungsteniteMessage> {
 fn tungstenite_to_axum_ws(message: TungsteniteMessage) -> Option<WsMessage> {
     match message {
         TungsteniteMessage::Text(text) => Some(WsMessage::Text(text)),
-        TungsteniteMessage::Binary(bytes) => Some(WsMessage::Binary(bytes.into())),
+        TungsteniteMessage::Binary(bytes) => Some(WsMessage::Binary(bytes)),
         TungsteniteMessage::Ping(bytes) => Some(WsMessage::Ping(bytes)),
         TungsteniteMessage::Pong(bytes) => Some(WsMessage::Pong(bytes)),
         TungsteniteMessage::Close(frame) => Some(WsMessage::Close(frame.map(|frame| {
@@ -6831,29 +11017,61 @@ fn websocket_error_message(path: &str, error: &str) -> String {
     .to_string()
 }
 
+const PROXY_MAX_REQUEST_BODY_BYTES: usize = 64 * 1024 * 1024;
+const PROXY_MAX_UPSTREAM_BODY_BYTES: usize = 128 * 1024 * 1024;
+
+#[derive(Debug)]
+struct ProxyBodyLimit {
+    upstream: bool,
+}
+impl std::fmt::Display for ProxyBodyLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} body exceeds size limit",
+            if self.upstream { "upstream" } else { "request" }
+        )
+    }
+}
+impl std::error::Error for ProxyBodyLimit {}
+
 fn decode_http_body(headers: &HeaderMap, body: &[u8]) -> Result<Vec<u8>> {
-    let Some(encoding) = headers
+    decode_http_body_bounded(headers, body, PROXY_MAX_REQUEST_BODY_BYTES, false)
+}
+
+fn decode_http_body_bounded(
+    headers: &HeaderMap,
+    body: &[u8],
+    limit: usize,
+    upstream: bool,
+) -> Result<Vec<u8>> {
+    let encoding = headers
         .get(reqwest::header::CONTENT_ENCODING)
         .and_then(|value| value.to_str().ok())
-    else {
-        return Ok(body.to_vec());
-    };
-    match encoding.trim().to_ascii_lowercase().as_str() {
-        "" | "identity" => Ok(body.to_vec()),
-        "gzip" | "x-gzip" => {
-            let mut decoder = GzDecoder::new(body);
-            let mut decoded = Vec::new();
-            decoder.read_to_end(&mut decoded)?;
-            Ok(decoded)
-        }
-        "deflate" => {
-            let mut decoder = ZlibDecoder::new(body);
-            let mut decoded = Vec::new();
-            decoder.read_to_end(&mut decoded)?;
-            Ok(decoded)
-        }
+        .unwrap_or("identity");
+    let reader: Box<dyn Read + '_> = match encoding.trim().to_ascii_lowercase().as_str() {
+        "" | "identity" => Box::new(body),
+        "gzip" | "x-gzip" => Box::new(GzDecoder::new(body)),
+        "deflate" => Box::new(ZlibDecoder::new(body)),
         other => anyhow::bail!("unsupported content-encoding: {other}"),
+    };
+    let mut decoded = Vec::new();
+    reader.take(limit as u64 + 1).read_to_end(&mut decoded)?;
+    if decoded.len() > limit {
+        return Err(ProxyBodyLimit { upstream }.into());
     }
+    Ok(decoded)
+}
+
+async fn read_upstream_body_bounded(mut response: reqwest::Response) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if chunk.len() > PROXY_MAX_UPSTREAM_BODY_BYTES.saturating_sub(bytes.len()) {
+            return Err(ProxyBodyLimit { upstream: true }.into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 
 async fn apply_provider_auth(
@@ -7303,18 +11521,41 @@ fn aws_sigv4_timestamp_from_unix(seconds: i64) -> (String, String) {
     (format!("{date}T{hour:02}{minute:02}{second:02}Z"), date)
 }
 
+// Gregorian years repeat every 400 years. Locate the cycle relative to the
+// Unix epoch, then walk its at most 400 years and twelve calendar months.
 fn civil_from_days(days_since_epoch: i64) -> (i64, i64, i64) {
-    let z = days_since_epoch + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = mp + if mp < 10 { 3 } else { -9 };
-    let year = y + if m <= 2 { 1 } else { 0 };
-    (year, m, d)
+    let mut year = 1970 + 400 * days_since_epoch.div_euclid(146_097);
+    let mut offset = days_since_epoch.rem_euclid(146_097);
+    let leap = |y: i64| y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+    loop {
+        let length = if leap(year) { 366 } else { 365 };
+        if offset < length {
+            break;
+        }
+        offset -= length;
+        year += 1;
+    }
+    let months = [
+        31,
+        if leap(year) { 29 } else { 28 },
+        31,
+        30,
+        31,
+        30,
+        31,
+        31,
+        30,
+        31,
+        30,
+        31,
+    ];
+    for (index, length) in months.into_iter().enumerate() {
+        if offset < length {
+            return (year, index as i64 + 1, offset + 1);
+        }
+        offset -= length;
+    }
+    unreachable!("day must belong to a calendar month")
 }
 
 async fn google_adc_access_token(client: &Client) -> Result<Option<String>> {
@@ -7515,7 +11756,7 @@ fn hex_lower(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-#[derive(Default, Debug, Serialize)]
+#[derive(Default, Debug, Clone, Serialize)]
 struct ProxyCompressionStats {
     fields_seen: usize,
     fields_compressed: usize,
@@ -7524,6 +11765,11 @@ struct ProxyCompressionStats {
     bytes_saved: usize,
     cache_keys: Vec<String>,
     provider_cache_policy: String,
+    /// What the provider itself reported in `usage`, verbatim and normalised.
+    /// Absent when there was no upstream, or the provider sent no usage.
+    /// Never derived from an estimate, never folded into one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    provider_usage: Option<provider_usage::ProviderUsage>,
 }
 
 fn provider_cache_policy(provider: ProviderKind) -> &'static str {
@@ -7588,11 +11834,22 @@ fn compress_json_payload(
 /// Returns `false` when the route has no live-zone dispatcher (Bedrock,
 /// Vertex, `/model/:id/invoke`, streaming, unknown) or the dispatcher errored,
 /// so the caller falls back to the generic field-walk compressor.
+#[cfg(test)]
 fn try_live_zone_compress(
     path: &str,
     body: &mut Value,
     store: &dyn CcrStore,
     stats: &mut ProxyCompressionStats,
+) -> bool {
+    try_live_zone_compress_with_auth(path, body, store, stats, AuthMode::Payg)
+}
+
+fn try_live_zone_compress_with_auth(
+    path: &str,
+    body: &mut Value,
+    store: &dyn CcrStore,
+    stats: &mut ProxyCompressionStats,
+    auth_mode: AuthMode,
 ) -> bool {
     let model = body
         .get("model")
@@ -7603,21 +11860,23 @@ fn try_live_zone_compress(
         Ok(bytes) => bytes,
         Err(_) => return false,
     };
-    // Auth-mode detection is not wired into the proxy yet (PR-F2); the
-    // dispatchers currently treat every request as `Payg`.
     let outcome = if path.ends_with("/v1/chat/completions") {
-        compress_openai_chat_live_zone(&original, AuthMode::Payg, &model)
-    } else if path.ends_with("/v1/responses") {
-        compress_openai_responses_live_zone(&original, AuthMode::Payg, &model)
-    } else if path.ends_with("/v1/messages") {
-        let frozen = compute_frozen_count(body);
-        compress_anthropic_live_zone_with_ccr(
+        lm_resizer_core::transforms::live_zone::compress_openai_chat_live_zone_with_ccr(
             &original,
-            frozen,
-            AuthMode::Payg,
+            auth_mode,
             &model,
             Some(store),
         )
+    } else if path.ends_with("/v1/responses") {
+        lm_resizer_core::transforms::live_zone::compress_openai_responses_live_zone_with_ccr(
+            &original,
+            auth_mode,
+            &model,
+            Some(store),
+        )
+    } else if path.ends_with("/v1/messages") {
+        let frozen = compute_frozen_count(body);
+        compress_anthropic_live_zone_with_ccr(&original, frozen, auth_mode, &model, Some(store))
     } else {
         return false;
     };
@@ -7716,7 +11975,11 @@ where
 
 impl axum::response::IntoResponse for HttpError {
     fn into_response(self) -> axum::response::Response {
-        let status = axum::http::StatusCode::BAD_REQUEST;
+        let status = match self.0.downcast_ref::<ProxyBodyLimit>() {
+            Some(ProxyBodyLimit { upstream: false }) => axum::http::StatusCode::PAYLOAD_TOO_LARGE,
+            Some(ProxyBodyLimit { upstream: true }) => axum::http::StatusCode::BAD_GATEWAY,
+            None => axum::http::StatusCode::BAD_REQUEST,
+        };
         let body = Json(json!({ "error": self.0.to_string() }));
         (status, body).into_response()
     }
@@ -7726,6 +11989,40 @@ impl axum::response::IntoResponse for HttpError {
 mod tests {
     use super::*;
     use lm_resizer_core::ccr::InMemoryCcrStore;
+
+    #[test]
+    fn powershell_hook_rewrites_the_actual_cmd_field() {
+        let event = json!({"tool_name":"exec_command", "tool_input":{"cmd":"git status", "shell":"powershell.exe", "description":"keep"}});
+        let result =
+            pretooluse_rewrite_json(&event, "C:\\program files\\lm-resizer.exe", "PreToolUse")
+                .unwrap();
+        let input = &result["hookSpecificOutput"]["updatedInput"];
+        assert_eq!(
+            input["cmd"],
+            "& 'C:\\program files\\lm-resizer.exe' exec -- git status"
+        );
+        assert!(input.get("command").is_none());
+        assert_eq!(input["description"], "keep");
+    }
+    #[test]
+    fn pipeline_guard_requires_stream_provenance_even_without_error_keywords() {
+        let before = "ordinary stdout\n[stderr]\nordinary stderr\n";
+        let after = "ordinary stdout\nordinary stderr\n";
+        assert_eq!(
+            first_lost_indispensable_line(before, after, "generic"),
+            Some("[stderr]")
+        );
+    }
+
+    #[test]
+    fn filter_git_status_keeps_untracked_file_named_use() {
+        let input = "On branch main\nUntracked files:\n  (use \"git add <file>...\" to include in what will be committed)\n\tuse cases.md\n\tuse-me.txt\n\nnothing added to commit but untracked files present (use \"git add\" to track)\n";
+        let filtered = command_views::filter(&["git".into(), "status".into()], input)
+            .unwrap()
+            .1;
+        assert!(filtered.contains("use cases.md"));
+        assert!(filtered.contains("use-me.txt"));
+    }
 
     #[test]
     fn codex_config_replaces_existing_table() {
@@ -7753,6 +12050,20 @@ command = "node"
     }
 
     #[test]
+    fn split_shell_words_keeps_empty_quoted_argument() {
+        assert_eq!(
+            split_shell_words("grep -rn \"\" src").unwrap(),
+            vec!["grep", "-rn", "", "src"]
+        );
+        let report = rewrite_shell_report("grep -rn \"\" src");
+        assert!(
+            report.rewritten.contains("grep -rn \"\" src"),
+            "Rewritten command does not contain empty quotes: {}",
+            report.rewritten
+        );
+    }
+
+    #[test]
     fn command_extensions_include_windows_cmd_variants() {
         let extensions = command_extensions("codex");
         if cfg!(windows) {
@@ -7768,22 +12079,134 @@ command = "node"
     }
 
     #[test]
-    fn exec_generic_filter_collapses_repeated_lines() {
-        let filtered = filter_generic("same\nsame\nsame\nnext\n", 20);
-        assert!(filtered.contains("same"));
-        assert!(filtered.contains("... previous line repeated 2 times"));
-        assert!(filtered.contains("next"));
+    fn indispensable_gate_matches_original_scan() {
+        // Reference the old scan: trim for listings/search, exact for diff.
+        let inputs = [
+            "",
+            "a\nb\n",
+            " a \n\tb\n\n",
+            "a\na\nb",
+            "é\r\n中\n",
+            "+x\n-y\n+++z\n---z\n",
+            "ERROR: fail\ncontext\n",
+        ];
+        for before in inputs {
+            for after in inputs {
+                for filter in [
+                    "listing",
+                    "search_results",
+                    "diff_summary",
+                    "git_show",
+                    "none",
+                ] {
+                    let reference = first_lost_failure_line(before, after).or_else(|| {
+                        if matches!(filter, "listing" | "search_results") {
+                            before
+                                .lines()
+                                .filter(|l| !l.trim().is_empty())
+                                .find(|l| !after.lines().any(|r| r.trim() == l.trim()))
+                        } else if matches!(filter, "diff_summary" | "git_show") {
+                            before.lines().find(|l| {
+                                ((l.starts_with('+') && !l.starts_with("+++"))
+                                    || (l.starts_with('-') && !l.starts_with("---")))
+                                    && !after.lines().any(|r| r == *l)
+                            })
+                        } else {
+                            None
+                        }
+                    });
+                    assert_eq!(
+                        first_lost_indispensable_line(before, after, filter),
+                        reference,
+                        "{filter}: {before:?} -> {after:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn exec_generic_filter_preserves_repeated_lines_visibly() {
+        let raw = "same\n".repeat(100) + "next\n";
+        let filtered = filter_generic(&raw);
+        assert_eq!(filtered, raw);
     }
 
     #[test]
     fn exec_search_filter_groups_matches_by_file() {
         let raw = "src/a.rs:1:match one\nsrc/a.rs:2:match two\nsrc/a.rs:3:match three\nsrc/b.rs:4:match four\n";
-        let filtered = filter_search_results(raw, 20, 2);
-        assert!(filtered.contains("src/a.rs: 3 matches"));
-        assert!(filtered.contains("src/b.rs: 1 matches"));
-        assert!(filtered.contains("src/a.rs:1:match one"));
-        assert!(!filtered.contains("src/a.rs:3:match three"));
-        assert!(filtered.contains("omitted 1 low-signal lines"));
+        let filtered = file_views::search(raw);
+        assert!(filtered.contains("[file] src/a.rs (3)"));
+        assert!(filtered.contains("[file] src/b.rs (1)"));
+        assert!(filtered.contains("1: match one"));
+        assert!(filtered.contains("3: match three"));
+        assert!(!filtered.contains("omitted"));
+    }
+
+    #[test]
+    fn exec_search_filter_context_before() {
+        let raw = "g/a.txt-1-before one\ng/a.txt:2:NEEDLE one\n";
+        let filtered = file_views::search(raw);
+
+        let pos_before = filtered.find("before one").expect("before one not found");
+        let pos_needle = filtered.find("NEEDLE one").expect("needle not found");
+
+        assert!(pos_before < pos_needle, "before should be before needle");
+
+        assert!(filtered.contains("g/a.txt:2:NEEDLE one"));
+        assert!(filtered.contains("g/a.txt-1-before one"));
+        assert!(filtered.contains("g/a.txt:2:NEEDLE one"));
+    }
+
+    #[test]
+    fn exec_search_filter_context_with_numeric_filename() {
+        let file = "docs/compression-native-2026-09-22.md";
+        let raw = format!("{file}-4-before-7-token\n{file}:5:NEEDLE\n{file}-6-after-8-token\n");
+        let filtered = file_views::search(&raw);
+
+        assert!(filtered.contains(&format!("{file}:5:NEEDLE")));
+        assert!(!filtered.contains("docs/compression-native: 0 matches"));
+        let before = filtered.find("-4-before-7-token").expect("before context");
+        let hit = filtered.find(":5:NEEDLE").expect("match");
+        let after = filtered.find("-6-after-8-token").expect("after context");
+        assert!(before < hit && hit < after);
+    }
+
+    #[test]
+    fn exec_search_filter_context_and_groups() {
+        let raw = "g/a.txt:2:NEEDLE one\ng/a.txt-3-after one\n--\ng/b.txt:2:NEEDLE two\ng/b.txt-3-after two\n";
+        let filtered = file_views::search(raw);
+
+        let pos_after_one = filtered.find("after one").expect("after one not found");
+        let pos_b_header = filtered.find("g/b.txt:").expect("b header not found");
+        let pos_after_two = filtered.find("after two").expect("after two not found");
+
+        assert!(
+            pos_after_one < pos_b_header,
+            "after one should be before b header"
+        );
+        assert!(
+            pos_b_header < pos_after_two,
+            "b header should be before after two"
+        );
+
+        assert!(filtered.contains("g/a.txt:2:NEEDLE one"));
+        assert!(filtered.contains("g/b.txt:2:NEEDLE two"));
+        assert!(filtered.contains("-3-after one"));
+        assert!(filtered.contains("-3-after two"));
+        assert!(filtered.contains("\n--\n"));
+        let pos_separator = filtered.find("\n--\n").expect("separator not found");
+        assert!(pos_after_one < pos_separator && pos_separator < pos_b_header);
+    }
+
+    #[test]
+    fn listing_filter_keeps_paths_after_previous_line_limit() {
+        let raw = (0..150)
+            .map(|n| format!("src/file-{n}.rs\n"))
+            .collect::<String>();
+        let output = filter_listing(&raw);
+        assert!(output.contains("src/file-149.rs"));
+        assert_eq!(output.lines().count(), 150);
     }
 
     #[test]
@@ -7854,22 +12277,22 @@ command = "node"
     fn exec_filter_dispatches_known_commands() {
         let (filter, _text) =
             filter_command_output(&["git".into(), "status".into()], "On branch main\n");
-        assert_eq!(filter, "git_status");
+        assert_eq!(filter, "native:git-status");
 
         let (filter, _text) =
             filter_command_output(&["cargo".into(), "test".into()], "test result: ok\n");
-        assert_eq!(filter, "cargo_test");
+        assert_eq!(filter, "lossless:test-output");
 
         let (filter, _text) =
             filter_command_output(&["rg".into(), "needle".into()], "src/main.rs:1:needle\n");
-        assert_eq!(filter, "search_results");
+        assert_eq!(filter, "native:grep");
     }
 
     #[test]
     fn rewrite_reports_supported_command() {
         let report = rewrite_command_report(&["git".into(), "status".into()]);
         assert!(report.supported);
-        assert_eq!(report.filter, "git_status");
+        assert_eq!(report.filter, "native:git-status");
         assert_eq!(
             report.rewritten.as_deref(),
             Some("lm-resizer exec -- git status")
@@ -7880,7 +12303,7 @@ command = "node"
     fn rewrite_leaves_generic_command_unsupported() {
         let report = rewrite_command_report(&["unknown-tool".into(), "arg".into()]);
         assert!(!report.supported);
-        assert_eq!(report.filter, "generic");
+        assert_eq!(report.filter, "lossless:generic");
         assert!(report.rewritten.is_none());
     }
 
@@ -7890,28 +12313,136 @@ command = "node"
         assert!(report.changed);
         assert_eq!(
             report.rewritten,
-            "lm-resizer exec -- cargo test && lm-resizer exec -- git status"
+            "cargo test && lm-resizer exec -- git status"
         );
-        assert_eq!(report.rewrites.len(), 2);
+        assert_eq!(report.rewrites.len(), 1);
     }
 
     #[test]
     fn rewrite_shell_preserves_redirect_suffix() {
+        // Renversé le 2026-10-04. Ce test figeait le défaut : il exigeait
+        // `lm-resizer exec -- git status > status.txt`. Le shell redirigeait alors
+        // la vue réduite dans le fichier (67 octets au lieu du diff, `git apply` cassé).
         let report = rewrite_shell_report("git status > status.txt");
-        assert_eq!(
-            report.rewritten,
-            "lm-resizer exec -- git status > status.txt"
-        );
+        assert!(!report.changed, "{}", report.rewritten);
+        assert!(report.rewrites.is_empty());
+        assert_eq!(report.rewritten, "git status > status.txt");
+    }
+
+    #[test]
+    fn rewrite_shell_handles_redirect_with_descriptor() {
+        // Renversé le 2026-10-04. L'ancien test recollait `2>`, `&>`, `>&` et le tube
+        // sur `lm-resizer exec`. Ces formes restent la commande d'origine.
+        // `git log &` n'est pas une redirection : la sortie va encore au terminal, il reste réécrit.
+        for command in [
+            "cargo test 2>&1 | tail -5",
+            "git status 2>/dev/null",
+            "git status 2>&1",
+            "git diff >out.txt 2>&1",
+            "git status &> /dev/null",
+            "git status >&2",
+        ] {
+            let report = rewrite_shell_report(command);
+            assert_eq!(report.rewritten, command, "ne doit pas réécrire {command}");
+            assert!(!report.changed);
+        }
+
+        let background = rewrite_shell_report("git log &");
+        assert_eq!(background.rewritten, "lm-resizer exec -- git log &");
     }
 
     #[test]
     fn rewrite_shell_does_not_rewrite_pipe_consumer() {
+        // Le producteur non plus : `grep` recevrait la vue réduite. Ancien gel :
+        // `lm-resizer exec -- git status | grep modified` (un seul segment réécrit).
         let report = rewrite_shell_report("git status | grep modified");
+        assert_eq!(report.rewritten, "git status | grep modified");
+        assert!(report.rewrites.is_empty());
+        assert!(!report.changed);
+    }
+
+    #[test]
+    fn rewrite_shell_leaves_captured_or_interactive_output_unchanged() {
+        // Doit échouer sur l'ancienne logique (suffixe recollé, producteur de tube réécrit).
+        for command in [
+            "git diff > p.diff",
+            "git diff >> p.diff",
+            "git status 2> err.txt",
+            "git status 2>> err.txt",
+            "git diff &> both.txt",
+            "git diff >out.txt 2>&1",
+            "git diff | tee p.diff",
+            "git diff | tee -a p.diff",
+            "git status | head -n 5",
+            "git diff |& tee p.diff",
+            "cat <<'EOF'",
+            "tee note.txt <<'EOF'",
+            "git apply <<'PATCH'",
+            "git status $(echo --short)",
+            "git log -1 --oneline `git rev-parse --short HEAD`",
+            "git diff --stat $(echo --numstat)",
+            "x=$(git status --short)",
+            "psql",
+            "psql -h localhost",
+            "git rebase -i HEAD",
+            "git -C /tmp rebase -i HEAD",
+            "git add -p",
+            "git add --patch",
+            "git commit",
+            "git mergetool",
+            "vim README",
+            "less README",
+            "docker exec -it box sh",
+            "ssh host",
+            "python",
+            "node",
+            "watch git status",
+        ] {
+            let report = rewrite_shell_report(command);
+            assert_eq!(
+                report.rewritten, command,
+                "sortie captée ou interactive réécrite: {command} -> {}",
+                report.rewritten
+            );
+            assert!(!report.changed);
+            assert!(
+                rewrite_command_for_hook(command, "/opt/lm").is_none(),
+                "le hook ne partage pas le refus: {command}"
+            );
+        }
+
+        // Apostrophes : `$(...)` est littéral, mais `shell_join` le remettrait entre
+        // guillemets doubles et en ferait une vraie substitution. On ne réécrit pas.
+        // Le hook, lui, recolle les octets d'origine : il peut envelopper.
+        let literal = rewrite_shell_report("git status '$(echo --short)'");
+        assert_eq!(literal.rewritten, "git status '$(echo --short)'");
         assert_eq!(
-            report.rewritten,
-            "lm-resizer exec -- git status | grep modified"
+            rewrite_command_for_hook("git status '$(echo --short)'", "/opt/lm").as_deref(),
+            Some("\"/opt/lm\" exec -- git status '$(echo --short)'")
         );
-        assert_eq!(report.rewrites.len(), 1);
+
+        // Segments sûrs d'une ligne mixte : seule la partie dont la sortie va au modèle.
+        let mixed = rewrite_shell_report("git status && git diff > p.diff");
+        assert_eq!(
+            mixed.rewritten,
+            "lm-resizer exec -- git status && git diff > p.diff"
+        );
+        let mixed_first = rewrite_shell_report("git diff > p.diff && git status");
+        assert_eq!(
+            mixed_first.rewritten,
+            "git diff > p.diff && lm-resizer exec -- git status"
+        );
+
+        // psql scripté et commande simple : toujours réécrits. Le hook enveloppe tel quel.
+        let scripted = rewrite_shell_report("psql -c 'select 1'");
+        // Les octets d'origine sont recollés : plus de re-citation en guillemets doubles.
+        assert_eq!(scripted.rewritten, "lm-resizer exec -- psql -c 'select 1'");
+        assert_eq!(
+            rewrite_command_for_hook("psql -c 'select 1'", "/opt/lm").as_deref(),
+            Some("\"/opt/lm\" exec -- psql -c 'select 1'")
+        );
+        let plain = rewrite_shell_report("git status");
+        assert_eq!(plain.rewritten, "lm-resizer exec -- git status");
     }
 
     #[test]
@@ -7923,6 +12454,543 @@ command = "node"
     }
 
     #[test]
+    fn captured_output_preserves_failure_and_recovers_raw_success() {
+        let store = InMemoryCcrStore::default();
+        let raw = "PASS [ 0.01s] app::ok\nFAIL [ 0.02s] app::bad\npanicked at src/lib.rs:42:9\nSummary: 1 failed\n";
+        let command = vec!["cargo".into(), "nextest".into(), "run".into()];
+        // Code 0 d'un lanceur de tests : la sortie passe intacte.
+        let success = process_captured_output(&command, raw, 0, false, "", &store).unwrap();
+        assert_eq!(success.filter, "lossless:test-output");
+        assert_eq!(success.output, raw);
+        let reduced = process_captured_output(&command, raw, 1, false, "", &store).unwrap();
+        assert_eq!(reduced.filter, "lossless:test-output");
+        assert_eq!(reduced.output, raw);
+        assert!(reduced.output.contains("app::bad"));
+        assert!(reduced.output.contains("src/lib.rs:42:9"));
+        if reduced.output != raw {
+            let key = reduced.cache_keys.last().expect("raw recovery key");
+            assert_eq!(store.get(key).as_deref(), Some(raw));
+        }
+        let failure = process_captured_output(&command, raw, 1, true, "", &store).unwrap();
+        assert_eq!(failure.filter, "raw_on_failure");
+        assert_eq!(failure.output, raw);
+    }
+
+    #[test]
+    fn empty_test_filter_cannot_erase_a_shell_failure() {
+        let store = InMemoryCcrStore::default();
+        let raw = "\n> @typescript/repo@0.0.0 test\n> hereby test\n\nsh: 1: hereby: not found\n";
+        let command = vec!["pnpm".into(), "test".into()];
+        let report = process_captured_output(&command, raw, 127, false, "", &store).unwrap();
+        assert!(report.output.contains("> hereby test"));
+        assert!(report.output.contains("sh: 1: hereby: not found"));
+        assert_eq!(report.exit_code, 127);
+    }
+
+    #[test]
+    fn mcp_tool_output_is_listed_and_filters_without_executing() {
+        let tools = mcp_tools();
+        let names: Vec<&str> = tools
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|tool| tool["name"].as_str())
+            .collect();
+        assert!(names.contains(&"lm_resizer_tool_output"));
+
+        let temp = tempfile::tempdir().unwrap();
+        let response = handle_mcp_tool_call(
+            json!(1),
+            json!({"name":"lm_resizer_tool_output","arguments":{
+                "command":"cargo test","content":"test result: ok. 2 passed; 0 failed; 0 ignored; finished in 0.01s\n"
+            }}),
+            &temp.path().join("ccr.sqlite"),
+        );
+        assert!(response.get("error").is_none(), "{response}");
+        let payload: Value =
+            serde_json::from_str(response["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(payload["command"], "cargo test");
+        assert!(payload["output"].as_str().unwrap().contains("2 passed"));
+
+        let failed = handle_mcp_tool_call(
+            json!(2),
+            json!({"name":"lm_resizer_tool_output","arguments":{
+                "command":"cargo test","content":"error: compilation failed\n","exit_code":1
+            }}),
+            &temp.path().join("ccr.sqlite"),
+        );
+        let failure: Value =
+            serde_json::from_str(failed["result"]["content"][0]["text"].as_str().unwrap()).unwrap();
+        assert!(failure["output"]
+            .as_str()
+            .unwrap()
+            .starts_with("[FAIL] Command failed (exit code: 1)\nerror: compilation failed\n"));
+
+        let misleading = handle_mcp_tool_call(
+            json!(3),
+            json!({"name":"lm_resizer_tool_output","arguments":{
+                "command":"unknown-tool","content":"progress\nall tests passed\nOK\n","exit_code":7
+            }}),
+            &temp.path().join("ccr.sqlite"),
+        );
+        let payload: Value =
+            serde_json::from_str(misleading["result"]["content"][0]["text"].as_str().unwrap())
+                .unwrap();
+        assert_eq!(misleading["result"]["isError"], true);
+        assert_eq!(payload["exit_code"], 7);
+        assert_eq!(payload["filter"], "lossless:generic");
+        assert!(payload["output"]
+            .as_str()
+            .unwrap()
+            .starts_with("[FAIL] Command failed (exit code: 7)\n"));
+    }
+
+    #[test]
+    fn image_reencoding_preserves_dimensions_and_high_contrast_marks() {
+        use image::GenericImageView;
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "lm-resizer-image-test-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let source = dir.join("source.jpg");
+        let output = dir.join("smaller.jpg");
+        let mut pixels = image::RgbImage::new(512, 512);
+        for y in 0..512 {
+            for x in 0..512 {
+                let value = if x % 40 < 5 { 0 } else { 255 };
+                pixels.put_pixel(x, y, image::Rgb([value, value, value]));
+            }
+        }
+        let mut encoded = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(pixels)
+            .write_to(&mut encoded, image::ImageOutputFormat::Jpeg(100))
+            .unwrap();
+        std::fs::write(&source, encoded.into_inner()).unwrap();
+        let smaller = encode_smaller_image(&source, &output, None, Some(80)).unwrap();
+        assert!(smaller.is_some());
+        let decoded = image::open(&output).unwrap();
+        assert_eq!(decoded.dimensions(), (512, 512));
+        assert!(decoded.get_pixel(2, 200).0[0] < 70);
+        assert!(decoded.get_pixel(20, 200).0[0] > 200);
+        assert!(describe_image(&output).unwrap().contains("near-grayscale"));
+        assert!(encode_smaller_image(&source, &output, None, Some(80)).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    fn cmd(words: &[&str]) -> Vec<String> {
+        words.iter().map(|w| w.to_string()).collect()
+    }
+
+    // Sortie réelle `dotnet test` (SDK 10.0.300, xUnit 2.9.3), abrégée.
+    const DOTNET_TEST_ECHEC: &str = "[xUnit.net 00:00:00.21]     Calc.Tests.CalculTests.Somme_grands [FAIL]\n  Failed Calc.Tests.CalculTests.Somme_grands [< 1 ms]\n  Error Message:\n   Assert.Equal() Failure: Values differ\nExpected: 300\nActual:   301\n  Stack Trace:\n     at Calc.Tests.CalculTests.Somme_grands() in /src/CalculTests.cs:line 22\n   at System.Reflection.MethodBaseInvoker.InterpretedInvoke_Method(Object obj, IntPtr* args)\n   at InvokeStub_CalculTests.Somme(Object, Span`1)\n  Passed Calc.Tests.CalculTests.Autre [1 ms]\nFailed!  - Failed:     1, Passed:    43, Skipped:     1, Total:    45\n";
+
+    #[test]
+    fn dotnet_test_garde_l_explication_de_l_echec_et_ecarte_les_cadres_du_runtime() {
+        let (filter, out) = route_command_filter(&cmd(&["dotnet", "test"]), DOTNET_TEST_ECHEC);
+        assert_eq!(filter, "toml:dotnet");
+        for attendu in [
+            "Expected: 300",
+            "Actual:   301",
+            "Assert.Equal() Failure",
+            "CalculTests.cs:line 22",
+            "Failed!  - Failed:     1",
+        ] {
+            assert!(out.contains(attendu), "{attendu} absent de:\n{out}");
+        }
+        assert!(!out.contains("System.Reflection"), "{out}");
+        assert!(!out.contains("InvokeStub_"), "{out}");
+    }
+
+    #[test]
+    fn dotnet_build_verbeux_ne_garde_pas_les_proprietes_qui_contiennent_error() {
+        let raw = "  TreatWarningsAsErrors = false\n  MSBuildWarningsAsErrors = \n/src/A.cs(12,56): error CS0103: The name 'x' does not exist\nBuild FAILED.\n    0 Warning(s)\n    1 Error(s)\n";
+        let (_, out) = route_command_filter(&cmd(&["dotnet", "build", "-v", "n"]), raw);
+        assert!(out.contains("error CS0103"));
+        assert!(out.contains("1 Error(s)"));
+        assert!(!out.contains("TreatWarningsAsErrors"), "{out}");
+    }
+
+    #[test]
+    fn playwright_garde_les_echecs_et_pas_les_reussites() {
+        let raw = "  ✓   1 tests/a.spec.js:4:3 › visible (10ms)\n  ✘   2 tests/a.spec.js:6:1 › total juste (5.0s)\n\n  1) tests/a.spec.js:6:1 › total juste ───\n\n    Error: expect(locator).toHaveText(expected) failed\n\n    Locator:  locator('#total')\n    Expected: \"42,90\"\n    Received: \"41,90\"\n       8 |   await expect(x).toHaveText('42,90');\n        at /p/tests/a.spec.js:8:40\n\n  1 failed\n  1 passed (9.1s)\n";
+        let (_, out) = route_command_filter(&cmd(&["playwright", "test"]), raw);
+        for attendu in [
+            "✘   2 tests/a.spec.js:6:1",
+            "Expected: \"42,90\"",
+            "Received: \"41,90\"",
+            "locator('#total')",
+            "a.spec.js:8:40",
+            "1 failed",
+            "1 passed",
+        ] {
+            assert!(out.contains(attendu), "{attendu} absent de:\n{out}");
+        }
+        assert!(!out.contains("✓"), "{out}");
+    }
+
+    /// Extrait du TRX réel du 23/09 (SDK 10.0.300, xUnit 2.9.3), pas une
+    /// reconstitution : nom, message, Expected/Actual, pile `fichier:ligne`.
+    const TRX_REEL: &str = r#"<?xml version="1.0" encoding="utf-8"?>
+<TestRun xmlns="http://microsoft.com/schemas/VisualStudio/TeamTest/2010">
+  <Results>
+    <UnitTestResult testName="Calc.Tests.CalculTests.Passe_01" outcome="Passed" />
+    <UnitTestResult testName="Calc.Tests.CalculTests.Liste_contient_element" outcome="Failed">
+      <Output><ErrorInfo>
+        <Message>Assert.Contains() Failure: Item not found in collection
+Collection: ["alpha", "beta"]
+Not found:  "gamma"</Message>
+        <StackTrace>   at Calc.Tests.CalculTests.Liste_contient_element() in /tmp/work/src/Calc.Tests/CalculTests.cs:line 32
+   at System.Reflection.MethodBaseInvoker.InvokeWithNoArgs(Object obj, BindingFlags invokeAttr)</StackTrace>
+      </ErrorInfo></Output>
+    </UnitTestResult>
+    <UnitTestResult testName="Calc.Tests.CalculTests.Somme_theorie(a: 200, b: 1, attendu: 201)" outcome="Failed">
+      <Output><ErrorInfo>
+        <Message>Assert.Equal() Failure: Values differ
+Expected: 201
+Actual:   202</Message>
+        <StackTrace>   at Calc.Tests.CalculTests.Somme_theorie(Int32 a, Int32 b, Int32 attendu) in /tmp/work/src/Calc.Tests/CalculTests.cs:line 26</StackTrace>
+      </ErrorInfo></Output>
+    </UnitTestResult>
+    <UnitTestResult testName="Calc.Tests.CalculTests.Division_par_zero_leve" outcome="Failed">
+      <Output><ErrorInfo>
+        <Message>System.DivideByZeroException : Attempted to divide by zero.</Message>
+        <StackTrace>   at Calc.Tests.Calcul.Diviser(Int32 a, Int32 b) in /tmp/work/src/Calc.Tests/CalculTests.cs:line 8
+   at Calc.Tests.CalculTests.Division_par_zero_leve() in /tmp/work/src/Calc.Tests/CalculTests.cs:line 20</StackTrace>
+      </ErrorInfo></Output>
+    </UnitTestResult>
+  </Results>
+  <ResultSummary outcome="Failed">
+    <Counters total="18" passed="13" failed="4" />
+  </ResultSummary>
+</TestRun>"#;
+
+    #[test]
+    fn trx_reel_garde_le_nom_le_message_et_la_pile() {
+        let (filter, out) = route_command_filter(&cmd(&["dotnet", "test"]), TRX_REEL);
+        assert_eq!(filter, "structured:trx");
+        for fact in [
+            "total=\"18\"",
+            "passed=\"13\"",
+            "failed=\"4\"",
+            "Calc.Tests.CalculTests.Liste_contient_element",
+            "Collection: [\"alpha\", \"beta\"]",
+            "Not found:  \"gamma\"",
+            "CalculTests.cs:line 32",
+            "Calc.Tests.CalculTests.Somme_theorie(a: 200, b: 1, attendu: 201)",
+            "Expected: 201",
+            "Actual:   202",
+            "CalculTests.cs:line 26",
+            "System.DivideByZeroException : Attempted to divide by zero.",
+            "CalculTests.cs:line 8",
+            "CalculTests.cs:line 20",
+        ] {
+            assert!(out.contains(fact), "{fact} absent de:\n{out}");
+        }
+        assert!(!out.contains("Passe_01"), "{out}");
+        assert!(!out.contains("MethodBaseInvoker"), "{out}");
+    }
+
+    #[test]
+    fn binlog_relie_par_le_chemin_bl_garde_code_et_colonne() {
+        let dir = std::env::temp_dir().join(format!("lm-binlog-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("build.binlog");
+        let bytes = binlog_minimal_cs0103();
+        std::fs::write(&path, &bytes).expect("écrire le binlog");
+        let (filter, out) = route_command_filter(
+            &cmd(&["dotnet", "build", &format!("-bl:{}", path.display())]),
+            "Build FAILED.\n",
+        );
+        assert_eq!(filter, "structured:binlog");
+        for fact in [
+            "CS0103",
+            "The name 'inconnu' does not exist in the current context",
+            "(2,19)",
+            "CS0219",
+            "(1,5)",
+        ] {
+            assert!(out.contains(fact), "{fact} absent de:\n{out}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    fn binlog_minimal_cs0103() -> Vec<u8> {
+        fn i32(buf: &mut Vec<u8>, value: i32) {
+            buf.extend(value.to_le_bytes());
+        }
+        fn i7(buf: &mut Vec<u8>, mut value: u32) {
+            loop {
+                let mut byte = (value & 0x7f) as u8;
+                value >>= 7;
+                if value != 0 {
+                    byte |= 0x80;
+                }
+                buf.push(byte);
+                if value == 0 {
+                    break;
+                }
+            }
+        }
+        fn string_rec(buf: &mut Vec<u8>, text: &str) {
+            i7(buf, 24);
+            i7(buf, text.len() as u32);
+            buf.extend(text.as_bytes());
+        }
+        fn diag(
+            buf: &mut Vec<u8>,
+            kind: u32,
+            message: u32,
+            code: u32,
+            file: u32,
+            line: u32,
+            col: u32,
+        ) {
+            let mut body = Vec::new();
+            i7(&mut body, 4);
+            i7(&mut body, message);
+            i7(&mut body, 2);
+            i7(&mut body, 1);
+            i7(&mut body, code);
+            i7(&mut body, file);
+            i7(&mut body, 13);
+            i7(&mut body, line);
+            i7(&mut body, col);
+            i7(buf, kind);
+            i7(buf, body.len() as u32);
+            buf.extend(body);
+        }
+        let mut buf = Vec::new();
+        i32(&mut buf, 25);
+        i32(&mut buf, 18);
+        string_rec(
+            &mut buf,
+            "The name 'inconnu' does not exist in the current context",
+        );
+        string_rec(&mut buf, "CS0103");
+        string_rec(&mut buf, "/tmp/work/src/BuildFail/Program.cs");
+        string_rec(&mut buf, "/tmp/work/src/BuildFail/BuildFail.csproj");
+        string_rec(
+            &mut buf,
+            "The variable 'jamaisUtilisee' is assigned but its value is never used",
+        );
+        string_rec(&mut buf, "CS0219");
+        diag(&mut buf, 9, 10, 11, 12, 2, 19);
+        diag(&mut buf, 10, 14, 15, 12, 1, 5);
+        i7(&mut buf, 0);
+        buf
+    }
+
+    #[test]
+    fn dotnet_format_json_garde_le_fichier_et_le_diagnostic() {
+        let raw = r#"[{"FilePath":"/tmp/work/src/FormatMe/Program.cs","FileChanges":[{"LineNumber":1,"CharNumber":15,"DiagnosticId":"WHITESPACE","FormatDescription":"Fix whitespace formatting. Insert '\\n'."},{"LineNumber":5,"CharNumber":28,"DiagnosticId":"WHITESPACE","FormatDescription":"Fix whitespace formatting. Delete 1 characters."}]}]"#;
+        let (filter, out) =
+            route_command_filter(&cmd(&["dotnet", "format", "--verify-no-changes"]), raw);
+        assert_eq!(filter, "structured:dotnet-format");
+        assert!(out.contains("/tmp/work/src/FormatMe/Program.cs(1,15): error WHITESPACE"));
+        assert!(out.contains("Delete 1 characters."));
+        assert!(out.contains("(5,28)"));
+    }
+
+    #[test]
+    fn dotnet_format_console_ecarte_le_bruit_des_analyseurs() {
+        let raw = "\
+Formatting code files in workspace '/tmp/work/src/FormatMe/FormatMe.csproj'.\n\
+Project FormatMe is using configuration from '/opt/dotnet/sdk/10.0.300/Sdks/Microsoft.NET.Sdk/analyzers/build/config/analysislevel_10_default.globalconfig'.\n\
+/tmp/work/src/FormatMe/Program.cs(1,15): error WHITESPACE: Fix whitespace formatting. Insert '\\n'. [/tmp/work/src/FormatMe/FormatMe.csproj]\n\
+/tmp/work/src/FormatMe/Program.cs(3,24): error WHITESPACE: Fix whitespace formatting. Delete 1 characters. [/tmp/work/src/FormatMe/FormatMe.csproj]\n\
+Running 154 analyzers on FormatMe.\n\
+Format complete in 2674ms.\n";
+        let (filter, out) =
+            route_command_filter(&cmd(&["dotnet", "format", "--verify-no-changes"]), raw);
+        assert_eq!(filter, "toml:dotnet-format");
+        assert!(out.contains("Program.cs(1,15): error WHITESPACE"));
+        assert!(out.contains("Delete 1 characters."));
+        assert!(!out.contains("Running 154 analyzers"), "{out}");
+        assert!(!out.contains("analysislevel"), "{out}");
+    }
+
+    #[test]
+    fn playwright_json_garde_expected_received_et_le_titre() {
+        let raw = r#"{"config":{"version":"1.60.0"},"stats":{"expected":12,"unexpected":2,"skipped":0,"flaky":0,"duration":8602.1},"suites":[{"title":"panier.spec.js","file":"panier.spec.js","specs":[
+            {"title":"article 3 visible","ok":true,"tests":[{"results":[{"status":"passed","errors":[]}]}]},
+            {"title":"le total est juste","ok":false,"file":"panier.spec.js","tests":[{"results":[{"status":"failed","error":{"message":"Error: expect(locator).toHaveText(expected) failed\nLocator: locator('#total')\nExpected: \"42,90 €\"\nReceived: \"41,90 €\"\n","stack":"at /tmp/pw/tests/panier.spec.js:11:40","location":{"file":"/tmp/pw/tests/panier.spec.js","line":11,"column":40}}}]}]},
+            {"title":"le bouton confirmer existe","ok":false,"file":"panier.spec.js","tests":[{"results":[{"status":"failed","error":{"message":"TimeoutError: locator.click: Timeout 1000ms exceeded.\n","location":{"file":"/tmp/pw/tests/panier.spec.js","line":15,"column":36}}}]}]}
+        ],"suites":[]}],"errors":[]}"#;
+        let (filter, out) =
+            route_command_filter(&cmd(&["playwright", "test", "--reporter=json"]), raw);
+        assert_eq!(filter, "structured:playwright-json");
+        for fact in [
+            "\"expected\": 12",
+            "\"unexpected\": 2",
+            "le total est juste",
+            "Expected: \"42,90 €\"",
+            "Received: \"41,90 €\"",
+            "locator('#total')",
+            "panier.spec.js:11:40",
+            "le bouton confirmer existe",
+            "TimeoutError: locator.click: Timeout 1000ms exceeded.",
+            "panier.spec.js:15:36",
+        ] {
+            assert!(out.contains(fact), "{fact} absent de:\n{out}");
+        }
+        assert!(!out.contains("article 3 visible"), "{out}");
+        assert!(
+            out.len() < raw.len() / 2,
+            "pas de réduction: {} -> {}",
+            raw.len(),
+            out.len()
+        );
+    }
+
+    #[test]
+    fn un_budget_de_lignes_ne_se_paie_jamais_avec_les_erreurs_de_fin_de_journal() {
+        let mut lines: Vec<String> = (0..300).map(|i| format!("setup step {i}")).collect();
+        lines.push("##[error]Process completed with exit code 1.".to_string());
+        let out = keep_signal_within(lines, 20, TruncateFrom::Tail, "t");
+        assert!(out.iter().any(|l| l.contains("##[error]Process completed")));
+        assert!(
+            out.iter()
+                .any(|l| l.contains("lignes omises par le filtre t")),
+            "troncature non annoncée"
+        );
+        assert!(out.len() <= 23);
+    }
+
+    #[test]
+    fn gh_run_log_garde_l_erreur_finale() {
+        let mut raw: String = (0..400)
+            .map(|i| {
+                format!(
+                    "build\tstep\t2026-09-22T10:00:{:02}Z npm ci line {i}\n",
+                    i % 60
+                )
+            })
+            .collect();
+        raw.push_str("build\tstep\t2026-09-22T10:07:00Z ##[error]AssertionError: expected [ +0, 1 ] to include null\n");
+        let (filter, out) =
+            route_command_filter(&cmd(&["gh", "run", "view", "1", "--log-failed"]), &raw);
+        assert_eq!(filter, "toml:gh-run-log");
+        assert!(out.contains("##[error]AssertionError"), "{out}");
+    }
+
+    #[test]
+    fn gh_run_log_garde_l_explication_qui_precede_le_error_final() {
+        let mut raw: String = (0..240)
+            .map(|i| {
+                format!(
+                    "build\tSetup\t2026-09-22T18:00:{:02}.0Z setup slot {i}\n",
+                    i % 60
+                )
+            })
+            .collect();
+        for l in [
+            "##[group]Run dotnet test --no-restore",
+            "  Failed PanierTests.AppliqueCoupon [12 ms]",
+            "  Error Message:",
+            "   Assert.Equal() Failure: Values differ",
+            "Expected: 19,90 €",
+            "Actual:   20,00 €",
+            "   at Revue.Tests.PanierTests.AppliqueCoupon() in /src/PanierTests.cs:line 44",
+            "##[endgroup]",
+        ] {
+            raw.push_str(&format!("build\tTests\t2026-09-22T18:04:01.0Z {l}\n"));
+        }
+        raw.push_str("build\tComplete\t2026-09-22T18:06:00.0Z ##[error]Process completed with exit code 1.\n");
+        let (_, out) = route_command_filter(&cmd(&["gh", "run", "view", "99", "--log"]), &raw);
+        for attendu in [
+            "Assert.Equal() Failure",
+            "Expected: 19,90 €",
+            "Actual:   20,00 €",
+            "PanierTests.cs:line 44",
+            "##[error]Process completed",
+        ] {
+            assert!(out.contains(attendu), "{attendu} absent de:\n{out}");
+        }
+        assert!(!out.contains("setup slot 100"), "bruit gardé:\n{out}");
+    }
+
+    #[test]
+    fn dotnet_garde_un_cadre_localise_meme_sous_microsoft() {
+        let raw = "  Failed Microsoft.Extensions.Logging.Tests.LoggerTests.WritesScope [3 ms]\n  Error Message:\n   Assert.Equal() Failure\nExpected: scope-ouvert\n  Stack Trace:\n     at Microsoft.Extensions.Logging.Tests.LoggerTests.WritesScope() in /src/LoggerTests.cs:line 40\n   at System.RuntimeMethodHandle.InvokeMethod(Object target, Void** arguments)\nFailed!  - Failed:     1, Passed:    0\n";
+        let (_, out) = route_command_filter(&cmd(&["dotnet", "test"]), raw);
+        assert!(out.contains("LoggerTests.cs:line 40"), "{out}");
+        assert!(!out.contains("RuntimeMethodHandle"), "{out}");
+    }
+
+    #[test]
+    fn la_cle_api_prise_dans_l_environnement_n_apparait_pas_dans_l_aide() {
+        use clap::CommandFactory;
+        let cli = Cli::command();
+        for sub in ["serve", "wrap"] {
+            let arg = cli
+                .find_subcommand(sub)
+                .unwrap()
+                .get_arguments()
+                .find(|a| a.get_id() == "api_key")
+                .unwrap();
+            assert!(
+                arg.is_hide_env_values_set(),
+                "{sub} --help afficherait la clé"
+            );
+        }
+    }
+
+    #[test]
+    fn compress_ne_perd_pas_les_erreurs_de_fin_de_journal() {
+        let mut raw = String::new();
+        for i in 0..400 {
+            raw.push_str(&format!(
+                "2026-09-22T10:00:00Z INFO step {} cache warm slot ok\n",
+                i % 7
+            ));
+        }
+        raw.push_str(
+            "2026-09-22T10:07:00Z ##[error]AssertionError: expected [ +0, 1 ] to include null\n",
+        );
+        for i in 0..50 {
+            raw.push_str(&format!(
+                "2026-09-22T10:08:00Z INFO cleanup {} done\n",
+                i % 5
+            ));
+        }
+        raw.push_str("##[error]Process completed with exit code 1.\n");
+        let store = InMemoryCcrStore::new();
+        let report = compress_text(&raw, "", &store).unwrap();
+        assert!(
+            report
+                .output
+                .contains("##[error]AssertionError: expected [ +0, 1 ] to include null"),
+            "{}",
+            report.output
+        );
+        assert!(report
+            .output
+            .contains("##[error]Process completed with exit code 1."));
+        assert!(report.output.len() <= raw.len());
+    }
+
+    #[test]
+    fn une_sortie_deja_filtree_par_native_n_est_pas_refiltree() {
+        let raw = "Failed Tests:\n  Calc.Tests.X\n    Expected: 201\n    Actual:   202\n";
+        let (filter, out) = route_command_filter(&cmd(&["lm-resizer", "dotnet", "test"]), raw);
+        assert_eq!(filter, "native_owned");
+        assert_eq!(out, raw);
+    }
+
+    #[test]
+    fn la_porte_des_diagnostics_voit_une_ligne_d_echec_perdue() {
+        let filtre = "npm ci ok\n##[error]Process completed with exit code 1.\n";
+        assert!(first_lost_failure_line(filtre, "npm ci ok\n[1 line omitted]").is_some());
+        assert!(first_lost_failure_line(filtre, filtre).is_none());
+    }
+
+    #[test]
     fn exec_toml_filter_keeps_matching_lines() {
         let def = TomlFilterDef {
             name: "sample".to_string(),
@@ -7930,6 +12998,7 @@ command = "node"
             strip_ansi: false,
             strip_lines_matching: Vec::new(),
             keep_lines_matching: vec!["error|warning".to_string()],
+            keep_block_after_matching: Vec::new(),
             replace: Vec::new(),
             truncate_lines_at: Some(20),
             head_lines: None,
@@ -8057,8 +13126,14 @@ unknown_action = true
 
     #[test]
     fn init_filters_writes_verifiable_template() {
-        let root =
-            std::env::temp_dir().join(format!("lm-resizer-filter-init-{}", std::process::id()));
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "lm-resizer-filter-init-{}-{nonce}",
+            std::process::id()
+        ));
         let path = root.join("filters.toml");
 
         let report = init_filter_file(&path, FilterProfile::Generic, false).unwrap();
@@ -8093,6 +13168,74 @@ unknown_action = true
             assert_eq!(verify.failed, 0, "profile {profile:?}");
             assert_eq!(verify.diagnostics.len(), 0, "profile {profile:?}");
         }
+    }
+
+    #[test]
+    fn sensitive_keys_cover_header_spellings_but_not_token_counters() {
+        // Audit du 08/10/2026 : `x-api-key` et `x-goog-api-key` restaient en clair.
+        for key in [
+            "x-api-key",
+            "X-Goog-Api-Key",
+            "api-key",
+            "api_key",
+            "apiKey",
+            "Authorization",
+            "proxy-authorization",
+            "x-amz-security-token",
+            "access_token",
+            "id_token",
+            "client_secret",
+            "x-webhook-secret",
+            "db_password",
+            "private_key",
+            "openai_api_key",
+            "aws_secret_access_key",
+            "credentials",
+        ] {
+            assert!(is_sensitive_key(key), "{key} devrait être masqué");
+        }
+        // Compteurs et champs ordinaires d'un fixture : à garder lisibles.
+        for key in [
+            "max_tokens",
+            "input_tokens",
+            "prompt_tokens",
+            "completion_tokens",
+            "total_tokens",
+            "cache_creation_input_tokens",
+            "model",
+            "content",
+            "role",
+            "stop_reason",
+            "tokenizer",
+            "authors",
+        ] {
+            assert!(!is_sensitive_key(key), "{key} ne devrait pas être masqué");
+        }
+    }
+
+    #[test]
+    fn sanitize_provider_fixture_redacts_header_style_keys() {
+        let root = tempfile::tempdir().unwrap();
+        let input = root.path().join("input.json");
+        let output = root.path().join("fixture.json");
+        std::fs::write(
+            &input,
+            serde_json::to_string(&json!({
+                "headers": {"x-api-key": "sk-fixture-1", "x-goog-api-key": "sk-fixture-2"},
+                "max_tokens": 64,
+                "usage": {"input_tokens": 12}
+            }))
+            .unwrap(),
+        )
+        .unwrap();
+        let report =
+            sanitize_provider_fixture(ProviderKind::Anthropic, &input, &output, 10).unwrap();
+        assert_eq!(report.redacted_fields, 2);
+        let text = std::fs::read_to_string(output).unwrap();
+        assert!(!text.contains("sk-fixture"), "{text}");
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["max_tokens"], 64);
+        assert_eq!(value["usage"]["input_tokens"], 12);
     }
 
     #[test]
@@ -8204,7 +13347,7 @@ expected = "error: bad\n"
             &["npm".into(), "install".into()],
             "Progress: resolved 100\nadded 12 packages\naudited 12 packages\n",
         );
-        assert_eq!(filter, "toml:package-install");
+        assert_eq!(filter, "native:packages");
         assert!(text.contains("added 12 packages"));
         assert!(!text.contains("Progress:"));
 
@@ -8218,15 +13361,34 @@ expected = "error: bad\n"
     }
 
     #[test]
-    fn exec_builtin_toml_filter_handles_make_errors() {
-        let (filter, text) = filter_command_output(
-            &["make".into()],
-            "cc main.c\nwarning: unused\nerror: failed\n",
+    fn exec_make_runs_user_recipes_and_returns_them_raw() {
+        // Une recette `make` peut lancer n'importe quoi (`git log --format=%s` compris) : brut.
+        let raw = "cc main.c\nwarning: unused\nerror: failed\n";
+        for command in [
+            vec!["make"],
+            vec!["make", "-j", "8", "build"],
+            vec!["gmake", "log"],
+            vec!["npm", "run", "hist"],
+            vec!["npm", "test"],
+            vec!["pnpm", "run", "build"],
+            vec!["yarn", "start"],
+            vec!["cargo", "run"],
+            vec!["uv", "run", "./script"],
+        ] {
+            let command: Vec<String> = command.iter().map(|s| s.to_string()).collect();
+            let (filter, text) = filter_command_output(&command, raw);
+            assert!(
+                filter == "lossless:script-runner" || filter == "lossless:test-output",
+                "{command:?}: {filter}"
+            );
+            assert_eq!(text, raw, "{command:?}");
+        }
+        // Un harnais nommé dans l'argv garde sa vue.
+        let (filter, _) = filter_command_output(
+            &["uv".into(), "run".into(), "pytest".into()],
+            "1 passed in 0.01s\n",
         );
-        assert_eq!(filter, "toml:make");
-        assert!(text.contains("warning: unused"));
-        assert!(text.contains("error: failed"));
-        assert!(!text.contains("cc main.c"));
+        assert_ne!(filter, "lossless:script-runner");
     }
 
     #[test]
@@ -8235,47 +13397,48 @@ expected = "error: bad\n"
             (
                 vec!["go", "test"],
                 "=== RUN test\n--- FAIL: TestThing\nFAIL\n",
-                "toml:go-test",
+                "lossless:test-output",
             ),
             (
                 vec!["dotnet", "test"],
                 "noise\nTotal tests: 3. Passed: 2. Failed: 1\n",
-                "toml:dotnet",
+                "lossless:test-output",
             ),
             (
-                vec!["mvn", "test"],
+                // `mvn test` affiche la sortie des tests (brut) ; la compilation garde le filtre.
+                vec!["mvn", "compile"],
                 "Downloading dependency\n[ERROR] Failed to execute goal\nBUILD FAILURE\n",
                 "toml:jvm-build",
             ),
             (
                 vec!["uv", "sync"],
                 "Resolved 42 packages\nDownloading wheels\nInstalled 42 packages\n",
-                "toml:python-package",
+                "native:packages",
             ),
             (
                 vec!["ruff", "check"],
                 "src/main.py:1:1: E402 bad\nFound 1 error.\n",
-                "toml:python-lint",
+                "native:python-lint",
             ),
             (
                 vec!["eslint", "."],
                 "file.ts\nError: bad\n",
-                "toml:js-quality",
+                "native:eslint",
             ),
             (
                 vec!["docker", "logs", "app"],
                 "info\nERROR failed\n",
-                "toml:docker-logs",
+                "native:container-logs",
             ),
             (
                 vec!["kubectl", "get", "pods"],
                 "NAME READY STATUS\napp 0/1 CrashLoopBackOff\n",
-                "toml:kubectl",
+                "native:container-table",
             ),
             (
                 vec!["aws", "lambda", "list-functions"],
                 "{\"FunctionName\":\"demo\"}\n",
-                "toml:aws",
+                "aws-json",
             ),
         ];
 
@@ -8290,79 +13453,519 @@ expected = "error: bad\n"
     #[test]
     fn exec_tsc_filter_groups_by_file() {
         let raw = "src/a.ts(1,2): error TS2322: Type 'string' is not assignable\nsrc/a.ts(2,3): error TS7006: Parameter has any\n";
-        let filtered = filter_tsc(raw);
-        assert!(filtered.contains("TypeScript: 2 diagnostics in 1 files"));
-        assert!(filtered.contains("src/a.ts: 2 diagnostics"));
+        let filtered = diagnostic_views::typescript(raw);
+        assert!(filtered.contains("TypeScript: 2 errors in 1 files"));
+        assert!(filtered.contains("src/a.ts (2 errors)"));
         assert!(filtered.contains("TS2322"));
     }
 
     #[test]
-    fn exec_cargo_test_filter_summarizes_passes() {
+    fn filter_tsc_keeps_parenthesised_paths() {
+        let raw = "app/(auth)/login/page.tsx(3,1): error TS2304: x\napp/(shop)/cart/page.tsx(1,1): error TS2304: y\n";
+        let filtered = diagnostic_views::typescript(raw);
+        assert!(filtered.contains("app/(auth)/login/page.tsx (1 errors)"));
+        assert!(filtered.contains("app/(shop)/cart/page.tsx (1 errors)"));
+        assert!(!filtered.contains("app/: "));
+    }
+
+    #[test]
+    fn exec_cargo_test_filter_keeps_the_complete_transcript() {
         let raw =
-            "Compiling demo\nrunning 1 test\ntest ok ... ok\ntest result: ok. 1 passed; 0 failed\n";
-        let filtered = filter_cargo_test(raw);
-        assert!(filtered.contains("test result: ok"));
-        assert!(!filtered.contains("Compiling demo"));
+            "Compiling demo\nrunning 4 tests\ntest detailed::module::case_one ... ok\ntest detailed::module::case_two ... ok\ntest detailed::module::case_three ... ok\ntest detailed::module::case_004 ... ok\ntest detailed::module::case_005 ... ok\ntest detailed::module::case_006 ... ok\ntest detailed::module::case_007 ... ok\ntest detailed::module::case_008 ... ok\ntest detailed::module::case_009 ... ok\ntest detailed::module::case_010 ... ok\ntest detailed::module::case_011 ... ok\ntest detailed::module::case_012 ... ok\ntest detailed::module::case_013 ... ok\ntest detailed::module::case_014 ... ok\ntest detailed::module::case_015 ... ok\ntest detailed::module::case_016 ... ok\ntest detailed::module::case_017 ... ok\ntest detailed::module::case_018 ... ok\ntest detailed::module::case_019 ... ok\ntest detailed::module::case_020 ... ok\ntest detailed::module::case_021 ... ok\ntest detailed::module::case_022 ... ok\ntest detailed::module::case_023 ... ok\ntest detailed::module::case_024 ... ok\ntest detailed::module::case_025 ... ok\ntest detailed::module::case_026 ... ok\ntest detailed::module::case_027 ... ok\ntest detailed::module::case_028 ... ok\ntest detailed::module::case_029 ... ok\ntest result: ok. 4 passed; 0 failed\n";
+        let (_, filtered) = filter_command_output(&["cargo".into(), "test".into()], raw);
+        assert_eq!(filtered, raw);
     }
 
-    #[test]
-    fn command_runs_js_test_matches_runners_not_search() {
-        let v = |args: &[&str]| {
-            command_runs_js_test(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
-        };
-        assert!(v(&["vitest", "run"]));
-        assert!(v(&["jest"]));
-        assert!(v(&["npx", "vitest", "run"]));
-        assert!(v(&["bunx", "jest"]));
-        assert!(v(&["pnpm", "exec", "vitest"]));
-        assert!(v(&["node_modules/.bin/vitest"]));
-        // must NOT misfire when vitest/jest is a search pattern or a config path
-        assert!(!v(&["grep", "vitest", "src/"]));
-        assert!(!v(&["cat", "jest.config.js"]));
-        assert!(!v(&["npm", "run", "build"]));
-    }
-
-    #[test]
-    fn filter_vitest_collapses_passing_run_to_summary() {
-        let raw = " RUN  v4.1.9 /repo\n\n \u{2713} tests/a.test.ts (24 tests) 6ms\n\n Test Files  1 passed (1)\n      Tests  24 passed (24)\n   Start at  20:27:57\n   Duration  132ms (transform 41ms)\n";
-        let filtered = filter_vitest(raw);
-        assert!(filtered.contains("Tests  24 passed (24)"));
-        assert!(filtered.contains("Test Files  1 passed (1)"));
-        assert!(!filtered.contains("RUN  v4.1.9"));
-        assert!(!filtered.contains("Duration"));
-        // hard collapse: dramatically smaller than the raw
-        assert!(filtered.len() < raw.len() / 2);
-    }
-
-    #[test]
-    fn filter_vitest_keeps_failure_signal_drops_noise() {
-        // Real vitest v4 failing output shape (captured live).
-        let raw = concat!(
-            " DEPRECATED  `test.poolOptions` was removed in Vitest 4. See migration guide...\n\n",
-            " RUN  v4.1.9 /repo\n\n",
-            " \u{276F} tests/x.test.ts (3 tests | 1 failed) 6ms\n",
-            "     \u{00D7} fails on purpose 4ms\n\n",
-            "\u{23AF}\u{23AF}\u{23AF} Failed Tests 1 \u{23AF}\u{23AF}\u{23AF}\n\n",
-            " FAIL  tests/x.test.ts > scratch shape > fails on purpose\n",
-            "AssertionError: expected 2 to be 3 // Object.is equality\n\n",
-            "- Expected\n+ Received\n\n- 3\n+ 2\n\n",
-            " \u{276F} tests/x.test.ts:5:48\n",
-            " Test Files  1 failed (1)\n      Tests  1 failed | 2 passed (3)\n",
-            "   Start at  20:35:19\n   Duration  117ms\n",
+    /// Un `docker build` BuildKit qui se termine bien.
+    ///
+    /// Forme reproduite depuis la sortie réelle de BuildKit : une étape produit
+    /// trois à quatre lignes (en-tête, transfert, `DONE`), et un Dockerfile
+    /// ordinaire en compte des dizaines. C'est ce volume-là qui entrait entier
+    /// dans le contexte.
+    fn docker_build_reussi() -> String {
+        let mut out = String::from(
+            "#1 [internal] load build definition from Dockerfile\n\
+             #1 transferring dockerfile: 1.42kB done\n\
+             #1 DONE 0.0s\n\
+             \n\
+             #2 [internal] load metadata for docker.io/library/node:20-alpine\n\
+             #2 DONE 0.4s\n\
+             \n\
+             #3 [internal] load .dockerignore\n\
+             #3 transferring context: 128B done\n\
+             #3 DONE 0.0s\n\
+             \n",
         );
-        let filtered = filter_vitest(raw);
-        // signal kept
-        assert!(filtered.contains("fails on purpose"));
-        assert!(filtered.contains("AssertionError: expected 2 to be 3"));
-        assert!(filtered.contains("Failed Tests 1"));
-        assert!(filtered.contains("tests/x.test.ts:5:48"));
-        assert!(filtered.contains("Tests  1 failed | 2 passed (3)"));
-        // noise dropped
-        assert!(!filtered.contains("DEPRECATED"));
-        assert!(!filtered.contains("RUN  v4.1.9"));
-        assert!(!filtered.contains("Duration  117ms"));
-        // and it is genuinely shorter than the raw
-        assert!(filtered.len() < raw.len());
+        for n in 4..40 {
+            out.push_str(&format!("#{n} [{}/40] RUN etape numero {n}\n", n - 3));
+            out.push_str(&format!("#{n} sha256:c0ffee{n} 32.4MB / 64.8MB 1.2s\n"));
+            out.push_str(&format!("#{n} extracting sha256:c0ffee{n} 0.3s done\n"));
+            out.push_str(&format!("#{n} DONE 1.{n}s\n\n"));
+        }
+        out.push_str(
+            "#40 [runtime 8/8] RUN npm ci --omit=dev\n\
+             #40 12.34 npm warn deprecated inflight@1.0.6: This module is not supported\n\
+             #40 45.67 added 1204 packages in 45s\n\
+             #40 DONE 46.1s\n\
+             \n\
+             #41 exporting to image\n\
+             #41 exporting layers 2.10s done\n\
+             #41 writing image sha256:9f1c2b3a4d5e6f70 done\n\
+             #41 naming to docker.io/library/app:latest done\n\
+             #41 DONE 2.3s\n",
+        );
+        out
+    }
+
+    /// Le même build, mais l'étape `npm ci` échoue.
+    ///
+    /// BuildKit répète alors le diagnostic sous trois formes — `#N ERROR:`, le
+    /// rappel encadré de l'étape, puis l'extrait du Dockerfile avec la ligne
+    /// fautive marquée `>>>`. C'est exactement ce qu'un agent doit recevoir.
+    fn docker_build_echoue() -> String {
+        let mut out = docker_build_reussi();
+        // On remplace la queue « export réussi » par la queue d'échec réelle.
+        let coupe = out.find("#41 exporting to image").expect("queue d'export");
+        out.truncate(coupe);
+        out.push_str(
+            "#40 45.31 npm ERR! code ELIFECYCLE\n\
+             #40 45.31 npm ERR! errno 1\n\
+             #40 ERROR: process \"/bin/sh -c npm ci --omit=dev\" did not complete successfully: exit code 1\n\
+             ------\n\
+             \u{a0}> [runtime 8/8] RUN npm ci --omit=dev:\n\
+             45.31 npm ERR! code ELIFECYCLE\n\
+             45.31 npm ERR! errno 1\n\
+             ------\n\
+             Dockerfile:24\n\
+             --------------------\n\
+             \u{a0}\u{a0}22 |     COPY package*.json ./\n\
+             \u{a0}\u{a0}23 |\n\
+             \u{a0}\u{a0}24 | >>> RUN npm ci --omit=dev\n\
+             \u{a0}\u{a0}25 |\n\
+             --------------------\n\
+             ERROR: failed to solve: process \"/bin/sh -c npm ci --omit=dev\" did not complete successfully: exit code 1\n",
+        );
+        out
+    }
+
+    #[test]
+    fn docker_build_est_route_sous_ses_quatre_formes() {
+        let v = |args: &[&str]| {
+            command_runs_docker_build(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+        };
+        assert!(v(&["docker", "build", "."]));
+        assert!(v(&["podman", "build", "-t", "app", "."]));
+        assert!(v(&["docker", "buildx", "build", "--push", "."]));
+        assert!(v(&["docker", "compose", "build"]));
+        assert!(v(&["docker-compose", "build", "web"]));
+        // Un drapeau avant le verbe ne doit pas masquer la sous-commande.
+        assert!(v(&["docker", "--context", "distant", "build", "."]));
+        // Et surtout, rien ne doit être pris aux commandes docker déjà filtrées
+        // ailleurs, ni aux commandes qui parlent seulement de build.
+        assert!(!v(&["docker", "ps", "-a"]));
+        assert!(!v(&["docker", "logs", "app"]));
+        assert!(!v(&["docker", "compose", "up", "-d"]));
+        assert!(!v(&["docker", "run", "build"]));
+        assert!(!v(&["grep", "build", "Dockerfile"]));
+    }
+
+    // Regression coverage of the legacy helper remains explicit. Public exec
+    // now uses a reversible view: the helper dropped unclassified RUN output.
+    #[test]
+    fn docker_public_view_preserves_unclassified_run_output_and_every_stage() {
+        for raw in [
+            docker_build_reussi(),
+            docker_build_echoue(),
+            "#1 RUN deploy\ncredential rejected by remote host\n#1 terminated unexpectedly\n"
+                .to_string(),
+        ] {
+            let (name, view) =
+                filter_command_output(&["docker", "build", "."].map(String::from), &raw);
+            assert_eq!(name, "lossless:containers");
+            assert_eq!(lossless_filters::expand(&view).unwrap(), raw);
+            assert!(token_metrics::TokenCounts::measure(&raw, &view).tokens_saved >= 0);
+        }
+    }
+
+    #[test]
+    fn docker_build_reussi_est_reduit_sans_perdre_ce_qui_sert() {
+        let brut = docker_build_reussi();
+        let (filtre, sortie) = route_command_filter(
+            &["docker", "build", "-t", "app:latest", "."].map(String::from),
+            &brut,
+        );
+        assert_eq!(filtre, "docker_build");
+        // L'identité de l'image produite survit : sans elle, la sortie ne dit
+        // plus ce qui a été construit.
+        assert!(sortie.contains("writing image sha256:9f1c2b3a4d5e6f70"));
+        assert!(sortie.contains("naming to docker.io/library/app:latest"));
+        // L'avertissement de dépendance aussi — c'est une information, pas du
+        // bruit de progression.
+        assert!(sortie.contains("npm warn deprecated inflight@1.0.6"));
+        // Le bruit mécanique, lui, disparaît.
+        assert!(!sortie.contains("DONE 46.1s"));
+        assert!(!sortie.contains("transferring dockerfile"));
+        assert!(!sortie.contains("extracting sha256:"));
+        // Et le compte des lignes retirées reste visible.
+        assert!(sortie.contains("omitted"));
+        assert!(
+            sortie.len() < brut.len() / 10,
+            "reduction insuffisante : {} octets pour {}",
+            sortie.len(),
+            brut.len()
+        );
+        // Le banc doit tomber contre l'ancienne logique, sinon il ne prouve
+        // rien : avant ce filtre, `docker build` tombait dans le générique, qui
+        // garde ses 240 premières lignes — c'est-à-dire tout ce build.
+        let ancien = filter_generic(&brut);
+        assert_eq!(
+            ancien.len(),
+            brut.len(),
+            "le generique ne rendait pas la sortie entiere : le gain mesure serait faux"
+        );
+        assert!(sortie.len() * 10 < ancien.len());
+    }
+
+    #[test]
+    fn docker_build_echoue_conserve_le_diagnostic_entier() {
+        let brut = docker_build_echoue();
+        let (filtre, sortie) =
+            route_command_filter(&["docker", "build", "."].map(String::from), &brut);
+        assert_eq!(filtre, "docker_build");
+        // Les trois formes du diagnostic doivent être là, en entier : la cause,
+        // l'étape fautive, et la ligne du Dockerfile.
+        for attendu in [
+            "npm ERR! code ELIFECYCLE",
+            "npm ERR! errno 1",
+            "ERROR: process \"/bin/sh -c npm ci --omit=dev\" did not complete successfully: exit code 1",
+            "> [runtime 8/8] RUN npm ci --omit=dev:",
+            "Dockerfile:24",
+            "24 | >>> RUN npm ci --omit=dev",
+            "ERROR: failed to solve:",
+        ] {
+            assert!(
+                sortie.contains(attendu),
+                "diagnostic ampute, manque : {attendu:?}"
+            );
+        }
+        // Le bloc encadré garde ses séparateurs : coupés, il devient illisible.
+        assert_eq!(
+            sortie.matches("------\n").count(),
+            brut.matches("------\n").count(),
+            "separateurs du bloc d'erreur perdus"
+        );
+        // Réduction tout de même réelle : les 36 étapes mécaniques d'avant
+        // l'échec sont parties.
+        assert!(
+            sortie.len() < brut.len() / 4,
+            "reduction insuffisante : {} octets pour {}",
+            sortie.len(),
+            brut.len()
+        );
+    }
+
+    /// Builder classique (`DOCKER_BUILDKIT=0`) : l'échec tient en une phrase
+    /// sans le mot « error ». Le filtre ne doit pas la remplacer par un succès.
+    #[test]
+    fn docker_build_classique_echoue_ne_devient_pas_un_succes() {
+        let brut = "\
+Sending build context to Docker daemon  3.072kB\n\
+Step 1/2 : FROM alpine:3.19\n\
+ ---> 6b6e8e0b0c2a\n\
+Step 2/2 : RUN false\n\
+ ---> Running in 0abc123def45\n\
+The command '/bin/sh -c false' returned a non-zero code: 1\n";
+        let (filtre, sortie) = route_command_filter(
+            &["docker", "build", "--no-cache", "."].map(String::from),
+            brut,
+        );
+        assert_eq!(filtre, "docker_build");
+        assert!(
+            !sortie.contains("docker build: completed"),
+            "faux succes : {sortie:?}"
+        );
+        assert!(
+            sortie.contains("returned a non-zero code: 1"),
+            "synthese d'echec perdue : {sortie:?}"
+        );
+        assert!(
+            sortie.contains("Step 2/2 : RUN false"),
+            "etape fautive perdue : {sortie:?}"
+        );
+    }
+
+    /// La sortie du `RUN` précède le résumé classique et n'est pas répétée.
+    #[test]
+    fn docker_build_classique_conserve_la_sortie_du_run_en_echec() {
+        let brut = "\
+Step 1/2 : FROM gcc:13\n\
+ ---> aaa111\n\
+Step 2/2 : RUN cc main.c\n\
+ ---> Running in bbb222\n\
+/usr/bin/ld: /tmp/ccx.o: undefined reference to `main'\n\
+collect2: error: ld returned 1 exit status\n\
+The command '/bin/sh -c cc main.c' returned a non-zero code: 1\n";
+        let (_, sortie) = route_command_filter(&["docker", "build", "."].map(String::from), brut);
+        assert!(
+            sortie.contains("undefined reference to `main'"),
+            "diagnostic du linker perdu : {sortie:?}"
+        );
+        assert!(
+            sortie.contains("returned a non-zero code: 1"),
+            "code de sortie perdu : {sortie:?}"
+        );
+        assert!(!sortie.contains("docker build: completed"), "{sortie:?}");
+    }
+
+    #[test]
+    fn docker_build_classique_reussi_garde_l_identite_image() {
+        let mut brut = String::new();
+        for n in 1..=24 {
+            brut.push_str(&format!(
+                "Step {n}/24 : RUN echo etape {n}\n ---> deadbeef{n:04}\n"
+            ));
+        }
+        brut.push_str(
+            "Successfully built 6b6e8e0b0c2a9f1c\n\
+             Successfully tagged registry.example/app:1.2.3\n",
+        );
+        let (filtre, sortie) = route_command_filter(
+            &["docker", "build", "-t", "registry.example/app:1.2.3", "."].map(String::from),
+            &brut,
+        );
+        assert_eq!(filtre, "docker_build");
+        assert!(
+            sortie.contains("Successfully built 6b6e8e0b0c2a9f1c"),
+            "{sortie}"
+        );
+        assert!(
+            sortie.contains("Successfully tagged registry.example/app:1.2.3"),
+            "{sortie}"
+        );
+        assert!(!sortie.contains("docker build: completed"), "{sortie}");
+        assert!(
+            sortie.len() < brut.len() / 2,
+            "{} vs {}",
+            sortie.len(),
+            brut.len()
+        );
+    }
+
+    #[test]
+    fn docker_build_quiet_garde_le_sha_stdout() {
+        let brut = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n";
+        let (_, sortie) = route_command_filter(
+            &["docker", "build", "-q", "-t", "app", "."].map(String::from),
+            brut,
+        );
+        assert!(
+            sortie.contains(
+                "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+            ),
+            "identite -q perdue : {sortie:?}"
+        );
+        assert!(!sortie.contains("docker build: completed"), "{sortie:?}");
+    }
+
+    /// `-q` écrit l'id sur stdout et le progrès sur stderr, réunis par le outil.
+    #[test]
+    fn docker_build_quiet_conserve_le_sha_meme_si_stderr_est_present() {
+        let brut = "\
+sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n\
+[stderr]\n\
+#1 [internal] load build definition from Dockerfile\n\
+#1 transferring dockerfile: 12B done\n\
+#1 DONE 0.0s\n";
+        let (_, sortie) =
+            route_command_filter(&["docker", "build", "--quiet", "."].map(String::from), brut);
+        assert!(
+            sortie.contains(
+                "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+            ),
+            "sha stdout perdu derriere stderr : {sortie:?}"
+        );
+    }
+
+    #[test]
+    fn docker_buildx_push_garde_le_digest_publie() {
+        let brut = "\
+#11 exporting to image\n\
+#11 pushing layers 0.4s done\n\
+#11 pushing manifest for docker.io/library/app:1@sha256:9f1c2b3a4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8 0.2s done\n\
+#11 DONE 0.7s\n";
+        let (filtre, sortie) = route_command_filter(
+            &["docker", "buildx", "build", "--push", "-t", "app:1", "."].map(String::from),
+            brut,
+        );
+        assert_eq!(filtre, "docker_build");
+        assert!(
+            sortie.contains("pushing manifest for docker.io/library/app:1@sha256:9f1c2b3a4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8"),
+            "digest publie perdu : {sortie:?}"
+        );
+        assert!(!sortie.contains("docker build: completed"), "{sortie:?}");
+    }
+
+    #[test]
+    fn docker_build_annulation_n_est_pas_un_succes() {
+        let brut = "\
+#3 [1/2] RUN sleep 100\n\
+#3 CANCELED\n";
+        let (_, sortie) = route_command_filter(&["docker", "build", "."].map(String::from), brut);
+        assert!(
+            !sortie.contains("docker build: completed"),
+            "annulation presentee comme un succes : {sortie:?}"
+        );
+        assert!(sortie.contains("CANCELED"), "{sortie:?}");
+    }
+
+    #[test]
+    fn docker_build_garde_une_deprecation_sans_le_mot_deprecated() {
+        let brut = "\
+#4 [1/1] RUN true\n\
+#4 DEPRECATION NOTICE: the legacy builder frontend is going away\n\
+#4 DONE 0.1s\n";
+        let (_, sortie) = route_command_filter(&["docker", "build", "."].map(String::from), brut);
+        assert!(
+            sortie.contains("DEPRECATION NOTICE"),
+            "avertissement de depreciation perdu : {sortie:?}"
+        );
+    }
+
+    #[test]
+    fn podman_build_reussi_garde_le_tag() {
+        let brut = "\
+STEP 1/1: FROM alpine\n\
+COMMIT localhost/app:latest\n\
+--> 9f1c2b3a4d5e\n\
+Successfully tagged localhost/app:latest\n";
+        let (filtre, sortie) = route_command_filter(
+            &["podman", "build", "-t", "localhost/app:latest", "."].map(String::from),
+            brut,
+        );
+        assert_eq!(filtre, "docker_build");
+        assert!(
+            sortie.contains("Successfully tagged localhost/app:latest"),
+            "{sortie}"
+        );
+        assert!(sortie.contains("COMMIT localhost/app:latest"), "{sortie}");
+        assert!(!sortie.contains("docker build: completed"), "{sortie:?}");
+    }
+
+    #[test]
+    fn docker_build_route_bake_et_refuse_compose_up() {
+        let v = |args: &[&str]| {
+            command_runs_docker_build(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+        };
+        assert!(v(&[
+            "docker",
+            "buildx",
+            "bake",
+            "-f",
+            "docker-bake.hcl",
+            "web"
+        ]));
+        assert!(v(&["docker", "bake", "web"]));
+        assert!(v(&[
+            "docker",
+            "--context",
+            "distant",
+            "buildx",
+            "build",
+            "--push",
+            "."
+        ]));
+        // `up --build` mélange des logs de services : ce n'est pas un build seul.
+        assert!(!v(&["docker", "compose", "up", "--build", "-d"]));
+        assert!(!v(&["docker", "buildx", "du"]));
+        assert!(!v(&["bash", "-lc", "docker build ."]));
+    }
+
+    #[test]
+    fn docker_build_ne_confond_pas_la_valeur_d_un_drapeau_avec_le_verbe() {
+        let v = |args: &[&str]| {
+            command_runs_docker_build(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+        };
+        // Un contexte nommé « build » : la valeur du drapeau global n'est pas
+        // la sous-commande. Ces quatre commandes ne construisent rien.
+        assert!(!v(&["docker", "--context", "build", "ps"]));
+        assert!(!v(&["docker", "-c", "build", "images"]));
+        assert!(!v(&["docker", "--context", "build", "logs", "app"]));
+        assert!(!v(&["podman", "--connection", "build", "ps", "-a"]));
+        // La forme collée était déjà correcte : elle doit le rester.
+        assert!(!v(&["docker", "--context=build", "ps"]));
+        // Mais construire *depuis* ce contexte reste un build.
+        assert!(v(&["docker", "--context", "build", "build", "."]));
+        assert!(v(&["docker", "--context", "build", "buildx", "build", "."]));
+        // Et un drapeau booléen ne doit pas avaler le verbe qui le suit :
+        // sauter aveuglément l'argument d'après casserait ces deux cas.
+        assert!(v(&["docker", "--debug", "build", "."]));
+        assert!(v(&["docker", "--tls", "build", "."]));
+        assert!(v(&["docker", "--context", "distant", "build", "."]));
+    }
+
+    #[test]
+    fn docker_build_mal_route_ne_transformerait_pas_un_ps_en_build() {
+        // Le test de routage ne prouve pas le câblage : on passe ici la chaîne
+        // entière, avec une sortie `docker ps` assez longue pour que le filtre
+        // `docker_build` la détruise au lieu d'être borné par la non-croissance.
+        let mut brut = String::from(
+            "CONTAINER ID   IMAGE          COMMAND      CREATED       STATUS       PORTS     NAMES\n",
+        );
+        for i in 0..40 {
+            brut.push_str(&format!(
+                "c0ffee{i:06}   app:latest     \"/bin/sh\"    2 hours ago   Up 2 hours   8080/tcp  service-{i}\n"
+            ));
+        }
+        let (filtre, sortie) = filter_command_output(
+            &["docker", "--context", "build", "ps"].map(String::from),
+            &brut,
+        );
+        assert_ne!(
+            filtre, "docker_build",
+            "un contexte nomme « build » ne doit pas router un `ps` vers le filtre de build"
+        );
+        // Ce que produisait l'ancienne logique, et qu'on n'accepte plus : une
+        // liste de conteneurs résumée en succès de construction.
+        assert!(!sortie.contains("docker build: completed"));
+        assert!(sortie.contains("service-0"));
+        assert!(sortie.contains("service-39"));
+    }
+
+    #[test]
+    fn file_reads_keep_a_json_file_exact_while_producers_get_the_codec() {
+        // Relecture du 19/10 : `git show RÉV:fichier.json`, `head` et `tail` rendaient une vue
+        // compacte (ou du JSON minifié) au lieu du fichier.
+        let rows: Vec<Value> = (0..40)
+            .map(|i| json!({"path": format!("src/f{i}.rs"), "mode": "100644", "type": "blob"}))
+            .collect();
+        let raw = serde_json::to_string_pretty(&rows).unwrap();
+        let words = |line: &str| -> Vec<String> { line.split(' ').map(str::to_string).collect() };
+        for line in [
+            "cat f.json",
+            "head -n 5000 f.json",
+            "tail -n +1 f.json",
+            "git show HEAD:f.json",
+            "git -C . show HEAD:f.json",
+            "git cat-file -p HEAD:f.json",
+            "/usr/bin/head f.json",
+            "sed -n 1,400p f.json",
+            "sed -En 1,400p f.json",
+            "bat --plain f.json",
+            "nl f.json",
+        ] {
+            let (name, output) = filter_command_output(&words(line), &raw);
+            assert_eq!(output, raw, "{line} → {name}");
+        }
+        for line in [
+            "rg --json x src",
+            "jq . f.json",
+            "cargo metadata --format-version 1",
+            "sed s/a/b/ f.json",
+        ] {
+            let (name, output) = filter_command_output(&words(line), &raw);
+            assert_eq!(name, "lossless:json-columns", "{line}");
+            assert!(output.len() < raw.len());
+        }
     }
 
     #[test]
@@ -8373,9 +13976,95 @@ expected = "error: bad\n"
             .collect();
         let raw = " Test Files  1 passed (1)\n      Tests  3 passed (3)\n   Duration  10ms\n";
         let (name, filtered) = filter_command_output(&command, raw);
-        assert_eq!(name, "js_test_runner");
+        // Une vue par famille de lanceur, quel que soit le lanceur : celle de `vitest run`.
+        assert_eq!(name, "lossless:test-output");
         assert!(filtered.contains("Tests  3 passed (3)"));
-        assert!(!filtered.contains("Duration"));
+        assert!(filtered.contains("Duration"));
+    }
+
+    #[test]
+    fn generic_filter_preserves_every_literal_line() {
+        let mut raw = (0..250)
+            .map(|n| format!("progress line {n}\n"))
+            .collect::<String>();
+        raw.push_str("error: src/main.rs:42: missing value\n");
+        let command = vec!["unknown-command".to_string()];
+        let (name, output) = filter_command_output(&command, &raw);
+        assert_eq!(name, "lossless:generic");
+        assert_eq!(output, raw);
+    }
+
+    #[test]
+    fn curl_transfer_header_does_not_trigger_diagnostic_guard() {
+        let raw = include_str!("../fixtures/parity/captured/curl.txt");
+        let command = vec!["curl".to_string(), "-i".to_string()];
+        let (name, output) = filter_command_output(&command, raw);
+        assert_eq!(name, "curl");
+        assert!(output.len() < raw.len());
+        assert!(output.contains("HTTP/1.1 503 Service Unavailable"));
+        assert!(output.contains("database unavailable"));
+    }
+
+    #[test]
+    fn diff_filter_keeps_every_changed_line_beyond_old_eight_line_limit() {
+        let mut raw = "diff --git a/src/main.rs b/src/main.rs\n--- a/src/main.rs\n+++ b/src/main.rs\n@@ -1,1 +1,12 @@\n context\n".to_string();
+        for number in 0..12 {
+            raw.push_str(&format!("+changed line {number}\n"));
+        }
+        let (name, output) = filter_command_output(&["diff".into(), "-u".into()], &raw);
+        assert_eq!(name, "diff_summary");
+        for number in 0..12 {
+            assert!(output.contains(&format!("+changed line {number}")));
+        }
+    }
+
+    #[test]
+    fn git_diff_capture_keeps_complete_patch_including_file_headers() {
+        let raw = include_str!("../bench/corpus/git_diff.txt");
+        let (name, output) = legacy_lossless_filter(&["git".into(), "diff".into()], raw);
+        assert_eq!(name, "lossless:git");
+        assert!(
+            output.contains("diff --git"),
+            "patch file headers must survive"
+        );
+        for fact in [
+            "--- a/src/billing.py",
+            "+++ b/src/billing.py",
+            "@@ -1,4 +1,4 @@",
+            "-    return subtotal + tax",
+            "+    return round(subtotal + tax, 2)",
+            "--- a/tests/test_billing.py",
+            "+++ b/tests/test_billing.py",
+            "+def test_rounding():",
+            "+    assert total([1.005]) == 1.21",
+        ] {
+            assert!(output.contains(fact), "lost {fact}");
+        }
+        assert!(first_lost_indispensable_line(raw, &output, &name).is_none());
+    }
+
+    #[test]
+    fn diff_filter_keeps_header_when_patch_has_no_file_markers() {
+        let raw =
+            "diff --git a/logo.png b/logo.png\nBinary files a/logo.png and b/logo.png differ\n";
+        let (_, output) = legacy_lossless_filter(&["git".into(), "diff".into()], raw);
+        assert!(output.contains("diff --git a/logo.png b/logo.png"));
+    }
+
+    #[test]
+    fn git_show_keeps_commit_author_and_subject() {
+        let raw = "commit abc123\nAuthor: Example <example@example.org>\nDate:   Mon Sep 28 2026\n\n    Repair error handling\n\ndiff --git a/src/main.rs b/src/main.rs\n--- a/src/main.rs\n+++ b/src/main.rs\n@@ -1 +1 @@\n-old\n+new\n";
+        let (name, output) = filter_command_output(&["git".into(), "show".into()], raw);
+        assert_eq!(name, "native:git-show");
+        for fact in [
+            "commit abc123",
+            "Author: Example",
+            "Repair error handling",
+            "-old",
+            "+new",
+        ] {
+            assert!(output.contains(fact), "lost {fact}");
+        }
     }
 
     #[test]
@@ -8383,7 +14072,7 @@ expected = "error: bad\n"
         let ev = serde_json::json!({
             "hook_event_name": "PreToolUse",
             "tool_name": "Bash",
-            "tool_input": {"command": "vitest run", "description": "run tests"}
+            "tool_input": {"command": "git status", "description": "run tests"}
         });
         let out =
             pretooluse_rewrite_json(&ev, "/opt/lm-resizer", "PreToolUse").expect("should rewrite");
@@ -8391,7 +14080,7 @@ expected = "error: bad\n"
             .pointer("/hookSpecificOutput/updatedInput/command")
             .and_then(|v| v.as_str())
             .unwrap();
-        assert_eq!(cmd, "\"/opt/lm-resizer\" exec -- vitest run");
+        assert_eq!(cmd, "\"/opt/lm-resizer\" exec -- git status");
         // preserves other tool_input fields (description)
         assert_eq!(
             out.pointer("/hookSpecificOutput/updatedInput/description")
@@ -8436,10 +14125,410 @@ expected = "error: bad\n"
         assert!(rewrite_command_for_hook("git log | head", "/opt/lm").is_none());
         // redirect → output goes to a file, not the model → don't wrap
         assert!(rewrite_command_for_hook("grep x foo > out.txt", "/opt/lm").is_none());
+        // même refus que rewrite-shell : substitution, here-doc, interactif
+        assert!(rewrite_command_for_hook("git status $(echo --short)", "/opt/lm").is_none());
+        assert!(rewrite_command_for_hook("cat <<'EOF'", "/opt/lm").is_none());
+        assert!(rewrite_command_for_hook("psql", "/opt/lm").is_none());
+        assert!(rewrite_command_for_hook("git diff | tee p.diff", "/opt/lm").is_none());
         // unsupported program → run raw
         assert!(rewrite_command_for_hook("echo hello", "/opt/lm").is_none());
         // supported single command → wrapped
-        assert!(rewrite_command_for_hook("vitest run", "/opt/lm").is_some());
+        assert!(rewrite_command_for_hook("vitest run", "/opt/lm").is_none());
+        assert!(rewrite_command_for_hook("git status", "/opt/lm").is_some());
+    }
+
+    #[test]
+    fn native_hook_keeps_followers_servers_watchers_and_stdin_raw() {
+        for command in [
+            "tail -f output.log",
+            "tail -F output.log",
+            "tail --follow=name output.log",
+            "journalctl -xf",
+            "docker logs -f web",
+            "kubectl logs --follow=true pod",
+            "npm run dev",
+            "npm --prefix app start",
+            "pnpm run --filter app dev",
+            "npm run start:dev",
+            "yarn serve",
+            "bun run watch",
+            "docker compose up",
+            "docker compose -f compose.yaml up",
+            "docker-compose up",
+            "cat",
+            "cat -",
+            "pytest --looponfail",
+            "cargo watch -x test",
+            "dotnet watch run",
+            "npm run preview",
+            "npm test -- --watch",
+            "vitest",
+            "vitest --watch",
+        ] {
+            assert!(
+                rewrite_command_for_hook(command, "/opt/lm").is_none(),
+                "{command}"
+            );
+        }
+        for command in ["cargo build", "docker ps"] {
+            assert!(
+                rewrite_command_for_hook(command, "/opt/lm").is_some(),
+                "{command}"
+            );
+        }
+        // Sortie brute de toute façon (fichier, script choisi par l'utilisateur) : l'enveloppe ne
+        // réduirait rien et retiendrait la sortie jusqu'à la fin.
+        for command in [
+            "tail -n 20 output.log",
+            "cat output.log",
+            "npm run build",
+            "npm test",
+            "docker compose up -d",
+        ] {
+            assert!(
+                rewrite_command_for_hook(command, "/opt/lm").is_none(),
+                "{command}"
+            );
+        }
+    }
+
+    /// Audit du 9 octobre 2026 : `git push`, `cargo run` et `go run` étaient enveloppés ; `exec`
+    /// garde la sortie jusqu'à la fin du processus, l'invite (`Password:`, une confirmation) ou le
+    /// journal d'un serveur n'apparaissait jamais. Une commande qui peut lire le terminal ou ne pas
+    /// se terminer part telle quelle, décision lue sur l'argv.
+    #[test]
+    fn native_hook_never_wraps_prompting_or_long_running_commands() {
+        let mut failures = Vec::new();
+        for command in [
+            "cargo test",
+            "go test ./...",
+            "bash -c 'cargo test'",
+            "git push",
+            "git push origin main",
+            "git -C repo pull --rebase",
+            "git fetch --all",
+            "git clone https://example.test/r.git",
+            "git ls-remote origin",
+            "git submodule update --init",
+            "git remote update",
+            "git send-email 0001.patch",
+            "cargo run",
+            "cargo run --bin server",
+            "cargo r",
+            "cargo login",
+            "go run main.go",
+            "go run ./cmd/server",
+            "npm start",
+            "npm run dev",
+            "npm init",
+            "npm login",
+            "npm publish",
+            "yarn create vite",
+            "next dev",
+            "next start",
+            "docker run -it alpine sh",
+            "docker run -i alpine cat",
+            "docker run --tty alpine sh",
+            "podman run -ti alpine sh",
+            "docker attach web",
+            "docker login",
+            "docker compose run web sh",
+            "docker compose exec web sh",
+            "kubectl run -it debug --image=busybox",
+            "kubectl attach pod",
+            "kubectl port-forward svc/web 8080:80",
+            "kubectl proxy",
+            "kubectl edit deploy/web",
+            "kubectl get pods -w",
+            "ssh host",
+            "scp a host:b",
+            "sudo ls",
+            "su -",
+            "terraform apply",
+            "tofu destroy",
+            "terraform console",
+            "terraform login",
+            "aws configure",
+            "aws sso login",
+            "aws ssm start-session --target i-0",
+            "gh auth login",
+            "gh pr create",
+            "gh pr merge 12",
+            "gh run watch",
+            "make run",
+            "make serve",
+            "just dev",
+            "mvn spring-boot:run",
+            "mvn exec:java",
+            "gradle bootRun",
+            "./gradlew run",
+            "gradle build --continuous",
+            "dotnet run",
+            "bash -lc 'git push'",
+            "sh -c 'cargo run'",
+            "bash -c 'cd app && npm start'",
+        ] {
+            if rewrite_command_for_hook(command, "/opt/lm").is_some() {
+                failures.push(format!("enveloppée : {command}"));
+            }
+        }
+        // Témoins : ces formes ne lisent pas le terminal et se terminent, elles restent enveloppées.
+        for command in [
+            "git status",
+            "git log -n 3",
+            "git diff HEAD~1",
+            "cargo build",
+            "terraform plan -input=false",
+            "kubectl get pods",
+            "gh pr list",
+            "gh pr create --fill",
+            "gh pr merge 12 --squash",
+            "mvn -q compile",
+            "gradle assemble",
+        ] {
+            if rewrite_command_for_hook(command, "/opt/lm").is_none() {
+                failures.push(format!("laissée : {command}"));
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    /// Revue indépendante B2 et contre-audit Grok du 9 octobre : `docker compose exec -T` (sans
+    /// pseudo-terminal, mais l'entrée reste ouverte), `git credential fill`, `npm run server`,
+    /// `php -S`, `make run-server` et `docker run` étaient enveloppés ; `exec` retenait l'invite ou
+    /// le journal jusqu'à la fin. Règle prudente : n'est enveloppée qu'une commande qu'une vue réduit
+    /// vraiment, et jamais une commande qui peut lire l'entrée ou ne pas finir.
+    #[test]
+    fn native_hook_wraps_only_finite_commands_that_a_view_reduces() {
+        let mut failures = Vec::new();
+        for command in [
+            "cargo test",
+            "go test ./...",
+            "pytest -q",
+            "jest",
+            "npx jest",
+            "dotnet test",
+            "gradle test",
+            "docker compose exec -T app sh",
+            "docker compose run -T app sh",
+            "docker compose exec -d app sh",
+            "docker compose up -d",
+            "docker-compose exec -T app sh",
+            "podman compose exec -T app sh",
+            "git credential fill",
+            "git credential approve",
+            "git lfs pull",
+            "git lfs fetch",
+            "git gui",
+            "git citool",
+            "npm run server",
+            "npm run api",
+            "npm run backend",
+            "npm run start-server",
+            "npm run dev-server",
+            "bun run server",
+            "make run-server",
+            "make test",
+            "php -S 0.0.0.0:8080",
+            "docker run --rm nginx",
+            "docker run -d nginx",
+            "podman run alpine sleep 30",
+            "docker exec web ls",
+            "docker system prune",
+            "kubectl exec pod -- ls",
+            "kubectl debug node/x",
+            "terraform plan",
+            "terraform init",
+            "terraform apply -auto-approve",
+            "tofu plan",
+            "pytest --pdb",
+            "pytest --trace tests",
+            "pip uninstall requests",
+            "cargo test -- --nocapture",
+            "mvn test",
+        ] {
+            if rewrite_command_for_hook(command, "/opt/lm").is_some() {
+                failures.push(format!("enveloppée : {command}"));
+            }
+        }
+        for command in [
+            "git status",
+            "git log -n 3",
+            "cargo build",
+            "terraform plan -input=false",
+            "kubectl get pods",
+            "gh pr list",
+            "npm install",
+            "pip uninstall -y requests",
+            "docker ps",
+        ] {
+            if rewrite_command_for_hook(command, "/opt/lm").is_none() {
+                failures.push(format!("laissée : {command}"));
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    /// Contre-audit Grok n° 2 (10 octobre) : `tsc -w`, `npx vitest`, `python3 -m pytest -f`,
+    /// `pytest -fv`… étaient enveloppés et restaient muets à une seconde, alors que `tsc --watch`,
+    /// `vitest` et `pytest -f` partaient directement. La détection de la sortie en direct passe par la
+    /// même lecture que la reconnaissance des lanceurs (enveloppes retirées, nom normalisé) et lit les
+    /// options courtes, seules ou groupées. Propriété : chaque forme de veille, sous chaque enveloppe,
+    /// part directement.
+    #[test]
+    fn native_hook_never_wraps_a_watcher_whatever_the_wrapper() {
+        let watchers = [
+            "vitest run",
+            "npx vitest run",
+            "pytest -q",
+            "pytest -k foo",
+            "python -m pytest -q",
+            "uv run pytest -q",
+            "npx jest",
+            "jest",
+            "cargo test",
+            "tsc -w",
+            "tsc -w --pretty false",
+            "tsc --watch",
+            "vitest",
+            "vitest -w",
+            "vitest --watch",
+            "pytest -f",
+            "pytest -fv",
+            "pytest -vf",
+            "pytest -x -f",
+            "pytest --looponfail",
+            "jest -w",
+            "jest --watch",
+            "jest --watchAll",
+        ];
+        let wrap = |wrapper: &str, form: &str| -> Vec<String> {
+            let mut lines = Vec::new();
+            match wrapper {
+                "" => lines.push(form.to_string()),
+                "python -m" | "python3 -m" => {
+                    if let Some(rest) = form.strip_prefix("pytest") {
+                        lines.push(format!("{wrapper} pytest{rest}"));
+                    }
+                }
+                "bash -c" | "bash -lc" | "sh -c" => lines.push(format!("{wrapper} '{form}'")),
+                prefix => lines.push(format!("{prefix} {form}")),
+            }
+            lines
+        };
+        let wrappers = [
+            "",
+            "npx",
+            "npx --no-install",
+            "npx -y",
+            "npm exec --yes",
+            "npm exec --",
+            "pnpm dlx",
+            "pnpm exec",
+            "yarn exec",
+            "bunx",
+            "uv run",
+            "poetry run",
+            "python -m",
+            "python3 -m",
+            "bash -c",
+            "bash -lc",
+            "sh -c",
+        ];
+        let mut failures = Vec::new();
+        for form in watchers {
+            for wrapper in wrappers {
+                for line in wrap(wrapper, form) {
+                    if rewrite_command_for_hook(&line, "/opt/lm").is_some() {
+                        failures.push(format!("enveloppée : {line}"));
+                    }
+                }
+            }
+        }
+        // Lignes exactes du tableau du contre-audit, en plus des combinaisons ci-dessus.
+        for line in [
+            "bash -lc 'tsc -w'",
+            "bash -lc 'npx vitest'",
+            "bash -c 'npx vitest'",
+            "bash -lc 'python -m pytest -f'",
+            "uv run pytest -f",
+            "uv run vitest",
+            "npx --no-install vitest",
+            "npm exec --yes vitest",
+            "pnpm dlx vitest",
+            "pnpm exec vitest",
+            "npm run vitest",
+            "yarn vitest",
+            "pnpm vitest",
+            "npx tsc -w",
+            "npx -c 'vitest run'",
+        ] {
+            if rewrite_command_for_hook(line, "/opt/lm").is_some() {
+                failures.push(format!("enveloppée : {line}"));
+            }
+        }
+        // Témoins finis, qui ont une vue : ils restent enveloppés. `-w` n'est une veille que pour
+        // les programmes où il veut dire « watch ».
+        for line in [
+            "tsc --noEmit",
+            "grep -w foo src",
+            "git diff -w",
+            "git log -n 3",
+        ] {
+            if rewrite_command_for_hook(line, "/opt/lm").is_none() {
+                failures.push(format!("laissée : {line}"));
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn native_hook_skips_explicit_background_tools() {
+        let value = json!({"tool_input": {"command": "cargo test", "run_in_background": true}});
+        assert!(pretooluse_rewrite_json(&value, "/opt/lm", "PreToolUse").is_none());
+    }
+
+    /// Audit du 9 octobre 2026 : une commande en tableau était recollée avec des espaces, `*` était
+    /// développé par le shell et `--format=%h %s` coupé en deux. Le tableau reste un tableau dans la
+    /// réponse du crochet, et la chaîne lue pour l'analyse cite chaque argument.
+    #[cfg(unix)]
+    #[test]
+    fn native_hook_keeps_an_argument_array_intact() {
+        let argv = ["git", "log", "--format=%h %s", "*"];
+        let value = json!({"tool_name":"Bash","tool_input":{"command":argv,"cwd":"/tmp"}});
+        let line = extract_hook_command(&value).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["aaa", "bbb", "file with space"] {
+            std::fs::write(dir.path().join(name), "").unwrap();
+        }
+        let shell = std::process::Command::new("bash")
+            .current_dir(dir.path())
+            .arg("-c")
+            .arg(format!("set -- {line}; printf '<%s>\\n' \"$@\""))
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(shell.stdout).unwrap(),
+            "<git>\n<log>\n<--format=%h %s>\n<*>\n",
+            "{line}"
+        );
+        let out = pretooluse_rewrite_json(&value, "/opt/lm resizer", "PreToolUse").unwrap();
+        assert_eq!(
+            out["hookSpecificOutput"]["updatedInput"]["command"],
+            json!([
+                "/opt/lm resizer",
+                "exec",
+                "--",
+                "git",
+                "log",
+                "--format=%h %s",
+                "*"
+            ])
+        );
+        assert_eq!(out["hookSpecificOutput"]["updatedInput"]["cwd"], "/tmp");
+        // Un élément qui n'est pas du texte : rien n'est réécrit, la commande part telle quelle.
+        let mixed = json!({"tool_name":"Bash","tool_input":{"command":["git","log","-n",3]}});
+        assert!(pretooluse_rewrite_json(&mixed, "/opt/lm", "PreToolUse").is_none());
     }
 
     #[test]
@@ -8466,14 +14555,14 @@ expected = "error: bad\n"
     #[test]
     fn discover_pairs_jsonl_command_and_output() {
         let content = r#"{"command":"cargo test"}
-{"output":"Compiling demo\nrunning 1 test\ntest ok ... ok\ntest result: ok. 1 passed; 0 failed\n"}
+{"output":"Compiling demo\nrunning 4 tests\ntest detailed::module::case_one ... ok\ntest detailed::module::case_two ... ok\ntest detailed::module::case_three ... ok\ntest detailed::module::case_004 ... ok\ntest detailed::module::case_005 ... ok\ntest detailed::module::case_006 ... ok\ntest detailed::module::case_007 ... ok\ntest detailed::module::case_008 ... ok\ntest detailed::module::case_009 ... ok\ntest detailed::module::case_010 ... ok\ntest detailed::module::case_011 ... ok\ntest detailed::module::case_012 ... ok\ntest detailed::module::case_013 ... ok\ntest detailed::module::case_014 ... ok\ntest detailed::module::case_015 ... ok\ntest detailed::module::case_016 ... ok\ntest detailed::module::case_017 ... ok\ntest detailed::module::case_018 ... ok\ntest detailed::module::case_019 ... ok\ntest detailed::module::case_020 ... ok\ntest detailed::module::case_021 ... ok\ntest detailed::module::case_022 ... ok\ntest detailed::module::case_023 ... ok\ntest detailed::module::case_024 ... ok\ntest detailed::module::case_025 ... ok\ntest detailed::module::case_026 ... ok\ntest detailed::module::case_027 ... ok\ntest detailed::module::case_028 ... ok\ntest detailed::module::case_029 ... ok\ntest result: ok. 4 passed; 0 failed\n"}
 "#;
         let report = discover_in_content(content, "session.jsonl");
         assert_eq!(report.command_outputs, 1);
         assert_eq!(report.rewritable_commands, 1);
         assert_eq!(report.candidates.len(), 1);
-        assert_eq!(report.candidates[0].filter, "cargo_test");
-        assert!(report.filtered_bytes < report.original_bytes);
+        assert_eq!(report.candidates[0].filter, "lossless:test-output");
+        assert_eq!(report.filtered_bytes, report.original_bytes);
     }
 
     #[test]
@@ -8484,32 +14573,32 @@ expected = "error: bad\n"
         let report = discover_in_content(content, "claude.jsonl");
         assert_eq!(report.command_outputs, 1);
         assert_eq!(report.rewritable_commands, 1);
-        assert_eq!(report.candidates[0].filter, "git_status");
+        assert_eq!(report.candidates[0].filter, "native:git-status");
     }
 
     #[test]
     fn discover_extracts_codex_style_arguments() {
         let content = r#"{"tool_name":"exec_command","arguments":"{\"command\":\"cargo test\"}"}
-{"tool_output":"Compiling demo\nrunning 1 test\ntest ok ... ok\ntest result: ok. 1 passed; 0 failed\n"}
+{"tool_output":"Compiling demo\nrunning 4 tests\ntest detailed::module::case_one ... ok\ntest detailed::module::case_two ... ok\ntest detailed::module::case_three ... ok\ntest detailed::module::case_004 ... ok\ntest detailed::module::case_005 ... ok\ntest detailed::module::case_006 ... ok\ntest detailed::module::case_007 ... ok\ntest detailed::module::case_008 ... ok\ntest detailed::module::case_009 ... ok\ntest detailed::module::case_010 ... ok\ntest detailed::module::case_011 ... ok\ntest detailed::module::case_012 ... ok\ntest detailed::module::case_013 ... ok\ntest detailed::module::case_014 ... ok\ntest detailed::module::case_015 ... ok\ntest detailed::module::case_016 ... ok\ntest detailed::module::case_017 ... ok\ntest detailed::module::case_018 ... ok\ntest detailed::module::case_019 ... ok\ntest detailed::module::case_020 ... ok\ntest detailed::module::case_021 ... ok\ntest detailed::module::case_022 ... ok\ntest detailed::module::case_023 ... ok\ntest detailed::module::case_024 ... ok\ntest detailed::module::case_025 ... ok\ntest detailed::module::case_026 ... ok\ntest detailed::module::case_027 ... ok\ntest detailed::module::case_028 ... ok\ntest detailed::module::case_029 ... ok\ntest result: ok. 4 passed; 0 failed\n"}
 "#;
         let report = discover_in_content(content, "codex.jsonl");
         assert_eq!(report.command_outputs, 1);
         assert_eq!(report.rewritable_commands, 1);
-        assert_eq!(report.candidates[0].filter, "cargo_test");
+        assert_eq!(report.candidates[0].filter, "lossless:test-output");
     }
 
     #[test]
     fn discover_markdown_summarizes_candidates() {
         let content = r#"{"command":"cargo test"}
-{"output":"Compiling demo\nrunning 1 test\ntest ok ... ok\ntest result: ok. 1 passed; 0 failed\n"}
+{"output":"Compiling demo\nrunning 4 tests\ntest detailed::module::case_one ... ok\ntest detailed::module::case_two ... ok\ntest detailed::module::case_three ... ok\ntest detailed::module::case_004 ... ok\ntest detailed::module::case_005 ... ok\ntest detailed::module::case_006 ... ok\ntest detailed::module::case_007 ... ok\ntest detailed::module::case_008 ... ok\ntest detailed::module::case_009 ... ok\ntest detailed::module::case_010 ... ok\ntest detailed::module::case_011 ... ok\ntest detailed::module::case_012 ... ok\ntest detailed::module::case_013 ... ok\ntest detailed::module::case_014 ... ok\ntest detailed::module::case_015 ... ok\ntest detailed::module::case_016 ... ok\ntest detailed::module::case_017 ... ok\ntest detailed::module::case_018 ... ok\ntest detailed::module::case_019 ... ok\ntest detailed::module::case_020 ... ok\ntest detailed::module::case_021 ... ok\ntest detailed::module::case_022 ... ok\ntest detailed::module::case_023 ... ok\ntest detailed::module::case_024 ... ok\ntest detailed::module::case_025 ... ok\ntest detailed::module::case_026 ... ok\ntest detailed::module::case_027 ... ok\ntest detailed::module::case_028 ... ok\ntest detailed::module::case_029 ... ok\ntest result: ok. 4 passed; 0 failed\n"}
 "#;
         let mut report = discover_in_content(content, "session.jsonl");
         report.files_scanned = 1;
         report.estimated_bytes_saved = report.original_bytes - report.filtered_bytes;
-        report.estimated_tokens_saved = report.estimated_bytes_saved / 4;
+        report.estimated_tokens_saved = report.tokens.tokens_saved;
         let markdown = format_discover_markdown(&report);
         assert!(markdown.contains("# lm-resizer Discover Audit"));
-        assert!(markdown.contains("| `cargo test` | `cargo_test` |"));
+        assert!(markdown.contains("| `cargo test` | `lossless:test-output` |"));
     }
 
     #[test]
@@ -8538,6 +14627,10 @@ expected = "error: bad\n"
                 filtered_bytes: 40,
                 estimated_bytes_saved: 60,
                 estimated_tokens_saved: 15,
+                tokens: TokenCounts {
+                    tokens_saved: 15,
+                    ..TokenCounts::default()
+                },
                 candidates: Vec::new(),
             },
         };
@@ -8545,26 +14638,62 @@ expected = "error: bad\n"
         assert!(markdown.contains("Agent: codex"));
         assert!(markdown.contains("Paths scanned: 1"));
         assert!(markdown.contains(".codex/sessions"));
-        assert!(markdown.contains("Estimated tokens saved: 15"));
+        assert!(markdown.contains("exact text count): 15"));
     }
 
     #[test]
-    fn learn_recommends_rewrite_for_compressible_sessions() {
+    fn learn_does_not_recommend_rewriting_opaque_test_output() {
         let content = r#"{"command":"cargo test"}
-{"output":"Compiling demo\nrunning 1 test\ntest ok ... ok\ntest result: ok. 1 passed; 0 failed\n"}
+{"output":"Compiling demo\nrunning 4 tests\ntest detailed::module::case_one ... ok\ntest detailed::module::case_two ... ok\ntest detailed::module::case_three ... ok\ntest detailed::module::case_004 ... ok\ntest detailed::module::case_005 ... ok\ntest detailed::module::case_006 ... ok\ntest detailed::module::case_007 ... ok\ntest detailed::module::case_008 ... ok\ntest detailed::module::case_009 ... ok\ntest detailed::module::case_010 ... ok\ntest detailed::module::case_011 ... ok\ntest detailed::module::case_012 ... ok\ntest detailed::module::case_013 ... ok\ntest detailed::module::case_014 ... ok\ntest detailed::module::case_015 ... ok\ntest detailed::module::case_016 ... ok\ntest detailed::module::case_017 ... ok\ntest detailed::module::case_018 ... ok\ntest detailed::module::case_019 ... ok\ntest detailed::module::case_020 ... ok\ntest detailed::module::case_021 ... ok\ntest detailed::module::case_022 ... ok\ntest detailed::module::case_023 ... ok\ntest detailed::module::case_024 ... ok\ntest detailed::module::case_025 ... ok\ntest detailed::module::case_026 ... ok\ntest detailed::module::case_027 ... ok\ntest detailed::module::case_028 ... ok\ntest detailed::module::case_029 ... ok\ntest result: ok. 4 passed; 0 failed\n"}
 "#;
         let mut discover = discover_in_content(content, "session.jsonl");
         discover.files_scanned = 1;
         discover.estimated_bytes_saved = discover.original_bytes - discover.filtered_bytes;
-        discover.estimated_tokens_saved = discover.estimated_bytes_saved / 4;
+        discover.estimated_tokens_saved = discover.tokens.tokens_saved;
 
         let recommendations = build_learn_recommendations(&discover, &json!({"commands": 0}));
-        assert!(recommendations
+        assert!(!recommendations
             .iter()
             .any(|rec| rec.instruction.contains("lm-resizer rewrite-shell")));
         let markdown = format_learn_markdown(&recommendations, &discover, &json!({"commands": 0}));
         assert!(markdown.contains("# lm-resizer Learned Agent Guidance"));
-        assert!(markdown.contains("Route noisy commands"));
+        assert!(!markdown.contains("Route noisy commands"));
+    }
+
+    #[test]
+    fn discover_refuses_missing_explicit_paths() {
+        let root = tempfile::tempdir().unwrap();
+        let valid = root.path().join("session.jsonl");
+        std::fs::write(&valid, "{}\n").unwrap();
+        let missing = root.path().join("missing");
+        assert!(collect_discover_files(std::slice::from_ref(&missing), true).is_err());
+        assert!(collect_discover_files(&[valid, missing], true).is_err());
+    }
+
+    #[test]
+    fn compress_json_recovers_exact_input_before_minification() {
+        let input = serde_json::to_string_pretty(
+            &(0..150)
+                .map(|id| json!({"id": id, "status": "ok", "score": 100}))
+                .collect::<Vec<_>>(),
+        )
+        .unwrap();
+        let store = InMemoryCcrStore::default();
+        let report = compress_text(&input, "", &store).unwrap();
+        assert!(report.bytes_saved > 0);
+        let key = report.cache_keys.first().expect("original recovery key");
+        assert_eq!(store.get(key).as_deref(), Some(input.as_str()));
+    }
+
+    #[test]
+    fn compress_source_persists_the_original_advertised_by_its_banner() {
+        let input = include_str!("main.rs").to_string();
+        let store = InMemoryCcrStore::default();
+        let report = compress_text(&input, "", &store).unwrap();
+        assert!(report.bytes_saved > 0);
+        let key = lm_resizer_core::ccr::compute_key(input.as_bytes());
+        assert!(report.cache_keys.contains(&key));
+        assert_eq!(store.get(&key).as_deref(), Some(input.as_str()));
     }
 
     #[test]
@@ -8575,14 +14704,14 @@ expected = "error: bad\n"
         std::fs::write(
             &path,
             r#"{"command":"cargo test"}
-{"output":"Compiling demo\nrunning 1 test\ntest ok ... ok\ntest result: ok. 1 passed; 0 failed\n"}
+{"output":"Compiling demo\nrunning 4 tests\ntest detailed::module::case_one ... ok\ntest detailed::module::case_two ... ok\ntest detailed::module::case_three ... ok\ntest detailed::module::case_004 ... ok\ntest detailed::module::case_005 ... ok\ntest detailed::module::case_006 ... ok\ntest detailed::module::case_007 ... ok\ntest detailed::module::case_008 ... ok\ntest detailed::module::case_009 ... ok\ntest detailed::module::case_010 ... ok\ntest detailed::module::case_011 ... ok\ntest detailed::module::case_012 ... ok\ntest detailed::module::case_013 ... ok\ntest detailed::module::case_014 ... ok\ntest detailed::module::case_015 ... ok\ntest detailed::module::case_016 ... ok\ntest detailed::module::case_017 ... ok\ntest detailed::module::case_018 ... ok\ntest detailed::module::case_019 ... ok\ntest detailed::module::case_020 ... ok\ntest detailed::module::case_021 ... ok\ntest detailed::module::case_022 ... ok\ntest detailed::module::case_023 ... ok\ntest detailed::module::case_024 ... ok\ntest detailed::module::case_025 ... ok\ntest detailed::module::case_026 ... ok\ntest detailed::module::case_027 ... ok\ntest detailed::module::case_028 ... ok\ntest detailed::module::case_029 ... ok\ntest result: ok. 4 passed; 0 failed\n"}
 "#,
         )
         .unwrap();
         let report = run_eval(&[path], false).unwrap();
         assert!(report.pass);
         assert_eq!(report.command_outputs, 1);
-        assert!(report.estimated_bytes_saved > 0);
+        assert_eq!(report.estimated_bytes_saved, 0);
         assert!(format_eval_markdown(&report).contains("# lm-resizer Eval"));
     }
 
@@ -8632,15 +14761,17 @@ expected = "error: bad\n"
         });
         let markdown = format_stats_markdown(&report);
         assert!(markdown.contains("# lm-resizer Stats"));
-        assert!(markdown.contains("| `cargo_test` | 2 | 100 | 25 |"));
+        assert!(markdown.contains("| `cargo_test` | 2 | 100 | 25 | 0 |"));
         assert!(markdown.contains("- CCR retrievals: 4"));
     }
 
     #[test]
     fn image_dimensions_reads_png_header() {
-        let mut png = b"\x89PNG\r\n\x1a\n00000000".to_vec();
-        png.extend_from_slice(&640u32.to_be_bytes());
-        png.extend_from_slice(&480u32.to_be_bytes());
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(640, 480)
+            .write_to(&mut png, image::ImageOutputFormat::Png)
+            .unwrap();
+        let png = png.into_inner();
         let (format, width, height) = image_dimensions(&png);
         assert_eq!(format, "png");
         assert_eq!(width, Some(640));
@@ -8660,11 +14791,6 @@ expected = "error: bad\n"
         let report = ml_status_report();
         assert!(!report.magika_enabled);
         assert!(report.hot_path.contains("deterministic"));
-    }
-
-    #[test]
-    fn sanitize_slug_limits_unsafe_filename_chars() {
-        assert_eq!(sanitize_slug("git status > out"), "git_status___out");
     }
 
     #[test]
@@ -8690,7 +14816,7 @@ expected = "error: bad\n"
         let codex = codex_native_hooks_json("lm-resizer").unwrap();
         assert!(codex.contains("PreToolUse"));
         assert!(codex.contains("PostToolUse"));
-        assert!(codex.contains("\"matcher\": \"Bash\""));
+        assert!(codex.contains("\"matcher\": \"Bash|exec_command\""));
         assert!(codex.contains("hook --client codex --event PreToolUse"));
         assert!(codex.contains("hook --client codex --event PostToolUse"));
 
@@ -8726,6 +14852,39 @@ expected = "error: bad\n"
             extract_hook_output(&claude).as_deref(),
             Some("On branch main\nnothing to commit\n")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn generated_hook_helper_is_executable() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        init_hook_helpers(Some(root.path().to_path_buf()), false).unwrap();
+        let script = root.path().join(".lm-resizer/hooks/rewrite.sh");
+        assert_ne!(
+            std::fs::metadata(script).unwrap().permissions().mode() & 0o111,
+            0
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn generated_command_shims_are_executable() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        let report = init_command_shims(Some(root.path().to_path_buf()), false).unwrap();
+        assert!(
+            !report.files.is_empty(),
+            "test requires a supported command on PATH"
+        );
+        for path in report.files {
+            let permissions = std::fs::metadata(&path).unwrap().permissions();
+            assert_ne!(
+                permissions.mode() & 0o111,
+                0,
+                "shim must be executable: {path}"
+            );
+        }
     }
 
     #[test]
@@ -9078,6 +15237,93 @@ expected = "error: bad\n"
     }
 
     #[test]
+    fn audit_s06_upstream_prefix_cannot_be_escaped() {
+        for path in [
+            "/v1/../../admin",
+            "/v1/%2e%2e/admin",
+            "/v1/%252e%252e/admin",
+            "/v1/a%2f..%2fadmin",
+            "/v1/a%5c..%5cadmin",
+        ] {
+            assert!(upstream_request_url("https://example.test/llm/openai", path).is_err());
+            assert!(websocket_upstream_url("https://example.test/llm/openai", path).is_err());
+        }
+        assert_eq!(
+            upstream_request_url("https://example.test/llm/openai", "/v1/models?q=../safe")
+                .unwrap(),
+            "https://example.test/llm/openai/v1/models?q=../safe"
+        );
+    }
+
+    #[test]
+    fn audit_s06_localhost_is_a_different_origin() {
+        let bind = "127.0.0.1:8787".parse().unwrap();
+        assert!(!is_own_origin(
+            &"http://localhost:8787".parse().unwrap(),
+            bind
+        ));
+        assert!(is_own_origin(
+            &"http://127.0.0.1:8787".parse().unwrap(),
+            bind
+        ));
+    }
+
+    #[test]
+    fn audit_s04_preserve_commented_and_multiline_toml() {
+        let original = "model = \"gpt-5\"\n[mcp_servers.lm_resizer] # owned\ncommand = \"old\"\n[mcp_servers.lm_resizer.env]\nTOKEN = \"placeholder\"\n[mcp_servers.production] # keep\ncommand = \"prod-mcp\"\n";
+        let updated = build_codex_mcp_config(original, "lm-resizer", None).unwrap();
+        let parsed: toml::Value = updated.parse().expect("valid TOML");
+        assert_eq!(
+            parsed["mcp_servers"]["production"]["command"].as_str(),
+            Some("prod-mcp")
+        );
+        assert!(parsed["mcp_servers"]["lm_resizer"].get("env").is_none());
+    }
+
+    #[test]
+    fn audit_s03_decompression_is_bounded() {
+        use flate2::{write::GzEncoder, Compression};
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&vec![b'A'; 65 * 1024 * 1024]).unwrap();
+        let compressed = encoder.finish().unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("content-encoding", "gzip".parse().unwrap());
+        assert!(decode_http_body(&headers, &compressed).is_err());
+        use axum::response::IntoResponse;
+        let err = decode_http_body(&headers, &compressed).unwrap_err();
+        assert_eq!(
+            HttpError(err).into_response().status(),
+            axum::http::StatusCode::PAYLOAD_TOO_LARGE
+        );
+        for encoding in ["identity", "gzip", "deflate"] {
+            let data = b"12345";
+            let encoded = match encoding {
+                "gzip" => {
+                    let mut e = GzEncoder::new(Vec::new(), Compression::default());
+                    e.write_all(data).unwrap();
+                    e.finish().unwrap()
+                }
+                "deflate" => {
+                    let mut e = flate2::write::ZlibEncoder::new(Vec::new(), Compression::default());
+                    e.write_all(data).unwrap();
+                    e.finish().unwrap()
+                }
+                _ => data.to_vec(),
+            };
+            headers.insert("content-encoding", encoding.parse().unwrap());
+            assert_eq!(
+                decode_http_body_bounded(&headers, &encoded, 5, false).unwrap(),
+                data
+            );
+            let err = decode_http_body_bounded(&headers, &encoded, 4, true).unwrap_err();
+            assert_eq!(
+                HttpError(err).into_response().status(),
+                axum::http::StatusCode::BAD_GATEWAY
+            );
+        }
+    }
+
+    #[test]
     fn decode_http_body_rejects_unknown_encoding() {
         let mut headers = HeaderMap::new();
         headers.insert(
@@ -9239,6 +15485,86 @@ key = value
     }
 
     #[test]
+    fn json_table_preserves_every_nested_value() {
+        let rows: Vec<Value> = (0..20).map(|id| json!({
+            "id": id, "amount": id * 3,
+            "meta": {"region": "test", "reason": if id == 7 { "limit_exceeded" } else { "none" }},
+            "state": if id == 7 { "rejected" } else { "ok" }
+        })).collect();
+        let raw =
+            serde_json::to_string_pretty(&json!({"schema":"orders-v3", "rows":rows})).unwrap();
+        let compact: Value = serde_json::from_str(&compact_json_rows(&raw).unwrap()).unwrap();
+        let columns: Vec<&str> = compact["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|value| value.as_str().unwrap())
+            .collect();
+        let restored: Vec<Value> = compact["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                Value::Object(
+                    columns
+                        .iter()
+                        .zip(row.as_array().unwrap())
+                        .map(|(key, cell)| ((*key).to_string(), cell.clone()))
+                        .collect(),
+                )
+            })
+            .collect();
+        let original: Value = serde_json::from_str(&raw).unwrap();
+        assert_eq!(restored, original["rows"].as_array().unwrap().clone());
+    }
+
+    #[test]
+    fn command_filters_keep_failure_facts_and_collapse_repeated_success() {
+        let pytest = include_str!("../bench/corpus/pytest_fail.txt");
+        let (_, filtered) = legacy_lossless_filter(&["pytest".into()], pytest);
+        assert!(filtered.contains("test_reject_zero"));
+        assert!(filtered.contains("status=422"));
+        assert!(filtered.contains("status=200"));
+        assert!(filtered.contains("1 failed"));
+        assert!(filtered.contains("test_case 010")); // Unknown success syntax stays visible.
+
+        let cargo = include_str!("../bench/corpus/cargo_ok.txt");
+        let (_, filtered) = legacy_lossless_filter(&["cargo".into(), "test".into()], cargo);
+        assert!(filtered.contains("80 passed; 0 failed"));
+        assert!(filtered.contains("0 ignored"));
+        assert!(filtered.contains("parse::case 000")); // Not Cargo result syntax.
+
+        let with_warning = "warning: unused variable at src/lib.rs:7\n\
+test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
+        let (_, filtered) = legacy_lossless_filter(&["cargo".into(), "test".into()], with_warning);
+        assert!(filtered.contains("warning: unused variable"));
+        assert!(filtered.contains("0 ignored"));
+        let (_, filtered) = legacy_lossless_filter(
+            &["cargo".into(), "test".into(), "--workspace".into()],
+            with_warning,
+        );
+        assert!(filtered.contains("warning: unused variable"));
+    }
+
+    #[test]
+    fn tee_trailer_only_spends_tokens_on_substantial_savings() {
+        let hint = "[raw: 012345abcdef]";
+        let raw = "word ".repeat(100);
+        let mut small_gain = "word ".repeat(90);
+        let before = small_gain.clone();
+        append_recovery_instruction(&mut small_gain, hint, &raw);
+        assert_eq!(small_gain, before);
+        let mut large_gain = "summary\n".to_string();
+        append_recovery_instruction(&mut large_gain, hint, &raw);
+        assert!(large_gain.ends_with("[tee:012345abcdef] lm-resizer tee read 012345abcdef\n"));
+        assert!(TokenCounts::measure(&raw, &large_gain).tokens_saved > 0);
+        let mut expansion = "word ".repeat(120);
+        let before = expansion.clone();
+        append_recovery_instruction(&mut expansion, hint, &raw);
+        assert_eq!(expansion, before);
+    }
+
+    #[test]
     fn repository_has_no_python_runtime_surface() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let forbidden_names = [
@@ -9249,15 +15575,33 @@ key = value
             "poetry.lock",
         ];
         let mut forbidden = Vec::new();
-        for entry in WalkDir::new(&root)
-            .into_iter()
-            .filter_entry(|entry| entry.file_name() != "target")
-        {
+        for entry in WalkDir::new(&root).into_iter().filter_entry(|entry| {
+            !matches!(
+                entry.file_name().to_str(),
+                Some("target" | "_qa" | "node_modules" | ".git")
+            )
+        }) {
             let entry = entry.expect("repo walk should succeed");
             if !entry.file_type().is_file() {
                 continue;
             }
             let path = entry.path();
+            // The native CLI remains Rust-only. The optional Claude Code adapter
+            // explicitly documents Python, independently of the CLI runtime.
+            // Keep this exception exact rather than admitting Python across plugins.
+            if path.starts_with(root.join("bench/real")) {
+                continue;
+            }
+            if [
+                "plugins/claude-code/scripts/hook.py",
+                "plugins/claude-code/tests/test_hook.py",
+                "plugins/claude-code/tests/test_execution.py",
+            ]
+            .iter()
+            .any(|relative| path == root.join(relative))
+            {
+                continue;
+            }
             let file_name = path
                 .file_name()
                 .and_then(|name| name.to_str())
@@ -9295,6 +15639,321 @@ key = value
         assert_eq!(npm_version, root_version);
     }
 
+    const RSPEC_RAW: &str = include_str!("../fixtures/exec/ruby-prisma/rspec_raw.txt");
+    const RSPEC_RB: &str = include_str!("../fixtures/exec/ruby-prisma/rspec_test.rb");
+    const MINITEST_RAW: &str = include_str!("../fixtures/exec/ruby-prisma/minitest_raw.txt");
+    const MINITEST_RB: &str = include_str!("../fixtures/exec/ruby-prisma/minitest_test.rb");
+    const PRISMA_RAW: &str = include_str!("../fixtures/exec/ruby-prisma/prisma_raw.txt");
+
+    struct VueExec {
+        filtre: String,
+        texte_filtre: String,
+        sortie: String,
+        etapes: String,
+    }
+
+    fn vue_exec(command: &[&str], raw: &str) -> VueExec {
+        let cmd: Vec<String> = command.iter().map(|arg| (*arg).to_string()).collect();
+        let (filtre, texte_filtre) = filter_command_output(&cmd, raw);
+        vue_de(filtre, texte_filtre)
+    }
+
+    /// Vue du filtre TOML intégré qui correspond à `command`, appliqué directement : `exec` rend brute
+    /// la sortie d'un lanceur sans capture (`rspec`, minitest), le filtre reste vérifié pour lui-même.
+    fn vue_toml(command: &[&str], raw: &str) -> VueExec {
+        let (filtre, texte_filtre) =
+            apply_toml_filters(&command.join(" "), raw).expect("filtre TOML intégré");
+        vue_de(filtre, texte_filtre)
+    }
+
+    fn vue_de(filtre: String, texte_filtre: String) -> VueExec {
+        let store = InMemoryCcrStore::default();
+        let compresse = compress_text_with_pipeline_gate(
+            &texte_filtre,
+            "",
+            &store,
+            &build_pipeline(),
+            None,
+            false,
+        )
+        .expect("compression de la sortie filtrée");
+        let sortie = if first_lost_failure_line(&texte_filtre, &compresse.output).is_some() {
+            texte_filtre.clone()
+        } else {
+            compresse.output
+        };
+        VueExec {
+            filtre,
+            texte_filtre,
+            sortie,
+            etapes: compresse.steps_applied.join(","),
+        }
+    }
+
+    fn bilan(filtre: &str, attendu: &str, sortie: &str, faits: &[&str], bruits: &[&str]) -> String {
+        let mut problemes = Vec::new();
+        if filtre != attendu {
+            problemes.push(format!("filtre={filtre}, attendu {attendu}"));
+        }
+        for fait in faits {
+            if !sortie.contains(fait) {
+                problemes.push(format!("fait perdu: {fait}"));
+            }
+        }
+        for bruit in bruits {
+            if sortie.contains(bruit) {
+                problemes.push(format!("bruit gardé: {bruit}"));
+            }
+        }
+        if problemes.is_empty() {
+            String::new()
+        } else {
+            format!("{} \n---\n{sortie}", problemes.join(" | "))
+        }
+    }
+
+    #[test]
+    fn ruby_prisma_rspec_reel_garde_les_faits_et_ecarte_le_bruit() {
+        let ligne = RSPEC_RB.lines().nth(4).expect("ligne 5");
+        assert!(
+            ligne.contains("eq(3)"),
+            "le fichier de test ne place pas eq(3) à la ligne 5 : {ligne}"
+        );
+        // `rspec` affiche toujours la sortie des tests : `exec` la rend brute.
+        let brut = vue_exec(&["rspec", "rspec_test.rb"], RSPEC_RAW);
+        assert_eq!(brut.filtre, "lossless:test-output");
+        assert_eq!(brut.texte_filtre, RSPEC_RAW);
+        let vue = vue_toml(&["rspec", "rspec_test.rb"], RSPEC_RAW);
+        let faits = [
+            "1) Math adds numbers",
+            "Failure/Error: expect(1 + 1).to eq(3)",
+            "expected: 3",
+            "got: 2",
+            "./rspec_test.rb:5",
+            "2) Math subtracts numbers",
+            "Failure/Error: expect(2 - 1).to eq(2)",
+            "expected: 2",
+            "got: 1",
+            "./rspec_test.rb:9",
+            "2 examples, 2 failures",
+            "rspec ./rspec_test.rb:4 # Math adds numbers",
+            "rspec ./rspec_test.rb:8 # Math subtracts numbers",
+        ];
+        let bruits = ["files took 0.12175 seconds to load"];
+        let probleme = bilan(&vue.filtre, "toml:rspec", &vue.sortie, &faits, &bruits);
+        assert!(probleme.is_empty(), "ASSERT {probleme}");
+        assert!(
+            !vue.sortie.lines().any(|ligne| ligne.trim() == "FF"),
+            "bruit gardé: FF\n{}",
+            vue.sortie
+        );
+        assert!(
+            vue.texte_filtre.len() < RSPEC_RAW.len(),
+            "ASSERT octets rspec brut={} filtre={}",
+            RSPEC_RAW.len(),
+            vue.texte_filtre.len()
+        );
+        println!(
+            "ASSERT octets rspec brut={} filtre={} apres_porte={} etapes={}",
+            RSPEC_RAW.len(),
+            vue.texte_filtre.len(),
+            vue.sortie.len(),
+            vue.etapes
+        );
+    }
+
+    #[test]
+    fn ruby_prisma_minitest_reel_garde_les_faits_et_ecarte_le_bruit() {
+        let addition = MINITEST_RB.lines().nth(4).expect("ligne 5");
+        let soustraction = MINITEST_RB.lines().nth(8).expect("ligne 9");
+        assert!(addition.contains("assert_equal 3, 1 + 1"), "{addition}");
+        assert!(
+            soustraction.contains("assert_equal 2, 2 - 1"),
+            "{soustraction}"
+        );
+        // minitest affiche toujours la sortie des tests : `exec` la rend brute.
+        let brut = vue_exec(&["ruby", "minitest_test.rb"], MINITEST_RAW);
+        assert_eq!(brut.filtre, "lossless:test-output");
+        assert_eq!(brut.texte_filtre, MINITEST_RAW);
+        let vue = vue_toml(&["ruby", "minitest_test.rb"], MINITEST_RAW);
+        let faits = [
+            "Run options: --seed 64567",
+            "1) Failure:",
+            "TestMath#test_subtraction [minitest_test.rb:9]:",
+            "Expected: 2",
+            "Actual: 1",
+            "2) Failure:",
+            "TestMath#test_addition [minitest_test.rb:5]:",
+            "Expected: 3",
+            "Actual: 2",
+            "2 runs, 2 assertions, 2 failures, 0 errors, 0 skips",
+        ];
+        let bruits = ["# Running:", "Finished in 0.005124s", "390.3469 runs/s"];
+        let probleme = bilan(&vue.filtre, "toml:minitest", &vue.sortie, &faits, &bruits);
+        assert!(probleme.is_empty(), "ASSERT {probleme}");
+        assert!(
+            !vue.sortie.lines().any(|ligne| ligne.trim() == "FF"),
+            "bruit gardé: FF\n{}",
+            vue.sortie
+        );
+        assert!(
+            vue.texte_filtre.len() < MINITEST_RAW.len(),
+            "ASSERT octets minitest brut={} filtre={}",
+            MINITEST_RAW.len(),
+            vue.texte_filtre.len()
+        );
+        println!(
+            "ASSERT octets minitest brut={} filtre={} apres_porte={} etapes={}",
+            MINITEST_RAW.len(),
+            vue.texte_filtre.len(),
+            vue.sortie.len(),
+            vue.etapes
+        );
+    }
+
+    #[test]
+    fn ruby_prisma_prisma_validate_reel_garde_p1012_et_le_message() {
+        let vue = vue_exec(&["prisma", "validate"], PRISMA_RAW);
+        let faits = [
+            "Error: Prisma schema validation - (validate wasm)",
+            "Error code: P1012",
+            "Error validating field `posts` in model `User`",
+            "missing an opposite relation field on the model `Post`",
+            "prisma/schema.prisma:15",
+            "posts Post[]",
+            "deliberate error: missing relation fields",
+            "Validation Error Count: 1",
+            "[Context: validate]",
+        ];
+        let bruits = [
+            "Environment variables loaded from .env",
+            "Prisma schema loaded from prisma/schema.prisma",
+            "Prisma CLI Version : 5.15.0",
+        ];
+        let probleme = bilan(&vue.filtre, "toml:prisma", &vue.sortie, &faits, &bruits);
+        assert!(probleme.is_empty(), "ASSERT {probleme}");
+        assert!(
+            !vue.sortie.contains('\u{1b}'),
+            "bruit gardé: séquence ANSI\n{}",
+            vue.sortie
+        );
+        assert!(
+            vue.texte_filtre.len() < PRISMA_RAW.len(),
+            "ASSERT octets prisma brut={} filtre={}",
+            PRISMA_RAW.len(),
+            vue.texte_filtre.len()
+        );
+        println!(
+            "ASSERT octets prisma brut={} filtre={} apres_porte={} etapes={}",
+            PRISMA_RAW.len(),
+            vue.texte_filtre.len(),
+            vue.sortie.len(),
+            vue.etapes
+        );
+    }
+
+    /// Forme d'un échec `migrate`, absente du corpus capturé (seulement
+    /// `prisma validate` / P1012). Ce n'est pas une sortie réelle.
+    #[test]
+    fn ruby_prisma_p3009_synthetique_garde_lexplication() {
+        let raw = "\
+Environment variables loaded from .env
+Error: P3009
+
+migrate found failed migrations in the target database, new migrations will not be applied.
+The `20240101120000_init` migration started at 2024-01-01 failed
+
+Prisma CLI Version : 5.15.0
+";
+        let vue = vue_exec(&["prisma", "migrate", "dev"], raw);
+        let faits = [
+            "Error: P3009",
+            "migrate found failed migrations in the target database, new migrations will not be applied.",
+            "The `20240101120000_init` migration started at 2024-01-01 failed",
+        ];
+        let bruits = [
+            "Environment variables loaded from .env",
+            "Prisma CLI Version : 5.15.0",
+        ];
+        let probleme = bilan(&vue.filtre, "prisma-migrate", &vue.sortie, &faits, &bruits);
+        assert!(probleme.is_empty(), "ASSERT {probleme}");
+    }
+
+    #[test]
+    fn ruby_prisma_ne_filtre_pas_une_commande_etrangere() {
+        let (filtre, sortie) =
+            filter_command_output(&["cat".into(), "prisma/schema.prisma".into()], PRISMA_RAW);
+        assert_ne!(filtre, "toml:prisma", "{filtre}");
+        assert!(
+            sortie.contains("Environment variables loaded from .env"),
+            "le brut d'une commande étrangère ne doit pas être filtré comme prisma : {sortie}"
+        );
+        let (filtre, sortie) =
+            filter_command_output(&["ruby".into(), "script.rb".into()], RSPEC_RAW);
+        assert_ne!(filtre, "toml:rspec", "{filtre}");
+        assert!(
+            sortie.contains("files took 0.12175 seconds to load"),
+            "bruit encore là sans le filtre rspec, filtre={filtre}"
+        );
+    }
+
+    #[test]
+    fn ruby_prisma_routage_des_lanceurs() {
+        let cas = [
+            // Lanceurs sans capture : la sortie des tests est rendue brute.
+            (vec!["rspec", "rspec_test.rb"], "lossless:test-output"),
+            (
+                vec!["bundle", "exec", "rspec", "spec"],
+                "lossless:test-output",
+            ),
+            (vec!["ruby", "-S", "rspec"], "lossless:test-output"),
+            (vec!["ruby", "minitest_test.rb"], "lossless:test-output"),
+            (
+                vec!["bundle", "exec", "ruby", "minitest_test.rb"],
+                "lossless:test-output",
+            ),
+            (vec!["rake", "test"], "lossless:test-output"),
+            (vec!["rails", "test"], "lossless:test-output"),
+            (vec!["prisma", "validate"], "toml:prisma"),
+            (vec!["prisma", "migrate", "dev"], "prisma-migrate"),
+            (vec!["prisma", "generate"], "toml:prisma"),
+            (vec!["npx", "prisma", "validate"], "toml:prisma"),
+            (
+                vec!["npx", "--yes", "prisma", "migrate", "dev"],
+                "prisma-migrate",
+            ),
+            (vec!["yarn", "prisma", "generate"], "toml:prisma"),
+            (vec!["pnpm", "exec", "prisma", "validate"], "toml:prisma"),
+        ];
+        for (args, attendu) in cas {
+            let cmd: Vec<String> = args.iter().map(|arg| (*arg).to_string()).collect();
+            let (filtre, _) = filter_command_output(&cmd, "");
+            assert_eq!(filtre, attendu, "commande {args:?}");
+        }
+    }
+
+    #[test]
+    fn ruby_prisma_sans_filtre_generique_le_bruit_reste() {
+        let rspec = filter_generic(RSPEC_RAW);
+        assert!(
+            rspec.contains("files took 0.12175 seconds to load"),
+            "ASSERT bruit gardé absent du générique rspec"
+        );
+        assert!(rspec.contains("got: 2"));
+        let minitest = filter_generic(MINITEST_RAW);
+        assert!(
+            minitest.contains("Finished in 0.005124s"),
+            "ASSERT bruit gardé absent du générique minitest"
+        );
+        assert!(minitest.contains("TestMath#test_subtraction"));
+        let prisma = filter_generic(PRISMA_RAW);
+        assert!(
+            prisma.contains("Environment variables loaded from .env"),
+            "ASSERT bruit gardé absent du générique prisma"
+        );
+        assert!(prisma.contains("Error code: P1012"));
+    }
+
     fn cargo_package_version(path: &Path) -> String {
         let value: toml::Value = toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
         value
@@ -9303,5 +15962,39 @@ key = value
             .and_then(toml::Value::as_str)
             .unwrap_or_else(|| panic!("missing package.version in {}", path.display()))
             .to_string()
+    }
+}
+// Historical lossless-codec regressions remain covered independently of the
+// explicitly requested native view. native parity has its own external binary oracle.
+#[cfg(test)]
+fn legacy_lossless_filter(command: &[String], raw: &str) -> (String, String) {
+    if let Some((name, out)) = lossless_filters::filter(command, raw) {
+        (format!("lossless:{name}"), out)
+    } else {
+        route_command_filter(command, raw)
+    }
+}
+
+#[test]
+fn pytest_filter_keeps_failing_statement_and_test_header() {
+    let raw = "=== FAILURES ===\n___ test_x ___\n\n    def test_x():\n        data = load()\n>       assert check(data)\nE       AssertionError\n\ntests/test_a.py:9: AssertionError\n=== short test summary info ===\nFAILED tests/test_a.py::test_x\n1 failed in 0.1s\n";
+    let filtered = legacy_lossless_filter(&["pytest".into()], raw).1;
+    assert!(filtered.contains(">       assert check(data)"));
+    assert!(filtered.contains("___ test_x ___"));
+    assert!(filtered.contains("tests/test_a.py:9"));
+    assert!(filtered.contains("data = load()"));
+}
+
+#[test]
+fn calendar_cycles_include_leap_centuries_and_pre_epoch_days() {
+    for (days, date) in [
+        (0, (1970, 1, 1)),
+        (-1, (1969, 12, 31)),
+        (11016, (2000, 2, 29)),
+        (-25509, (1900, 2, 28)),
+        (146097, (2370, 1, 1)),
+        (-146097, (1570, 1, 1)),
+    ] {
+        assert_eq!(civil_from_days(days), date);
     }
 }

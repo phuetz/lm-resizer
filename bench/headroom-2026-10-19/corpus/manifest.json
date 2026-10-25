@@ -1,0 +1,140 @@
+[
+  {
+    "id": "json-jobs",
+    "file": "json-jobs.txt",
+    "command": "curl https://fixture.invalid/jobs",
+    "probes": [
+      "JOB-0167",
+      "E_BILLING_7391",
+      "9876",
+      "03:17 UTC"
+    ],
+    "origin": "synthétique",
+    "sha256": "98a109ff03dd0539b2d552f3970beef88e39f8996c31f7c37db04b212c11fc3e",
+    "exit_code": 0
+  },
+  {
+    "id": "json-search",
+    "file": "json-search.txt",
+    "command": "rg --json worker src",
+    "probes": [
+      "validateTrustBoundary",
+      "E_OWNER_83",
+      "src/module-121.ts",
+      "131"
+    ],
+    "origin": "synthétique",
+    "sha256": "4b74f8ef2767a727e385a69635bc57974473fd8126723759006813ec02c1a2c1",
+    "exit_code": 0
+  },
+  {
+    "id": "logs-incident",
+    "file": "logs-incident.txt",
+    "command": "docker logs fixture",
+    "probes": [
+      "E_AUTH_614",
+      "src/auth.ts:731",
+      "peer:invoke",
+      "exit code 17",
+      "14:43 UTC",
+      "B-615"
+    ],
+    "origin": "synthétique",
+    "sha256": "8a47c4ca7420527f87fea66f32f2ea010795d0c7418535400bad0825c24502a3",
+    "exit_code": 0
+  },
+  {
+    "id": "vitest-failure",
+    "file": "vitest-failure.txt",
+    "command": "vitest run",
+    "probes": [
+      "refuses symlink escape",
+      "DENY-739",
+      "ALLOW-214",
+      "boundary.test.ts:83:9",
+      "1539"
+    ],
+    "origin": "synthétique",
+    "sha256": "6591656160863cfb307f51dcaeacd1deed91809cf67c1387b9484bfd186051d4",
+    "exit_code": 1
+  },
+  {
+    "id": "build-failure",
+    "file": "build-failure.txt",
+    "command": "npm run build",
+    "probes": [
+      "policy.ts(243,19)",
+      "TS2345",
+      "UntrustedPeer",
+      "ApprovedPeer",
+      "exit code 2",
+      "NODE_MODULE_VERSION=136"
+    ],
+    "origin": "synthétique",
+    "sha256": "256765215ec685029462b927bb0ae8a0116a89331e837d806a0785446165a60f",
+    "exit_code": 2
+  },
+  {
+    "id": "csv-quotas",
+    "file": "csv-quotas.txt",
+    "command": "cat quotas.csv",
+    "probes": [
+      "node-351",
+      "degraded",
+      "17"
+    ],
+    "origin": "synthétique",
+    "sha256": "5b3af580a49d200022499b942443c05c7a320f052f357cd157da7c97e296de35",
+    "exit_code": 0
+  },
+  {
+    "id": "dense-prose",
+    "file": "dense-prose.txt",
+    "command": "cat decision.txt",
+    "probes": [
+      "11 h 37",
+      "0,73",
+      "Aucun redémarrage"
+    ],
+    "origin": "synthétique",
+    "sha256": "d6b3b0fcd02594c8542064bee8bcd820922adc66b6ba7fc7e32bb1f5d03ff4cd",
+    "exit_code": 0
+  },
+  {
+    "id": "real-deps",
+    "file": "real-deps.txt",
+    "command": "node -e console.log(JSON.stringify(require(\"./package.json\").dependencies,null,2))",
+    "probes": [
+      "openai",
+      "commander",
+      "ink"
+    ],
+    "origin": "sortie réelle du commit e6c4eda830",
+    "sha256": "0aa00a7aa670792d131f7b9b30b160407a9af284eff32ec456ad62ffcf15a740",
+    "exit_code": 0
+  },
+  {
+    "id": "real-git-history",
+    "file": "real-git-history.txt",
+    "command": "git log -40 --format=%h %s",
+    "probes": [
+      "e6c4eda"
+    ],
+    "origin": "sortie réelle du commit e6c4eda830",
+    "sha256": "ef85fe7297a0c42fadb7cfb62b7c663a0943f8fee507195821abbbff848816aa",
+    "exit_code": 0
+  },
+  {
+    "id": "real-structural-search",
+    "file": "real-structural-search.txt",
+    "command": "rg -n repairToolCallPairs|sanitizeModelOutput src",
+    "probes": [
+      "repairToolCallPairs",
+      "sanitizeModelOutput",
+      "src/utils/output-sanitizer.ts"
+    ],
+    "origin": "sortie réelle du commit e6c4eda830",
+    "sha256": "8a4efea24b50ae7f910100e2f131504e6e799fdb4d78c68ffe46f4b5044663fd",
+    "exit_code": 0
+  }
+]

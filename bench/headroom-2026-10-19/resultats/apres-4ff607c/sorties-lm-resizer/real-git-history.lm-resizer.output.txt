@@ -1,0 +1,40 @@
+e6c4eda830 docs(reports): retirer le chemin personnel des rapports du 17/10
+5efc451efc test(skills): isoler HOME dans le test des compétences partagées
+b5af9e29f1 Merge branch 'opus/cb-acp-2026-10-17' into integration/cb-decouvertes-2026-10-17
+3342b58b7a Merge branch 'argon/cb-interop-2026-10-17' into integration/cb-decouvertes-2026-10-17
+9f1abaa4c6 Merge branch 'grok/cb-anti-triche-2026-10-17' into integration/cb-decouvertes-2026-10-17
+fce51b6041 Merge branch 'grok/cb-conformite-2026-10-17' into integration/cb-decouvertes-2026-10-17
+c3fbb71624 chore(coordination): ACP handoff commits
+0c4340ee9d test(acp): cover --runner lite on the spawned binary; format new files; report limits
+86b4127ddd docs(reports): ACP server mission report and coordination handoff
+24c21f255a docs(acp): record the live Zed 1.22.0 validation
+97932bd6a6 fix(acp): drop the terminal usage footer from streamed editor answers
+5c04061c24 docs(acp): configure Zed and JetBrains for buddy acp; align Hermes readiness
+408bdbeec4 feat(acp): run the real Code Buddy engine behind `buddy acp`
+6d49a4e7ec docs(anti-triche): consigner la reprise de la revue
+d182d31e6c docs(interop): consigner la reprise-2 et la preuve de plafonnement visuel MaxSizedBox
+57a1c39e2a fix(dev-loop): autoriser le signalement et stopper la boucle
+807fed88ab fix(security): tenir le verrou et la garde sur un chemin canonique
+1494becf11 fix(interop): plafonner la hauteur visuelle après repli dans MaxSizedBox et promouvoir le skill suivant au déchargement
+c3c54413ad fix(compliance): autoriser THIRD_PARTY_NOTICES.md dans la politique du paquet npm
+4a3abaa939 docs(anti-triche): citer le commit du rapport
+ac0b7b605e docs(anti-triche): consigner la livraison locale et la coordination
+ae5778d1c5 feat(dev-loop): garder les tests existants en lecture seule et les signaler
+55d8575375 feat(security): refuser .git et les réglages de projet aux outils d'édition
+febc6f9206 docs(interop): record commit hash in coordination table and mission report
+5f59a44dcc feat(interop): shared skills discovery, MaxSizedBox streaming cap, and MCP 2026-07-28 support
+f44777e0a2 docs(context): record cache measurements and local handover
+2b09bcd4e5 feat(context): stabilize prompts and guard repeated failures
+8cebe30553 docs(compliance): rapport de la notice MIT et de la télémétrie opt-in
+4423dfc06b feat(compliance): notice MIT grok-cli et télémétrie désactivée par défaut
+1beae10dc5 docs(coordination): record native Anthropic cache handover
+bba1f5d6c8 feat(anthropic): preserve native messages and cache stable session prefixes
+7b77f46ac7 Merge pull request #301 from phuetz/docs/readme-fr-infographie-2026-10-12
+93d4d720a2 docs(readme): afficher l'infographie de présentation en tête du README français
+aa328839c3 Merge pull request #266 from phuetz/sol/cowork-e1-alias-tailwind-2026-09-28
+b40704e55f chore(coordination): tableau de coordination hors du diff de la PR E1
+37936177f5 docs(cowork): consigner la fusion et les preuves E1 actualisées
+7e186a1e65 fix(cowork): réserver les couleurs atténuées aux décorations SVG
+ffcc1683f8 chore(cowork): fusionner main et préserver les jetons E1
+b4613a38b3 docs(cowork): réserver la remise à jour E1 sur main
+70bcab004f Merge pull request #296 from phuetz/jules/lot6-cb-2026-09-29

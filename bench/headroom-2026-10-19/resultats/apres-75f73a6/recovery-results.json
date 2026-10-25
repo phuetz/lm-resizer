@@ -1,0 +1,22 @@
+[
+  {
+    "tool": "headroom-agent",
+    "case": "json-jobs",
+    "semantic_roundtrip_equal": true,
+    "decoded_rows": 240
+  },
+  {
+    "tool": "headroom-agent",
+    "case": "json-search",
+    "semantic_roundtrip_equal": true,
+    "decoded_rows": 180
+  },
+  {
+    "tool": "lm-resizer",
+    "case": "json-jobs",
+    "hash": "baf07aba48f480c76bac73bd",
+    "exact_bytes_equal": true,
+    "raw_sha256": "98a109ff03dd0539b2d552f3970beef88e39f8996c31f7c37db04b212c11fc3e",
+    "recovered_sha256": "98a109ff03dd0539b2d552f3970beef88e39f8996c31f7c37db04b212c11fc3e"
+  }
+]

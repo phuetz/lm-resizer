@@ -99,13 +99,15 @@
 <body>
 <div class="wrap">
   <header>
-    <div class="brand"><span class="mark">&gt;_</span> lm-resizer <span class="version">0.1.0</span></div>
+    <div class="brand"><span class="mark">&gt;_</span> lm-resizer <span class="version">0.2.7</span></div>
     <nav>
       <a href="#why">Why</a>
       <a href="#together">Together</a>
       <a href="#agents">Agents</a>
       <a href="#proxy">Proxy / MCP</a>
       <a href="#start">Quick start</a>
+      <a href="FAQ.md">FAQ</a>
+      <a href="FAQ.fr.md">FAQ (FR)</a>
       <a href="https://github.com/phuetz/lm-resizer">GitHub</a>
     </nav>
   </header>
@@ -135,7 +137,7 @@
         <div class="flow">
           <div class="terminal">
             <strong>Noisy input</strong><br>
-            <span class="green">INFO</span> running cargo test<br>
+            <span class="green">INFO</span> running cargo build<br>
             <span class="cyan">DEBUG</span> cache miss abc123<br>
             <span class="amber">WARN</span> repeated stack trace<br>
             <span class="red">ERROR</span> expected `}` at line 87<br>
@@ -159,7 +161,7 @@
             87 // expected `}`<br>
             <hr>
             <span class="green">RECOVERY</span><br>
-            [full output: ccr://sha256/...]
+            [raw: &lt;tee-id&gt;] → lm-resizer tee read &lt;tee-id&gt;
           </div>
         </div>
         <div class="metrics">
@@ -188,9 +190,9 @@
 
     <section id="together">
       <h2>Two complementary repositories</h2>
-      <p class="lead"><a href="https://github.com/phuetz/code-explorer">Code Explorer</a> and <a href="https://github.com/phuetz/lm-resizer">lm-resizer</a> are designed to work together. Code Explorer gives the agent a queryable map of the repository. lm-resizer protects the agent's working context while commands, tools and model providers produce noise. Together: know the codebase, then keep the execution loop clean.</p>
+      <p class="lead">Code Explorer (separate project) and <a href="https://github.com/phuetz/lm-resizer">lm-resizer</a> are designed to work together. Code Explorer gives the agent a queryable map of the repository. lm-resizer protects the agent's working context while commands, tools and model providers produce noise. Together: know the codebase, then keep the execution loop clean.</p>
       <div class="grid3" style="margin-bottom:18px">
-        <div class="card"><h3><a href="https://github.com/phuetz/code-explorer">Code Explorer</a></h3><p>Answers structural questions: where is the logic, what calls this, what changes if this symbol moves?</p></div>
+        <div class="card"><h3>Code Explorer (separate project)</h3><p>Answers structural questions: where is the logic, what calls this, what changes if this symbol moves?</p></div>
         <div class="card"><h3><a href="https://github.com/phuetz/lm-resizer">lm-resizer</a></h3><p>Filters the noisy outputs produced while the agent tests, searches, builds, reviews and calls providers.</p></div>
         <div class="card"><h3>Code Buddy toolchain</h3><p>A practical direction for agentic coding: map the repo, preserve context, orchestrate the work.</p></div>
       </div>
@@ -211,10 +213,10 @@
 
     <section id="agents">
       <h2>Connect Claude Code, Codex and MCP agents</h2>
-      <p class="lead">Install project instructions or native hook configs, then route noisy tool output through a consistent local compression layer.</p>
+      <p class="lead">Install MCP configuration or project instructions. Experimental native hook files require validation with your agent version.</p>
       <div class="grid2">
-        <pre><span class="c"># Native hook configs for Claude Code and Codex</span>
-<span class="k">lm-resizer</span> init-native-hooks --client all --project-dir . --force
+        <pre><span class="c"># Experimental native configs; agent activation unverified</span>
+<span class="k">lm-resizer</span> init-native-hooks --client all --project-dir .
 
 <span class="c"># Reversible agent guidance blocks</span>
 <span class="k">lm-resizer</span> install-hooks --client codex --project-dir . --force
@@ -243,21 +245,27 @@
 
     <section id="start">
       <h2>Quick start</h2>
+      <p>Install signed v0.2.7 release archives on Linux or macOS:</p>
+      <pre>bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.sh | sh'</pre>
+      <p>For Windows, use the <a href="https://github.com/phuetz/lm-resizer/blob/master/README.md">PowerShell command in the README</a>. To build from source:</p>
       <div class="grid2">
         <pre><span class="c"># Build the local binary</span>
 git clone https://github.com/phuetz/lm-resizer
 cd lm-resizer
-cargo build --release
+cargo install --quiet --path . --locked --root "$HOME/.local"
+export PATH="$HOME/.local/bin:$PATH"
 
-<span class="c"># Compress a file or command output</span>
+<span class="c"># Create a sample, then compress it</span>
+awk 'BEGIN { for (i=1; i&lt;=200; i++) printf "src/sample.rs:%d: repeated diagnostic context for the worker queue\n", i }' &gt; tool-output.txt
 <span class="k">lm-resizer</span> compress --input tool-output.txt --json
-<span class="k">lm-resizer</span> exec --stream -- cargo test</pre>
+<span class="k">lm-resizer</span> exec --stream -- cargo build</pre>
         <pre><span class="c"># Run the local proxy</span>
 <span class="k">lm-resizer</span> serve --bind 127.0.0.1:8787
 
 <span class="c"># Evaluate real Claude/Codex session logs</span>
 <span class="k">lm-resizer</span> discover-sessions --agent all --markdown
-<span class="k">lm-resizer</span> eval fixtures/sessions --recursive --markdown</pre>
+<span class="k">lm-resizer</span> eval ~/.codex/sessions --recursive --markdown
+<span class="c"># eval requires existing session logs; skip on a new install</span></pre>
       </div>
     </section>
 
@@ -265,7 +273,7 @@ cargo build --release
       <h2>Part of a visible agent-tooling story</h2>
       <div class="about">
         <p><b>lm-resizer is the context-budget layer.</b> Code Explorer maps the codebase, Code Buddy orchestrates coding work, and lm-resizer keeps command output, diffs, logs and provider payloads small enough for agents to use effectively.</p>
-        <p>Created by <b>Patrice Huetz</b> as part of a practical toolchain for developers who want AI agents to work on real repositories, not just demos.</p>
+        <p>Created by <b>LM Resizer contributors</b> as part of a practical toolchain for developers who want AI agents to work on real repositories, not just demos.</p>
         <p>Built in Rust, local-first, Apache-2.0 licensed, and designed for real Claude Code, Codex and MCP workflows.</p>
       </div>
     </section>
@@ -274,7 +282,7 @@ cargo build --release
 <footer>
   <div class="wrap">
     Rust-native · MCP-ready · local-first · <a href="https://github.com/phuetz/lm-resizer">github.com/phuetz/lm-resizer</a><br>
-    © Patrice Huetz · companion to <a href="https://github.com/phuetz/code-explorer">Code Explorer</a> and <a href="https://github.com/phuetz/code-buddy">Code Buddy</a>
+    © LM Resizer contributors
   </div>
 </footer>
 </body>

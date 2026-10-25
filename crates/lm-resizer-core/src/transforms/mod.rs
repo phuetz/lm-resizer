@@ -16,9 +16,11 @@
 //! prod and are returned alongside the parity-equal output for tests.
 
 pub mod adaptive_sizer;
+pub mod advice_structural;
 pub mod anchor_selector;
 pub mod content_detector;
 pub mod detection;
+pub mod diagnostic_gate;
 pub mod diff_compressor;
 // The live-zone dispatcher depends on `crate::tokenizer` (native-only), so it
 // is excluded from wasm32 builds; the wasm `compress` path never uses it.
@@ -30,10 +32,12 @@ pub mod magika_detector;
 #[cfg(all(feature = "magika", not(target_arch = "wasm32")))]
 pub mod magika_onnx;
 pub mod pipeline;
+pub mod prose_compressor;
 // `recommendations` (the learn/discover feature) reuses `live_zone::AuthMode`
 // and is not on the wasm `compress` path — native-only.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod recommendations;
+pub mod retention_advice;
 pub mod safety;
 pub mod search_compressor;
 pub mod smart_crusher;
@@ -65,6 +69,7 @@ pub use pipeline::{
     JsonMinifier, JsonOffload, LogOffload, LogTemplate, OffloadOutput, OffloadTransform,
     PipelineConfig, PipelineResult, ReformatOutput, ReformatTransform, TransformError,
 };
+pub use prose_compressor::ProseCompressor;
 #[cfg(not(target_arch = "wasm32"))]
 pub use recommendations::{Recommendation, RecommendationStore, RECOMMENDATIONS_PATH_ENV_VAR};
 pub use safety::{tool_pair_indices, ToolPair};
@@ -72,6 +77,8 @@ pub use search_compressor::{
     FileMatches, SearchCompressionResult, SearchCompressor, SearchCompressorConfig,
     SearchCompressorStats, SearchMatch,
 };
-pub use source_compressor::{SourceCompressionResult, SourceCompressor};
+pub use source_compressor::{
+    AstSymbol, CodeExplorerMode, SourceCompressionResult, SourceCompressor, SourceLanguage,
+};
 pub use tag_protector::{is_known_html_tag, protect_tags, restore_tags, ProtectStats};
 pub use unidiff_detector::{detect_diff, is_diff};

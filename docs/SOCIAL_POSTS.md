@@ -13,7 +13,7 @@ logs, des sorties de tests, des diffs, des résultats `rg` ou des JSON énormes.
 Exemple :
 
 ```bash
-lm-resizer exec --stream -- cargo test
+lm-resizer exec --stream -- cargo build
 ```
 
 L’agent garde les erreurs importantes, les fichiers concernés, les résumés et un
@@ -33,13 +33,13 @@ Site : https://phuetz.github.io/lm-resizer/
 I am building `lm-resizer`, a Rust-native context compression layer for Claude
 Code, Codex, and MCP agents.
 
-Coding agents waste a lot of context on raw tool output: `cargo test`, `rg`,
+Coding agents waste a lot of context on raw tool output: `cargo build`, `rg`,
 diffs, install logs, provider JSON, repeated failures.
 
 Instead of sending all that noise to the model:
 
 ```bash
-lm-resizer exec --stream -- cargo test
+lm-resizer exec --stream -- cargo build
 ```
 
 The agent keeps the important failures, files, summaries, and a recovery link to
@@ -73,7 +73,7 @@ Un agent peut consommer énormément de contexte avec :
 qu’elles n’arrivent au LLM.
 
 ```bash
-lm-resizer exec -- cargo test
+lm-resizer exec -- cargo build
 lm-resizer exec -- rg -n "TODO|FIXME" .
 lm-resizer discover-sessions --agent all --markdown
 lm-resizer init-native-hooks --client all --project-dir .
@@ -105,7 +105,7 @@ tests, long logs, package install output, and huge search results.
 lm-resizer adds an explicit wrapper:
 
 ```bash
-lm-resizer exec -- cargo test
+lm-resizer exec -- cargo build
 lm-resizer exec -- rg -n "TODO|FIXME" .
 lm-resizer discover-sessions --agent all --markdown
 lm-resizer init-native-hooks --client all --project-dir .

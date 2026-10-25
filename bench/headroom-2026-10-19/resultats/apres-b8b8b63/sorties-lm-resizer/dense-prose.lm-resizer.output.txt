@@ -1,0 +1,1 @@
+Le déploiement violet commence à 11 h 37. Le seuil est de 0,73 et le responsable est le rôle opérateur. Aucun redémarrage avant le verdict humain.

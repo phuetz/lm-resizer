@@ -12,10 +12,17 @@ on:
         required: true
         type: string
 
+# Keep release jobs on the stable toolchain installed by the action, despite
+# the local MSRV pin. CI tests the minimum separately in ci.yml.
+env:
+  RUSTUP_TOOLCHAIN: stable
+
 jobs:
   publish:
     name: publish @phuetz/lm-resizer
     runs-on: ubuntu-latest
+    # Runs the full release check first: a hung test must not hold it.
+    timeout-minutes: 45
     environment: npm-production
     permissions:
       contents: read

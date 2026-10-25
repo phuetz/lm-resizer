@@ -8,7 +8,8 @@ if (-not $package) { throw "lm-resizer package metadata not found" }
 
 $version = $package.version
 $target = Join-Path $root "target\release\lm-resizer.exe"
-cargo build --release
+node (Join-Path $PSScriptRoot "build-release-artifact.cjs") native
+if ($LASTEXITCODE -ne 0) { throw "native release build failed" }
 if (-not (Test-Path $target)) { throw "release binary not found: $target" }
 
 powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "check-wasm-package.ps1")
@@ -23,16 +24,18 @@ Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
 New-Item -ItemType Directory -Force -Path $stage | Out-Null
 
 Copy-Item $target (Join-Path $stage "lm-resizer.exe")
-Copy-Item (Join-Path $root "README.md") $stage
-Copy-Item (Join-Path $root "CONTRIBUTING.md") $stage
-Copy-Item (Join-Path $root "SECURITY.md") $stage
-Copy-Item (Join-Path $root ".github") (Join-Path $stage ".github") -Recurse
-Copy-Item (Join-Path $root "docs") (Join-Path $stage "docs") -Recurse
-Copy-Item (Join-Path $root "examples") (Join-Path $stage "examples") -Recurse
-Copy-Item (Join-Path $root "fixtures") (Join-Path $stage "fixtures") -Recurse
-Copy-Item (Join-Path $root "include") (Join-Path $stage "include") -Recurse
-Copy-Item (Join-Path $root "scripts") (Join-Path $stage "scripts") -Recurse
-Copy-Item (Join-Path $root "packages\wasm") (Join-Path $stage "packages\wasm") -Recurse
+# Only what an end user needs: the binary, its documentation and the agent skills.
+# Development material (workflows, fixtures, examples, build scripts, WASM package) stays in the repository.
+foreach ($f in @("LICENSE", "README.md", "README.fr.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md")) {
+  Copy-Item (Join-Path $root $f) $stage
+}
+New-Item -ItemType Directory -Force -Path (Join-Path $stage "docs") | Out-Null
+foreach ($f in @("FAQ.md", "FAQ.fr.md", "KNOWN-MISSES.md", "KNOWN-MISSES.fr.md", "CLAUDE_CODEX.md", "CLI-REFERENCE.md", "AGENT_HOOKS.md", "WINDOWS.md", "TOKEN-STATISTICS.md", "PROXY-MCP.md", "lm-resizer-hero.png", "infographic-lm-resizer.webp")) {
+  Copy-Item (Join-Path $root "docs\$f") (Join-Path $stage "docs")
+}
+Copy-Item (Join-Path $root "skills") (Join-Path $stage "skills") -Recurse
+New-Item -ItemType Directory -Force -Path (Join-Path $stage "scripts") | Out-Null
+Copy-Item (Join-Path $root "scripts\install-grok-skill.sh") (Join-Path $stage "scripts")
 Copy-Item (Join-Path $root "dist\release-evidence.json") $stage
 
 $zip = "$stage.zip"
@@ -44,10 +47,12 @@ if ($LASTEXITCODE -ne 0) { throw "release-evidence.ps1 failed" }
 powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "generate-checksums.ps1")
 if ($LASTEXITCODE -ne 0) { throw "generate-checksums.ps1 failed" }
 Copy-Item (Join-Path $root "dist\release-evidence.json") $stage -Force
-Copy-Item (Join-Path $root "dist\SHA256SUMS") $stage -Force
 Remove-Item -Force $zip -ErrorAction SilentlyContinue
 Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip
 powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "generate-checksums.ps1")
 if ($LASTEXITCODE -ne 0) { throw "generate-checksums.ps1 failed" }
+
+$hash = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLowerInvariant()
+Set-Content -Path "$zip.sha256" -Value "$hash  $([IO.Path]::GetFileName($zip))" -Encoding ASCII
 
 Write-Host "Packaged $zip"
