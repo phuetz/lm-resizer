@@ -7034,6 +7034,7 @@ fn inspect_image(path: &Path) -> Result<ImageReport> {
     let bytes =
         std::fs::read(path).with_context(|| format!("failed to read {}", path.display()))?;
     let (format, width, height) = image_dimensions(&bytes);
+    if width.is_none() || height.is_none() || width == Some(0) || height == Some(0) { anyhow::bail!("invalid or unsupported image: {}", path.display()); }
     let recommendation = image_recommendation(bytes.len() as u64, width, height);
     Ok(ImageReport {
         path: path.display().to_string(),
@@ -7144,10 +7145,12 @@ fn encode_smaller_image(
 }
 
 fn image_dimensions(bytes: &[u8]) -> (String, Option<u32>, Option<u32>) {
-    if bytes.len() >= 24 && bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        let width = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
-        let height = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
-        return ("png".to_string(), Some(width), Some(height));
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let reader = image::io::Reader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
+        return match reader.into_dimensions() {
+            Ok((width, height)) if width > 0 && height > 0 => ("png".to_string(), Some(width), Some(height)),
+            _ => ("png".to_string(), None, None),
+        };
     }
     if bytes.len() >= 10 && bytes.starts_with(b"GIF") {
         let width = u16::from_le_bytes([bytes[6], bytes[7]]) as u32;
@@ -14675,9 +14678,9 @@ Successfully tagged localhost/app:latest\n";
 
     #[test]
     fn image_dimensions_reads_png_header() {
-        let mut png = b"\x89PNG\r\n\x1a\n00000000".to_vec();
-        png.extend_from_slice(&640u32.to_be_bytes());
-        png.extend_from_slice(&480u32.to_be_bytes());
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(640, 480).write_to(&mut png, image::ImageOutputFormat::Png).unwrap();
+        let png = png.into_inner();
         let (format, width, height) = image_dimensions(&png);
         assert_eq!(format, "png");
         assert_eq!(width, Some(640));

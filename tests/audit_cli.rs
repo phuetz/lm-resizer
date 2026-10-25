@@ -13,3 +13,11 @@ fn smart_ast_reports_exact_tokens() {
     assert_eq!(v["original_tokens"].as_u64().unwrap(), counter.count_text(&source) as u64);
     assert_eq!(v["compressed_tokens"].as_u64().unwrap(), counter.count_text(v["output"].as_str().unwrap()) as u64);
 }
+#[test]
+fn corrupted_png_is_rejected_without_invented_dimensions() {
+    let dir = tempfile::tempdir().unwrap(); let path = dir.path().join("corrupt.png");
+    fs::write(&path, b"\x89PNG\r\n\x1a\nCORRUPTED_PNG_DATA_NOT_AN_IMAGE").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_lm-resizer")).arg("image").arg(&path).arg("--json").output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("invalid"));
+}
