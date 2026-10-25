@@ -99,7 +99,7 @@
 <body>
 <div class="wrap">
   <header>
-    <div class="brand"><span class="mark">&gt;_</span> lm-resizer <span class="version">0.2.7 (pending release)</span></div>
+    <div class="brand"><span class="mark">&gt;_</span> lm-resizer <span class="version">0.2.7</span></div>
     <nav>
       <a href="#why">Why</a>
       <a href="#together">Together</a>
@@ -190,9 +190,9 @@
 
     <section id="together">
       <h2>Two complementary repositories</h2>
-      <p class="lead"><a href="https://github.com/phuetz/code-explorer">Code Explorer</a> and <a href="https://github.com/phuetz/lm-resizer">lm-resizer</a> are designed to work together. Code Explorer gives the agent a queryable map of the repository. lm-resizer protects the agent's working context while commands, tools and model providers produce noise. Together: know the codebase, then keep the execution loop clean.</p>
+      <p class="lead">Code Explorer (separate project) and <a href="https://github.com/phuetz/lm-resizer">lm-resizer</a> are designed to work together. Code Explorer gives the agent a queryable map of the repository. lm-resizer protects the agent's working context while commands, tools and model providers produce noise. Together: know the codebase, then keep the execution loop clean.</p>
       <div class="grid3" style="margin-bottom:18px">
-        <div class="card"><h3><a href="https://github.com/phuetz/code-explorer">Code Explorer</a></h3><p>Answers structural questions: where is the logic, what calls this, what changes if this symbol moves?</p></div>
+        <div class="card"><h3>Code Explorer (separate project)</h3><p>Answers structural questions: where is the logic, what calls this, what changes if this symbol moves?</p></div>
         <div class="card"><h3><a href="https://github.com/phuetz/lm-resizer">lm-resizer</a></h3><p>Filters the noisy outputs produced while the agent tests, searches, builds, reviews and calls providers.</p></div>
         <div class="card"><h3>Code Buddy toolchain</h3><p>A practical direction for agentic coding: map the repo, preserve context, orchestrate the work.</p></div>
       </div>
@@ -245,9 +245,9 @@
 
     <section id="start">
       <h2>Quick start</h2>
-      <p>After the v0.2.7 binary release is published, install on Linux or macOS:</p>
+      <p>Install signed v0.2.7 release archives on Linux or macOS:</p>
       <pre>bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.sh | sh'</pre>
-      <p>For Windows, use the <a href="https://github.com/phuetz/lm-resizer/blob/master/README.md">PowerShell command in the README</a>. Until publication, build from source:</p>
+      <p>For Windows, use the <a href="https://github.com/phuetz/lm-resizer/blob/master/README.md">PowerShell command in the README</a>. To build from source:</p>
       <div class="grid2">
         <pre><span class="c"># Build the local binary</span>
 git clone https://github.com/phuetz/lm-resizer
@@ -282,7 +282,7 @@ awk 'BEGIN { for (i=1; i&lt;=200; i++) printf "src/sample.rs:%d: repeated diagno
 <footer>
   <div class="wrap">
     Rust-native · MCP-ready · local-first · <a href="https://github.com/phuetz/lm-resizer">github.com/phuetz/lm-resizer</a><br>
-    © LM Resizer contributors · companion to <a href="https://github.com/phuetz/code-explorer">Code Explorer</a> and <a href="https://github.com/phuetz/code-buddy">Code Buddy</a>
+    © LM Resizer contributors
   </div>
 </footer>
 </body>

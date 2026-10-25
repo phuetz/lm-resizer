@@ -15,7 +15,7 @@ Flags like `--quiet` typically suppress the actual error message you need to fix
 LM Resizer is open-source and can be built locally with `cargo build --release`. The repository tracks exact SHA-256 hashes of the binaries during benchmarks (`bench/RAPPORT.md` documents the current replay). LM Resizer **does not** run any background telemetry collector or phone home by default.
 
 ### What is the license? Does it force me to use Code Explorer?
-LM Resizer is licensed under **Apache-2.0**. The optional [Code Explorer](https://github.com/phuetz/code-explorer) tool uses BUSL-1.1 (transitioning to Apache-2.0 in 2030). Because of this difference, integration is strictly via CLI (`code-explorer cypher --repo ...`) to keep distributions and licenses distinct (`docs/COMPRESSION-SYNTAXIQUE.md`). Code Explorer is entirely optional; LM Resizer **does not** require it to function.
+LM Resizer is licensed under **Apache-2.0**. The optional Code Explorer tool uses BUSL-1.1 (transitioning to Apache-2.0 in 2030). Because of this difference, integration is strictly via CLI (`code-explorer cypher --repo ...`) to keep distributions and licenses distinct (`docs/COMPRESSION-SYNTAXIQUE.md`). Code Explorer is entirely optional; LM Resizer **does not** require it to function.
 
 
 ### Will modifying the prompt break provider prompt caching?
