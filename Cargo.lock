@@ -1457,6 +1457,7 @@ dependencies = [
  "tokio",
  "tokio-tungstenite",
  "toml",
+ "toml_edit",
  "tree-sitter",
  "tree-sitter-javascript",
  "tree-sitter-python",

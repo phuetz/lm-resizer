@@ -4728,10 +4728,30 @@ fn load_trusted_filter_records() -> Result<Vec<TrustedFilterRecord>> {
 
 fn save_trusted_filter_records(records: &[TrustedFilterRecord]) -> Result<()> {
     let path = trusted_filters_path()?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+    write_private_config_atomic(&path, serde_json::to_string_pretty(records)?.as_bytes())
+}
+
+fn secure_config_target(path: &Path) -> Result<()> {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        anyhow::bail!("refusing symlink config: {}", path.display());
     }
-    std::fs::write(path, serde_json::to_string_pretty(records)?)?;
+    #[cfg(unix)]
+    secure_existing_state_file(path)?;
+    Ok(())
+}
+
+fn write_private_config_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    let parent = path.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    create_private_dir_all(parent)?;
+    secure_config_target(path)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    #[cfg(unix)] {
+        use std::os::unix::fs::PermissionsExt;
+        temporary.as_file().set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    temporary.write_all(bytes)?;
+    temporary.as_file().sync_all()?;
+    temporary.persist(path)?;
     Ok(())
 }
 
@@ -9731,25 +9751,19 @@ fn uninstall_json_mcp(scope: &str, client: ClientConfig, project_dir: &Path) -> 
 
 fn uninstall_codex() -> Result<()> {
     let config_path = codex_home_dir()?.join("config.toml");
+    secure_config_target(&config_path)?;
     if !config_path.exists() {
         println!("No Codex MCP config at {}", config_path.display());
         return Ok(());
     }
     let existing = std::fs::read_to_string(&config_path)?;
-    if !existing
-        .lines()
-        .any(|line| line.trim() == "[mcp_servers.lm_resizer]")
-    {
-        println!("No lm-resizer MCP server in {}", config_path.display());
-        return Ok(());
-    }
-    let mut content = remove_toml_table(&existing, "mcp_servers.lm_resizer");
+    let mut content = remove_toml_table(&existing, "mcp_servers.lm_resizer")?;
     trim_blank_suffix(&mut content);
     if content.trim().is_empty() {
         std::fs::remove_file(&config_path)?;
     } else {
         content.push('\n');
-        std::fs::write(&config_path, content)?;
+        write_private_config_atomic(&config_path, content.as_bytes())?;
     }
     println!("Removed Codex MCP server from {}", config_path.display());
     Ok(())
@@ -9836,15 +9850,16 @@ fn install_codex(scope: &str, exe_path: &str, store: Option<PathBuf>) -> Result<
     }
     let config_path = codex_home_dir()?.join("config.toml");
     if let Some(parent) = config_path.parent() {
-        std::fs::create_dir_all(parent)?;
+        create_private_dir_all(parent)?;
     }
+    secure_config_target(&config_path)?;
     let existing = if config_path.exists() {
         std::fs::read_to_string(&config_path)?
     } else {
         String::new()
     };
     let next = build_codex_mcp_config(&existing, exe_path, store)?;
-    std::fs::write(&config_path, next)?;
+    write_private_config_atomic(&config_path, next.as_bytes())?;
     println!("Configured Codex MCP server at {}", config_path.display());
     Ok(())
 }
@@ -9863,7 +9878,7 @@ fn build_codex_mcp_config(
     exe_path: &str,
     store: Option<PathBuf>,
 ) -> Result<String> {
-    let mut content = remove_toml_table(existing, "mcp_servers.lm_resizer");
+    let mut content = remove_toml_table(existing, "mcp_servers.lm_resizer")?;
     trim_blank_suffix(&mut content);
     if !content.is_empty() {
         content.push_str("\n\n");
@@ -9880,24 +9895,17 @@ fn build_codex_mcp_config(
     Ok(content)
 }
 
-fn remove_toml_table(existing: &str, table_name: &str) -> String {
-    let header = format!("[{table_name}]");
-    let mut out = Vec::new();
-    let mut skipping = false;
-    for line in existing.lines() {
-        let trimmed = line.trim();
-        if trimmed == header {
-            skipping = true;
-            continue;
-        }
-        if skipping && trimmed.starts_with('[') && trimmed.ends_with(']') {
-            skipping = false;
-        }
-        if !skipping {
-            out.push(line);
-        }
+fn remove_toml_table(existing: &str, table_name: &str) -> Result<String> {
+    // Parse TOML rather than interpreting lines inside comments or multiline strings.
+    let mut doc = existing.parse::<toml_edit::DocumentMut>()?;
+    let mut parts = table_name.split('.').peekable();
+    let mut table: &mut dyn toml_edit::TableLike = doc.as_table_mut();
+    while let Some(part) = parts.next() {
+        if parts.peek().is_none() { table.remove(part); break; }
+        let Some(child) = table.get_mut(part).and_then(|item| item.as_table_like_mut()) else { break; };
+        table = child;
     }
-    out.join("\n")
+    Ok(doc.to_string())
 }
 
 fn trim_blank_suffix(content: &mut String) {
@@ -15108,6 +15116,15 @@ Successfully tagged localhost/app:latest\n";
             HeaderValue::from_static("multipart/form-data"),
         );
         assert!(!is_json_like_content_type(&headers));
+    }
+
+    #[test]
+    fn audit_s04_preserve_commented_and_multiline_toml() {
+        let original = "model = \"gpt-5\"\n[mcp_servers.lm_resizer] # owned\ncommand = \"old\"\n[mcp_servers.lm_resizer.env]\nTOKEN = \"placeholder\"\n[mcp_servers.production] # keep\ncommand = \"prod-mcp\"\n";
+        let updated = build_codex_mcp_config(original, "lm-resizer", None).unwrap();
+        let parsed: toml::Value = updated.parse().expect("valid TOML");
+        assert_eq!(parsed["mcp_servers"]["production"]["command"].as_str(), Some("prod-mcp"));
+        assert!(parsed["mcp_servers"]["lm_resizer"].get("env").is_none());
     }
 
     #[test]
