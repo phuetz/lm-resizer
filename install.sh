@@ -23,7 +23,7 @@ esac
 # ties the archive to the maintainer. Set by scripts/set-release-key.sh; same key in install.ps1.
 release_key=''
 if [ -z "$release_key" ]; then
-  echo "this copy of install.sh carries no release signing key: it cannot verify any archive." >&2
+  echo "RELEASE_KEY_NOT_CONFIGURED: this copy of install.sh carries no release signing key: it cannot verify any archive." >&2
   echo "Use the install.sh of a published release tag, or build from source (see the README)." >&2
   exit 1
 fi
