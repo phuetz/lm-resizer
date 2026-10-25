@@ -10247,6 +10247,7 @@ async fn run_http(
             state.clone(),
             require_local_host,
         ))
+        .layer(axum::extract::DefaultBodyLimit::max(PROXY_MAX_REQUEST_BODY_BYTES))
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind(bind).await?;
@@ -10510,7 +10511,7 @@ async fn http_provider_original_uri(
         .unwrap_or_else(|| uri.path());
     match proxy_body_to_json(&headers, &body) {
         Ok(body) => proxy_or_preview(state, path, body).await,
-        Err(err) if !is_json_like_content_type(&headers) => {
+        Err(err) if err.downcast_ref::<ProxyBodyLimit>().is_none() && !is_json_like_content_type(&headers) => {
             proxy_raw_or_preview(state, path, headers, body, err.to_string()).await
         }
         Err(err) => Err(HttpError(err)),
@@ -10611,8 +10612,8 @@ async fn proxy_or_preview(
         }
 
         let response_headers = response.headers().clone();
-        let response_bytes = response.bytes().await?;
-        let decoded_response = decode_http_body(&response_headers, &response_bytes)?;
+        let response_bytes = read_upstream_body_bounded(response).await?;
+        let decoded_response = decode_http_body_bounded(&response_headers, &response_bytes, PROXY_MAX_UPSTREAM_BODY_BYTES, true)?;
         let mut value = serde_json::from_slice::<Value>(&decoded_response)?;
         // The provider's own `usage` stays where it is, untouched; a copy goes
         // into our side record, clearly separated from any estimate.
@@ -10920,29 +10921,46 @@ fn websocket_error_message(path: &str, error: &str) -> String {
     .to_string()
 }
 
-fn decode_http_body(headers: &HeaderMap, body: &[u8]) -> Result<Vec<u8>> {
-    let Some(encoding) = headers
-        .get(reqwest::header::CONTENT_ENCODING)
-        .and_then(|value| value.to_str().ok())
-    else {
-        return Ok(body.to_vec());
-    };
-    match encoding.trim().to_ascii_lowercase().as_str() {
-        "" | "identity" => Ok(body.to_vec()),
-        "gzip" | "x-gzip" => {
-            let mut decoder = GzDecoder::new(body);
-            let mut decoded = Vec::new();
-            decoder.read_to_end(&mut decoded)?;
-            Ok(decoded)
-        }
-        "deflate" => {
-            let mut decoder = ZlibDecoder::new(body);
-            let mut decoded = Vec::new();
-            decoder.read_to_end(&mut decoded)?;
-            Ok(decoded)
-        }
-        other => anyhow::bail!("unsupported content-encoding: {other}"),
+const PROXY_MAX_REQUEST_BODY_BYTES: usize = 64 * 1024 * 1024;
+const PROXY_MAX_UPSTREAM_BODY_BYTES: usize = 128 * 1024 * 1024;
+
+#[derive(Debug)]
+struct ProxyBodyLimit { upstream: bool }
+impl std::fmt::Display for ProxyBodyLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} body exceeds size limit", if self.upstream { "upstream" } else { "request" })
     }
+}
+impl std::error::Error for ProxyBodyLimit {}
+
+fn decode_http_body(headers: &HeaderMap, body: &[u8]) -> Result<Vec<u8>> {
+    decode_http_body_bounded(headers, body, PROXY_MAX_REQUEST_BODY_BYTES, false)
+}
+
+fn decode_http_body_bounded(headers: &HeaderMap, body: &[u8], limit: usize, upstream: bool) -> Result<Vec<u8>> {
+    let encoding = headers.get(reqwest::header::CONTENT_ENCODING)
+        .and_then(|value| value.to_str().ok()).unwrap_or("identity");
+    let reader: Box<dyn Read + '_> = match encoding.trim().to_ascii_lowercase().as_str() {
+        "" | "identity" => Box::new(body),
+        "gzip" | "x-gzip" => Box::new(GzDecoder::new(body)),
+        "deflate" => Box::new(ZlibDecoder::new(body)),
+        other => anyhow::bail!("unsupported content-encoding: {other}"),
+    };
+    let mut decoded = Vec::new();
+    reader.take(limit as u64 + 1).read_to_end(&mut decoded)?;
+    if decoded.len() > limit { return Err(ProxyBodyLimit { upstream }.into()); }
+    Ok(decoded)
+}
+
+async fn read_upstream_body_bounded(mut response: reqwest::Response) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if chunk.len() > PROXY_MAX_UPSTREAM_BODY_BYTES.saturating_sub(bytes.len()) {
+            return Err(ProxyBodyLimit { upstream: true }.into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 
 async fn apply_provider_auth(
@@ -11833,7 +11851,11 @@ where
 
 impl axum::response::IntoResponse for HttpError {
     fn into_response(self) -> axum::response::Response {
-        let status = axum::http::StatusCode::BAD_REQUEST;
+        let status = match self.0.downcast_ref::<ProxyBodyLimit>() {
+            Some(ProxyBodyLimit { upstream: false }) => axum::http::StatusCode::PAYLOAD_TOO_LARGE,
+            Some(ProxyBodyLimit { upstream: true }) => axum::http::StatusCode::BAD_GATEWAY,
+            None => axum::http::StatusCode::BAD_REQUEST,
+        };
         let body = Json(json!({ "error": self.0.to_string() }));
         (status, body).into_response()
     }
@@ -15086,6 +15108,33 @@ Successfully tagged localhost/app:latest\n";
             HeaderValue::from_static("multipart/form-data"),
         );
         assert!(!is_json_like_content_type(&headers));
+    }
+
+    #[test]
+    fn audit_s03_decompression_is_bounded() {
+        use flate2::{write::GzEncoder, Compression};
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&vec![b'A'; 65 * 1024 * 1024]).unwrap();
+        let compressed = encoder.finish().unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("content-encoding", "gzip".parse().unwrap());
+        assert!(decode_http_body(&headers, &compressed).is_err());
+        use axum::response::IntoResponse;
+        let err = decode_http_body(&headers, &compressed).unwrap_err();
+        assert_eq!(HttpError(err).into_response().status(), axum::http::StatusCode::PAYLOAD_TOO_LARGE);
+        for encoding in ["identity", "gzip", "deflate"] {
+            let data = b"12345";
+            let encoded = match encoding {
+                "gzip" => { let mut e = GzEncoder::new(Vec::new(), Compression::default()); e.write_all(data).unwrap(); e.finish().unwrap() },
+                "deflate" => { let mut e = flate2::write::ZlibEncoder::new(Vec::new(), Compression::default()); e.write_all(data).unwrap(); e.finish().unwrap() },
+                _ => data.to_vec(),
+            };
+            headers.insert("content-encoding", encoding.parse().unwrap());
+            assert_eq!(decode_http_body_bounded(&headers, &encoded, 5, false).unwrap(), data);
+            let err = decode_http_body_bounded(&headers, &encoded, 4, true).unwrap_err();
+            assert_eq!(HttpError(err).into_response().status(), axum::http::StatusCode::BAD_GATEWAY);
+        }
+
     }
 
     #[test]
