@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sans dépôt Git (archive « Download ZIP »), le contrôle dit quoi faire au lieu d'une trace."""
+"""An archive is checked without Git; private content must still be rejected."""
 import shutil
 import subprocess
 import sys
@@ -11,7 +11,7 @@ SCRIPT = Path(__file__).with_name("check_public_captures.py")
 
 
 class WithoutGit(unittest.TestCase):
-    def test_message_is_actionable_not_a_traceback(self):
+    def test_archive_is_checked_without_git(self):
         with tempfile.TemporaryDirectory() as root:
             # ROOT = parents[2] du script : bench/real/ sous un dossier sans .git.
             real = Path(root) / "bench" / "real"
@@ -20,9 +20,9 @@ class WithoutGit(unittest.TestCase):
             done = subprocess.run(
                 [sys.executable, "-I", str(real / SCRIPT.name)], capture_output=True, text=True
             )
-        self.assertNotEqual(done.returncode, 0)
+        self.assertEqual(done.returncode, 0)
         self.assertNotIn("Traceback", done.stderr)
-        self.assertIn("Git checkout", done.stderr)
+        self.assertIn("no private identifiers", done.stdout)
 
 
 if __name__ == "__main__":
