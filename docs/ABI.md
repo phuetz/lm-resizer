@@ -88,3 +88,9 @@ const lm = await initLmResizerWasm(bytes);
 const report = lm.compressJson('{ "a": 1 }');
 console.log(report.output);
 ```
+
+Native ABI allocation returns NULL for zero or oversized lengths and allocation
+failure. Exported native entry points contain unwind panics (NULL on failure);
+this does not catch invalid pointers, double frees, allocator aborts, or WASM
+traps. Pointer validity remains the host's responsibility. The WASM allocator
+also returns NULL for zero or unrepresentable sizes.
