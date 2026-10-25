@@ -61,13 +61,36 @@ pub fn lost_failure_lines(before: &str, after: &str) -> Vec<String> {
     if before == after {
         return Vec::new();
     }
+    let is_search = super::content_detector::detect_content_type(before).content_type
+        == super::content_detector::ContentType::SearchResults
+        && before
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .all(|line| super::search_compressor::parse_match_line(line.trim()).is_some());
+    let signal = |line: &str| {
+        // A grep location is not itself a compiler diagnostic. Preserve real
+        // failures in the match content, while letting ordinary matches offload.
+        let content = if is_search {
+            super::search_compressor::parse_match_line(line.trim())
+                .map(|(_, _, content)| content)
+                .unwrap_or(line)
+        } else {
+            line
+        };
+        static SEARCH_DIAGNOSTIC: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(
+            r"(?i)^\s*(?:warning(?:\[[^]]+\])?|note|help|fatal|cannot|undefined|unresolved|mismatched)(?:\s|:)"
+        ).expect("search diagnostic pattern")
+        });
+        is_failure_signal(content) || (is_search && SEARCH_DIAGNOSTIC.is_match(content))
+    };
     let lines: Vec<&str> = before.lines().collect();
     let mut keep = vec![false; lines.len()];
     let usable = |l: &str| !l.trim().is_empty();
     let mut i = 0;
     while i < lines.len() {
         let line = lines[i];
-        if !(usable(line) && is_failure_signal(line))
+        if !(usable(line) && signal(line))
             || line.trim().starts_with("% Total    % Received")
             || line.trim().starts_with("diff --git ")
             || line.trim().starts_with("test result: ok.")
@@ -85,7 +108,7 @@ pub fn lost_failure_lines(before: &str, after: &str) -> Vec<String> {
             // discarded merely because Rust prints them on the next line.
             let t = next.trim_start();
             if !usable(next)
-                || is_failure_signal(next)
+                || signal(next)
                 || t.starts_with(['✓', '✔', '√'])
                 || t.starts_with("PASS ")
             {
@@ -141,7 +164,7 @@ pub fn reinject_lost_failure_lines(original: &str, compressed: &str) -> (String,
         out.push('\n');
     }
     out.push_str(&format!(
-        "[lm-resizer: {} lignes d'échec omises par la compression, réinjectées ci-dessous]\n",
+        "[lm-resizer: {} failure line(s) omitted by compression, re-injected below]\n",
         lost.len()
     ));
     for line in &lost {

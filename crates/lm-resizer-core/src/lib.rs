@@ -135,6 +135,7 @@ pub fn default_pipeline() -> CompressionPipeline {
         .with_reformat(JsonMinifier)
         .with_reformat(LogTemplate::new(cfg.reformat.log_template))
         .with_reformat(SourceCompressor::default())
+        .with_offload(transforms::pipeline::offloads::search_offload::SearchOffload::new(cfg.bloat.search))
         .with_offload(ProseCompressor)
         .with_offload(JsonOffload::new(cfg.offload.json))
         .with_offload(LogOffload::new(cfg.bloat.log))
