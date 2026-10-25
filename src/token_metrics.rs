@@ -2,7 +2,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::{LazyLock, Mutex};
 
-use lm_resizer_core::tokenizer::{TiktokenCounter, Tokenizer};
+use lm_resizer_core::tokenizer::{requires_estimation, TiktokenCounter, Tokenizer};
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -85,6 +85,17 @@ impl TokenCounts {
         if original.is_empty() && compressed.is_empty() {
             return Self::default();
         }
+        if requires_estimation(original) || requires_estimation(compressed) {
+            let original_tokens = original.len().div_ceil(4);
+            let compressed_tokens = compressed.len().div_ceil(4);
+            return Self {
+                tokenizer: "bytes/4",
+                token_count_method: "approximate",
+                original_tokens,
+                compressed_tokens,
+                tokens_saved: original_tokens as i64 - compressed_tokens as i64,
+            };
+        }
         let started = std::time::Instant::now();
         let _counter = &*COUNTER;
         crate::perf_stage("tokenizer_init", started.elapsed());
@@ -105,6 +116,11 @@ impl TokenCounts {
     }
 
     pub fn add(&mut self, other: &Self) {
+        if self.token_count_method != other.token_count_method || self.tokenizer != other.tokenizer
+        {
+            self.token_count_method = "mixed";
+            self.tokenizer = "mixed";
+        }
         self.original_tokens += other.original_tokens;
         self.compressed_tokens += other.compressed_tokens;
         self.tokens_saved += other.tokens_saved;
@@ -239,6 +255,15 @@ pub fn select_history(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn audit_r02_long_unbroken_text_uses_explicit_estimation() {
+        let raw = "A".repeat(128 * 1024);
+        let tokens = super::TokenCounts::measure(&raw, "");
+        assert_eq!(tokens.token_count_method, "approximate");
+        assert_eq!(tokens.tokenizer, "bytes/4");
+        assert_eq!(tokens.original_tokens, raw.len().div_ceil(4));
+    }
+
     use super::*;
 
     #[test]

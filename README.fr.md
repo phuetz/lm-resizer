@@ -314,3 +314,12 @@ lm-resizer tee purge --all
 LM Resizer est sous licence Apache-2.0. [Contribution](CONTRIBUTING.md) · [Sécurité](SECURITY.md)
 
 [Crédits et licences des inspirations](THIRD-PARTY-NOTICES).
+
+Borne de ressources des métriques : au-delà de 2 Mio, ou pour une séquence sans
+espace de plus de 64 Kio, le comptage BPE utilise `bytes/4`, signalé par
+`token_count_method: approximate`. Ces comptes sont exclus des totaux historiques
+exacts. La compression et la récupération des octets originaux restent disponibles.
+
+Pour les grands journaux, le dimensionnement adaptatif estime la diversité sur
+512 éléments répartis dans le texte. La sélection parcourt toutes les lignes et
+CCR conserve l’original complet ; le calcul quadratique porte sur cet échantillon.

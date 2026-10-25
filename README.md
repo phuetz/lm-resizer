@@ -319,3 +319,12 @@ Unpinned Hub downloads are rejected. The default build excludes tokenizers,
 hf-hub and their maintenance advisories; the optional feature uses fancy-regex
 and does not compile Oniguruma or C++ esaxx. SQLite and ring still compile C.
 See THIRD-PARTY-NOTICES for optional dependency advisories and ONNX downloads.
+
+Resource bound for token metrics: above 2 MiB, or with a non-whitespace span
+longer than 64 KiB, BPE counting falls back to `bytes/4`, explicitly marked
+`token_count_method: approximate`. These records are excluded from exact
+historical token totals. Compression and original-byte retrieval remain available.
+
+Adaptive diversity sizing clusters at most 512 uniformly sampled items on
+large transcripts. Selection still covers all lines, and CCR retains the full
+original. This bounds quadratic heuristic work without sampling the evidence store.

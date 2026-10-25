@@ -44,7 +44,7 @@ pub use hf_impl::{HfTokenizer, HfTokenizerError};
 pub use registry::{
     clear_hf_registrations, detect_backend, get_tokenizer, register_hf, try_register_hf, Backend,
 };
-pub use tiktoken_impl::{TiktokenCounter, TiktokenError};
+pub use tiktoken_impl::{requires_estimation, TiktokenCounter, TiktokenError};
 
 /// Counts tokens. Implementations must be thread-safe (`Send + Sync`).
 ///

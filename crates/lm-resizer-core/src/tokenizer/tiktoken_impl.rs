@@ -41,6 +41,8 @@ static R50K: LazyLock<Arc<CoreBPE>> =
     LazyLock::new(|| Arc::new(tiktoken_rs::r50k_base().expect("r50k_base init")));
 
 /// BPE token counter for OpenAI / o-series models.
+/// Inputs requiring excessive BPE work use bytes/4 instead. Consult
+/// [`requires_estimation`] before labelling a count as exact.
 pub struct TiktokenCounter {
     model: String,
     encoding_name: &'static str,
@@ -99,8 +101,21 @@ impl TiktokenCounter {
     }
 }
 
+/// Bound exact BPE work and its per-piece heap. Oversized text uses bytes/4.
+/// Callers publishing metrics must label these counts as estimates.
+pub fn requires_estimation(text: &str) -> bool {
+    text.len() > 2 * 1024 * 1024
+        || text
+            .as_bytes()
+            .split(|b| b.is_ascii_whitespace())
+            .any(|part| part.len() > 64 * 1024)
+}
+
 impl Tokenizer for TiktokenCounter {
     fn count_text(&self, text: &str) -> usize {
+        if requires_estimation(text) {
+            return text.len().div_ceil(4);
+        }
         if text.is_empty() {
             // Match Python `TiktokenCounter.count_text`: short-circuit empty.
             return 0;
