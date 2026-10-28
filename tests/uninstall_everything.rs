@@ -108,7 +108,7 @@ fn uninstall_all_removes_every_native_hook_and_every_mcp_entry() {
             "--client",
             "all",
             "--scope",
-            "project",
+            "all",
             "--project-dir",
             dir,
         ],
@@ -140,7 +140,7 @@ fn uninstall_all_removes_every_native_hook_and_every_mcp_entry() {
             "--client",
             "all",
             "--scope",
-            "project",
+            "all",
             "--project-dir",
             dir,
         ],
@@ -279,7 +279,8 @@ fn uninstall_with_scope_all_removes_project_and_global_entries() {
             .filter(|path| !path.starts_with("state"))
             .map(|path| format!("~/{path}")),
     );
-    assert!(left.is_empty(), "restent : {left:?}");
+    assert_eq!(left, vec!["~/.codex/config.toml"]);
+    assert_eq!(std::fs::read_to_string(home.join(".codex/config.toml")).unwrap(), "");
 }
 
 /// Revue DeepSeek du 10 octobre : `uninstall-hooks` annonçait « Removed 0 lm-resizer hook
@@ -313,4 +314,29 @@ fn uninstall_hooks_summary_counts_native_hook_files() {
         text.starts_with("Removed 0 instruction blocks, 0 helper files and 1 native hook file"),
         "{text}"
     );
+}
+
+#[test]
+fn uninstall_preserves_empty_codex_config() {
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let config = home.path().join(".codex/config.toml");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    std::fs::write(&config, "[mcp_servers.lm_resizer]\ncommand = \"lm-resizer\"\n").unwrap();
+    let out = cli(home.path(), project.path(), &["uninstall", "--client", "codex", "--scope", "global"]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(std::fs::read_to_string(config).unwrap(), "");
+}
+
+#[test]
+fn uninstall_project_preserves_global_codex_config() {
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let config = home.path().join(".codex/config.toml");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let content = "[mcp_servers.lm_resizer]\ncommand = \"lm-resizer\"\n";
+    std::fs::write(&config, content).unwrap();
+    let out = cli(home.path(), project.path(), &["uninstall", "--client", "all", "--scope", "project"]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(std::fs::read_to_string(config).unwrap(), content);
 }

@@ -9668,7 +9668,9 @@ fn uninstall_mcp(client: &str, scope: &str, project_dir: Option<PathBuf>) -> Res
         "vscode" | "vs-code" => uninstall_json_mcp(scope, ClientConfig::VsCode, &project_dir),
         "all" => {
             uninstall_json_mcp(scope, ClientConfig::Claude, &project_dir)?;
-            uninstall_codex()?;
+            if scope == "global" {
+                uninstall_codex()?;
+            }
             uninstall_json_mcp(scope, ClientConfig::Cursor, &project_dir)?;
             if scope == "global" {
                 println!("VS Code MCP config is project-scoped only: nothing to remove globally");
@@ -9750,12 +9752,10 @@ fn uninstall_codex() -> Result<()> {
     }
     let mut content = remove_toml_table(&existing, "mcp_servers.lm_resizer");
     trim_blank_suffix(&mut content);
-    if content.trim().is_empty() {
-        std::fs::remove_file(&config_path)?;
-    } else {
+    if !content.trim().is_empty() {
         content.push('\n');
-        std::fs::write(&config_path, content)?;
     }
+    std::fs::write(&config_path, content)?;
     println!("Removed Codex MCP server from {}", config_path.display());
     Ok(())
 }
