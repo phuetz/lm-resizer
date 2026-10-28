@@ -280,7 +280,10 @@ fn uninstall_with_scope_all_removes_project_and_global_entries() {
             .map(|path| format!("~/{path}")),
     );
     assert_eq!(left, vec!["~/.codex/config.toml"]);
-    assert_eq!(std::fs::read_to_string(home.join(".codex/config.toml")).unwrap(), "");
+    assert_eq!(
+        std::fs::read_to_string(home.join(".codex/config.toml")).unwrap(),
+        ""
+    );
 }
 
 /// Revue DeepSeek du 10 octobre : `uninstall-hooks` annonçait « Removed 0 lm-resizer hook
@@ -322,8 +325,16 @@ fn uninstall_preserves_empty_codex_config() {
     let project = tempfile::tempdir().unwrap();
     let config = home.path().join(".codex/config.toml");
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-    std::fs::write(&config, "[mcp_servers.lm_resizer]\ncommand = \"lm-resizer\"\n").unwrap();
-    let out = cli(home.path(), project.path(), &["uninstall", "--client", "codex", "--scope", "global"]);
+    std::fs::write(
+        &config,
+        "[mcp_servers.lm_resizer]\ncommand = \"lm-resizer\"\n",
+    )
+    .unwrap();
+    let out = cli(
+        home.path(),
+        project.path(),
+        &["uninstall", "--client", "codex", "--scope", "global"],
+    );
     assert!(out.status.success(), "{out:?}");
     assert_eq!(std::fs::read_to_string(config).unwrap(), "");
 }
@@ -336,7 +347,120 @@ fn uninstall_project_preserves_global_codex_config() {
     std::fs::create_dir_all(config.parent().unwrap()).unwrap();
     let content = "[mcp_servers.lm_resizer]\ncommand = \"lm-resizer\"\n";
     std::fs::write(&config, content).unwrap();
-    let out = cli(home.path(), project.path(), &["uninstall", "--client", "all", "--scope", "project"]);
+    let out = cli(
+        home.path(),
+        project.path(),
+        &["uninstall", "--client", "all", "--scope", "project"],
+    );
     assert!(out.status.success(), "{out:?}");
     assert_eq!(std::fs::read_to_string(config).unwrap(), content);
+}
+
+#[cfg(unix)]
+#[test]
+fn secure_json_config_refuses_symlink_and_tightens_file_mode() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let target = project.path().join("target.json");
+    let config = project.path().join(".mcp.json");
+    std::fs::write(&target, "{\"mcpServers\":{\"lm-resizer\":{}}}").unwrap();
+    symlink(&target, &config).unwrap();
+    for action in ["install", "uninstall"] {
+        let out = cli(
+            home.path(),
+            project.path(),
+            &[action, "--client", "claude", "--scope", "project"],
+        );
+        assert!(!out.status.success(), "{action}: {out:?}");
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            "{\"mcpServers\":{\"lm-resizer\":{}}}"
+        );
+    }
+    std::fs::remove_file(&config).unwrap();
+    std::fs::write(&config, "{}").unwrap();
+    std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o664)).unwrap();
+    let out = cli(
+        home.path(),
+        project.path(),
+        &["install", "--client", "claude", "--scope", "project"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        std::fs::metadata(config).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn secure_trust_registry_refuses_symlink() {
+    use std::os::unix::fs::symlink;
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let state = home.path().join("state");
+    std::fs::create_dir(&state).unwrap();
+    let target = home.path().join("target.json");
+    std::fs::write(&target, "[]").unwrap();
+    symlink(&target, state.join("trusted-filters.json")).unwrap();
+    let out = cli(home.path(), project.path(), &["list-trusted-filters"]);
+    assert!(!out.status.success(), "{out:?}");
+    assert_eq!(std::fs::read_to_string(target).unwrap(), "[]");
+}
+
+#[cfg(unix)]
+#[test]
+fn secure_json_config_protects_private_directory() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let cursor = project.path().join(".cursor");
+    let target = project.path().join("other");
+    std::fs::create_dir(&target).unwrap();
+    symlink(&target, &cursor).unwrap();
+    let out = cli(
+        home.path(),
+        project.path(),
+        &["install", "--client", "cursor", "--scope", "project"],
+    );
+    assert!(!out.status.success(), "{out:?}");
+    assert!(!target.join("mcp.json").exists());
+    std::fs::remove_file(&cursor).unwrap();
+    std::fs::create_dir(&cursor).unwrap();
+    std::fs::set_permissions(&cursor, std::fs::Permissions::from_mode(0o775)).unwrap();
+    let out = cli(
+        home.path(),
+        project.path(),
+        &["install", "--client", "cursor", "--scope", "project"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        std::fs::metadata(cursor).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn secure_trust_registry_tightens_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let state = home.path().join("state");
+    std::fs::create_dir(&state).unwrap();
+    let registry = state.join("trusted-filters.json");
+    std::fs::write(&registry, "[]").unwrap();
+    std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o775)).unwrap();
+    std::fs::set_permissions(&registry, std::fs::Permissions::from_mode(0o664)).unwrap();
+    let out = cli(home.path(), project.path(), &["list-trusted-filters"]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        std::fs::metadata(state).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    assert_eq!(
+        std::fs::metadata(registry).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
 }
