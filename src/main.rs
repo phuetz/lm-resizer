@@ -10544,13 +10544,7 @@ async fn proxy_or_preview(
         || is_streaming_proxy_path(path);
     let store = open_store(Some(state.store_path.clone()))?;
     let mut stats = ProxyCompressionStats::default();
-    // Provider-aware live-zone compression for the JSON chat/messages/responses
-    // routes; fall back to the generic field-walk for everything else (Bedrock,
-    // Vertex, /model/:id/invoke, unknown routes) or when the dispatcher errors.
-    if !try_live_zone_compress(path, &mut body, store.as_ref(), &mut stats) {
-        let pipeline = build_pipeline();
-        compress_json_payload(&mut body, store.as_ref(), &pipeline, &mut stats)?;
-    }
+    compress_proxy_json_payload(path, &mut body, store.as_ref(), &mut stats)?;
     stats.provider_cache_policy = provider_cache_policy(state.provider).to_string();
 
     if let Some(upstream) = &state.upstream {
@@ -11658,11 +11652,38 @@ fn provider_cache_policy(provider: ProviderKind) -> &'static str {
     }
 }
 
+/// Apply route-specific protection before any generic fallback. Responses'
+/// string input is the current prompt, not compressible tool output.
+fn compress_proxy_json_payload(
+    path: &str,
+    body: &mut Value,
+    store: &dyn CcrStore,
+    stats: &mut ProxyCompressionStats,
+) -> Result<()> {
+    let preserve_input =
+        path.ends_with("/v1/responses") && body.get("input").is_some_and(Value::is_string);
+    if preserve_input || !try_live_zone_compress(path, body, store, stats) {
+        let pipeline = build_pipeline();
+        compress_json_payload_with_policy(body, store, &pipeline, stats, preserve_input)?;
+    }
+    Ok(())
+}
+
 fn compress_json_payload(
     value: &mut Value,
     store: &dyn CcrStore,
     pipeline: &CompressionPipeline,
     stats: &mut ProxyCompressionStats,
+) -> Result<()> {
+    compress_json_payload_with_policy(value, store, pipeline, stats, false)
+}
+
+fn compress_json_payload_with_policy(
+    value: &mut Value,
+    store: &dyn CcrStore,
+    pipeline: &CompressionPipeline,
+    stats: &mut ProxyCompressionStats,
+    preserve_root_input: bool,
 ) -> Result<()> {
     match value {
         Value::Array(items) => {
@@ -11672,6 +11693,11 @@ fn compress_json_payload(
         }
         Value::Object(map) => {
             for (key, child) in map.iter_mut() {
+                // Arguments are executable data: preserve the whole subtree,
+                // including structured arguments with content/text children.
+                if key == "arguments" || (preserve_root_input && key == "input") {
+                    continue;
+                }
                 if should_compress_json_string(key) {
                     if let Value::String(text) = child {
                         stats.fields_seen += 1;
@@ -11814,10 +11840,7 @@ fn extract_ccr_keys(body: &str) -> Vec<String> {
 }
 
 fn should_compress_json_string(key: &str) -> bool {
-    matches!(
-        key,
-        "content" | "text" | "input" | "output" | "tool_output" | "arguments"
-    )
+    matches!(key, "content" | "text" | "input" | "output" | "tool_output")
 }
 
 struct HttpError(anyhow::Error);
@@ -12061,6 +12084,86 @@ command = "node"
         let output = filter_listing(&raw);
         assert!(output.contains("src/file-149.rs"));
         assert_eq!(output.lines().count(), 150);
+    }
+
+    fn proxy_integrity_fixture() -> String {
+        let rows: Vec<Value> = (0..100)
+            .map(|i| json!({"id": i, "status": "ok", "payload": " repeated   écho   ".repeat(8)}))
+            .collect();
+        serde_json::to_string_pretty(&rows).unwrap()
+    }
+
+    fn proxy_integrity_compress(path: &str, body: &mut Value) -> ProxyCompressionStats {
+        let store = InMemoryCcrStore::default();
+        let mut stats = ProxyCompressionStats::default();
+        compress_proxy_json_payload(path, body, &store, &mut stats).unwrap();
+        stats
+    }
+
+    #[test]
+    fn proxy_integrity_responses_string_preserves_input_and_compresses_output() {
+        let input = proxy_integrity_fixture();
+        let mut body = json!({"model": "gpt-4o", "input": input, "output": input});
+        let stats = proxy_integrity_compress("/v1/responses", &mut body);
+        assert!(
+            body["input"].as_str().unwrap().as_bytes() == input.as_bytes(),
+            "Responses input string was modified"
+        );
+        let after = body["output"].as_str().unwrap().len();
+        println!(
+            "Responses input preserved: {} bytes; output: {} -> {} bytes; saved: {}",
+            input.len(),
+            input.len(),
+            after,
+            stats.bytes_saved
+        );
+        assert!(after < input.len(), "other fields must still compress");
+        assert!(stats.bytes_saved > 0);
+    }
+
+    #[test]
+    fn proxy_integrity_arguments_are_never_compressed_in_generic_fallback() {
+        let arguments = proxy_integrity_fixture();
+        let structured = json!({"content": arguments, "nested": [{"text": arguments}]});
+        let mut body = json!({
+            "tool_calls": [{"function": {"name": "run", "arguments": arguments}}],
+            "arguments": arguments,
+            "nested": [{"arguments": structured}],
+            "output": arguments
+        });
+        let stats = proxy_integrity_compress("/model/test/invoke", &mut body);
+        assert!(!should_compress_json_string("arguments"));
+        assert!(
+            body["tool_calls"][0]["function"]["arguments"]
+                .as_str()
+                .unwrap()
+                .as_bytes()
+                == arguments.as_bytes(),
+            "function.arguments was modified"
+        );
+        assert!(
+            body["arguments"] == arguments,
+            "top-level arguments was modified"
+        );
+        assert!(
+            body["nested"][0]["arguments"] == structured,
+            "structured arguments was modified"
+        );
+        assert!(serde_json::from_str::<Value>(body["arguments"].as_str().unwrap()).is_ok());
+        assert!(body["output"].as_str().unwrap().len() < arguments.len());
+        assert!(stats.bytes_saved > 0);
+    }
+
+    #[test]
+    fn proxy_integrity_responses_array_keeps_function_arguments() {
+        let arguments = proxy_integrity_fixture();
+        let mut body = json!({"model": "gpt-4o", "input": [
+            {"type": "function_call", "call_id": "c1", "name": "run", "arguments": arguments},
+            {"type": "function_call_output", "call_id": "c1", "output": arguments}
+        ]});
+        let stats = proxy_integrity_compress("/v1/responses", &mut body);
+        assert!(body["input"][0]["arguments"] == arguments);
+        assert!(stats.bytes_saved > 0);
     }
 
     #[test]
