@@ -2865,6 +2865,48 @@ mod openai_responses_tests {
     }
 
     #[test]
+    fn single_long_line_over_4k_uses_exact_counts_and_compresses() {
+        use crate::tokenizer::{TiktokenCounter, Tokenizer};
+        for rows in [150, 1500, 2000] {
+            let entries: Vec<_> = (0..rows)
+                .map(|i| json!({"id": i, "x": "[]{}:;!", "status": "ok"}))
+                .collect();
+            let original = serde_json::to_string(&entries).unwrap();
+            assert!(original.len() > 4096);
+            assert_eq!(original.lines().count(), 1);
+            let b = body(json!({"model": "gpt-4o", "input": [
+                {"type": "function_call_output", "call_id": "c1", "output": original}
+            ]}));
+            let out = compress_openai_responses_live_zone(&b, AuthMode::Payg, "gpt-4o").unwrap();
+            let LiveZoneOutcome::Modified { new_body, manifest } = out else {
+                panic!("long line compression rejected: {out:?}");
+            };
+            let rendered: Value = serde_json::from_str(new_body.get()).unwrap();
+            let compressed = rendered["input"][0]["output"].as_str().unwrap();
+            let reference = tiktoken_rs::o200k_base().unwrap();
+            let counter = TiktokenCounter::for_model("gpt-4o").unwrap();
+            assert_eq!(
+                counter.count_text(&original),
+                reference.encode_ordinary(&original).len()
+            );
+            assert_eq!(
+                counter.count_text(compressed),
+                reference.encode_ordinary(compressed).len()
+            );
+            assert!(compressed.len() < original.len());
+            assert!(counter.count_text(compressed) < counter.count_text(&original));
+            assert_eq!(manifest.transforms_applied().len(), 1);
+            println!(
+                "long line: {} -> {} bytes; exact tokens: {} -> {}",
+                original.len(),
+                compressed.len(),
+                counter.count_text(&original),
+                counter.count_text(compressed)
+            );
+        }
+    }
+
+    #[test]
     fn empty_input_yields_no_change() {
         let b = body(json!({"model": "gpt-4o", "input": []}));
         let out = compress_openai_responses_live_zone(&b, AuthMode::Payg, DEFAULT_MODEL).unwrap();
