@@ -6942,6 +6942,11 @@ fn format_stats_markdown(report: &Value) -> String {
             .unwrap_or(0),
     ));
     out.push_str(&format!(
+        "- Approximate tokens saved (recorded estimates, {} commands; separate from exact and legacy totals): {}\n\n",
+        history.get("approximate_commands").and_then(Value::as_u64).unwrap_or(0),
+        history.get("approximate_tokens_saved").and_then(Value::as_i64).unwrap_or(0),
+    ));
+    out.push_str(&format!(
         "- CCR retrievals: {}\n",
         retrieval_feedback
             .get("retrievals")
@@ -10432,6 +10437,14 @@ fn dashboard_html(entries: usize, empty: bool, exec_history: &Value) -> String {
         .get("estimated_tokens_saved")
         .and_then(Value::as_u64)
         .unwrap_or(0);
+    let approximate_commands = exec_history
+        .get("approximate_commands")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let approximate_saved = exec_history
+        .get("approximate_tokens_saved")
+        .and_then(Value::as_i64)
+        .unwrap_or(0);
     let unmeasured = exec_history
         .get("unmeasured_commands")
         .and_then(Value::as_u64)
@@ -10462,6 +10475,7 @@ code{{background:#eef2f7;padding:2px 5px;border-radius:4px}}
 <div class="card"><div>Exec commands</div><div class="metric">{commands}</div></div>
 <div class="card"><div>Bytes saved</div><div class="metric">{bytes_saved}</div></div>
 <div class="card"><div>Tokens saved (tiktoken-rs/o200k_base; measured)</div><div class="metric">{tokens_saved}</div></div>
+<div class="card"><div>Approximate tokens saved (recorded estimates; {approximate_commands} commands)</div><div class="metric">{approximate_saved}</div></div>
 <div class="card"><div>Legacy estimated tokens saved (bytes / 4; {unmeasured} unmeasured commands)</div><div class="metric">{legacy_estimate}</div></div>
 </section>
 <p>JSON stats remain available at <code>/stats</code>.</p>
@@ -14696,6 +14710,22 @@ Successfully tagged localhost/app:latest\n";
         assert!(content.contains("Keep stats visible"));
         assert!(!content.contains("Route noisy commands"));
         assert!(!content.contains(HOOK_BLOCK_START));
+    }
+
+    #[test]
+    fn approximate_history_is_labelled_separately_in_stats_views() {
+        let content = json!({"command":"cargo test", "tokenizer":"bytes/4",
+            "token_count_method":"approximate", "original_tokens":100,
+            "compressed_tokens":110, "bytes_saved":0})
+        .to_string();
+        let history = token_metrics::summarize_history(&content);
+        let markdown = format_stats_markdown(&json!({"exec_history": history}));
+        assert!(markdown.contains("recorded estimates, 1 commands"));
+        assert!(markdown.contains("legacy totals): -10"));
+        let html = dashboard_html(0, true, &history);
+        assert!(html.contains("recorded estimates; 1 commands"));
+        assert!(html.contains(">-10</div>"));
+        assert!(html.contains("0 unmeasured commands"));
     }
 
     #[test]
