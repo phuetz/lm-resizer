@@ -42,6 +42,45 @@ fn is_failure_signal(line: &str) -> bool {
     }
 }
 
+// Search prefixes can look like source locations and can contain any failure
+// keyword in the matched source. Require repeated search rows, count context
+// and separators, and let explicit compiler/test diagnostics take precedence.
+static SEARCH_ROW: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"^(?:.+:[0-9]+:|.+-[0-9]+-|[0-9]+[:-])").expect("valid search row regex")
+});
+static EXPLICIT_DIAGNOSTIC: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(concat!(
+        r"(?i)^\s*(?:error(?:\[E[0-9]+\])?:|warning:|fatal error:|",
+        r".*(?:[0-9]+:[0-9]+|:[0-9]+|\([0-9]+,[0-9]+\))(?::| -)?\s*(?:fatal )?(?:error(?:\[E[0-9]+\])?|warning|note)(?: TS[0-9]+)?:|",
+        r".*:[0-9]+(?::[0-9]+)?:\s*in\s+\w|",
+        r"-->|thread .*panicked at|Traceback|FAILED\b|FAIL\b|E\s+assert\b|assert\b|npm ERR!)"
+    )).expect("valid explicit diagnostic regex")
+});
+
+fn is_search_output(text: &str) -> bool {
+    let mut rows = 0;
+    let mut separators = 0;
+    let mut total = 0;
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        let line = SGR.replace_all(line, "");
+        if EXPLICIT_DIAGNOSTIC.is_match(&line) {
+            return false;
+        }
+        total += 1;
+        if line.trim() == "--" {
+            separators += 1;
+        } else if SEARCH_ROW.is_match(&line) {
+            rows += 1;
+        } else if is_failure_signal(&line) {
+            // A separate runtime/test failure is not search source text.
+            return false;
+        }
+    }
+    // One source location alone is ambiguous (e.g. a stack frame). Preserve
+    // that existing diagnostic protection rather than guessing it is grep.
+    rows >= 2 && (rows + separators) * 2 > total
+}
+
 fn indent_of(line: &str) -> usize {
     line.len() - line.trim_start().len()
 }
@@ -58,7 +97,7 @@ fn indent_of(line: &str) -> usize {
 /// `expected|actual` (review fix of 23/09) left `Collection:` and `Not found:`
 /// lost on the generic paths; following the explanation recovers them.
 pub fn lost_failure_lines(before: &str, after: &str) -> Vec<String> {
-    if before == after {
+    if before == after || is_search_output(before) {
         return Vec::new();
     }
     let lines: Vec<&str> = before.lines().collect();
@@ -154,6 +193,90 @@ pub fn reinject_lost_failure_lines(original: &str, compressed: &str) -> (String,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn search_regression_rg_n_and_grep_n_are_not_diagnostics() {
+        for path in ["src/lib.rs:", "C:\\work\\lib.rs:", ""] {
+            let original = (1..=500)
+                .map(|i| format!("{path}{i}:let message = \"ERROR: example\";\n"))
+                .collect::<String>();
+            let compressed = "[search matches summarized]\n";
+            assert_eq!(
+                reinject_lost_failure_lines(&original, compressed),
+                (compressed.to_string(), 0),
+                "path: {path}"
+            );
+        }
+    }
+
+    #[test]
+    fn search_regression_rg_context_and_separators_are_not_diagnostics() {
+        let original = (0..20).map(|i| format!(
+            "src/lib.rs-{}-before\nsrc/lib.rs-{}-before\nsrc/lib.rs:{}:fn foo() {{}}\nsrc/lib.rs-{}-after\nsrc/lib.rs-{}-after\n--\n",
+            i*10+1, i*10+2, i*10+3, i*10+4, i*10+5)).collect::<String>();
+        let compressed = "[search context summarized]\n";
+        assert_eq!(
+            reinject_lost_failure_lines(&original, compressed),
+            (compressed.to_string(), 0)
+        );
+    }
+
+    #[test]
+    fn search_regression_tolerates_banner_and_ansi_but_preserves_real_failure() {
+        let original =
+            "search results\n\x1b[31msrc/a.rs:1:let x = 1;\x1b[0m\nsrc/b.rs:2:let y = 2;\n--\n";
+        assert_eq!(
+            reinject_lost_failure_lines(original, "summary"),
+            ("summary".into(), 0)
+        );
+        let mixed = format!("{original}ERROR disk full\n");
+        let (view, count) = reinject_lost_failure_lines(&mixed, "summary");
+        assert!(count > 0);
+        assert!(view.contains("ERROR disk full"));
+    }
+
+    fn assert_compiler_diagnostic_survives(diagnostic: &str) {
+        // A compiler diagnostic must survive even among a majority of search rows.
+        let original =
+            format!("src/a.rs:1:fn first() {{}}\nsrc/b.rs:2:fn second() {{}}\n{diagnostic}\n");
+        let (view, count) = reinject_lost_failure_lines(&original, "[summary]\n");
+        assert!(count > 0);
+        for line in diagnostic.lines() {
+            assert!(view.contains(line), "lost: {line}");
+        }
+    }
+
+    #[test]
+    fn search_regression_stack_frames_are_not_search_results() {
+        let original = "tests/orders.py:42: in test_total\ntests/helpers.py:10: in calculate\n";
+        let (view, count) = reinject_lost_failure_lines(original, "summary");
+        assert_eq!(count, 2);
+        assert!(view.contains("tests/orders.py:42: in test_total"));
+        assert!(view.contains("tests/helpers.py:10: in calculate"));
+    }
+
+    #[test]
+    fn search_regression_rustc_diagnostics_survive() {
+        assert_compiler_diagnostic_survives(
+            "error[E0308]: mismatched types\n  --> src/main.rs:4:5\n   expected u32, found &str",
+        );
+    }
+
+    #[test]
+    fn search_regression_tsc_diagnostics_survive() {
+        assert_compiler_diagnostic_survives(
+            "src/main.ts(4,5): error TS2322: Type 'string' is not assignable to type 'number'.",
+        );
+        assert_compiler_diagnostic_survives("src/main.ts:4:5 - error TS2322: Type mismatch");
+    }
+
+    #[test]
+    fn search_regression_gcc_diagnostics_survive() {
+        assert_compiler_diagnostic_survives(
+            "src/main.c:4:5: error: incompatible types when assigning to type 'int'",
+        );
+        assert_compiler_diagnostic_survives("src/main.c:4: error: incompatible types");
+    }
 
     #[test]
     fn la_couleur_ne_cache_ni_assertion_ni_localisation() {
