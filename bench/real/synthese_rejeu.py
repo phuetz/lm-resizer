@@ -4,29 +4,25 @@
 Le verdict est « tenu » seulement si tout ceci est vrai :
 - le fichier couvre exactement le nombre de captures attendu (61 par défaut) ;
 - la médiane et la moyenne de jetons économisés, rappel du brut compris, atteignent les seuils
-  (ceux de la 0.2.6 par défaut : 4,87 % et 27,60 %, voir ci-dessous) ;
+  (ceux de la 0.2.7 par défaut : 0,00 % et 23,09 %, voir ci-dessous) ;
 - chaque brut est récupérable et chaque code de sortie du producteur est conservé.
 L'égalité stricte des vues n'est pas une condition : elle est affichée. La position de la médiane par
-rapport à celle de l'oracle de comparaison l'est aussi, sans être une condition : depuis que `pipe` et
-`tool-output` ne raccourcissent plus un `git log`, la médiane de LM Resizer (4,87 %) est sous celle de
-l'oracle (15,81 %), et le verdict ne doit pas exiger le contraire.
+rapport à celle de l'oracle de comparaison l'est aussi, sans être une condition : avec la politique
+0.2.7 de sorties de tests brutes, la médiane de LM Resizer (0,00 %) est sous celle de l'oracle
+(15,81 %), et le verdict ne doit pas exiger le contraire.
 """
 import argparse
 import json
 import sys
 
 CAPTURES = 61
-# Seuils de la 0.2.6 (rejeu du 9 octobre 2026). Ceux de la 0.2.5 (25,18 % et 34,68 %) comptaient cinq
-# captures `git log` à 91-97 % obtenues en ne montrant que le premier commit. Depuis que la compression de
-# `git log` n'existe que pour `exec` au format par défaut prouvé, ces captures (passées par `pipe`) sont
-# rendues brutes : la médiane retombe à 4,87 % (elle valait 21,32 %, valeur d'une de ces captures) et la
-# moyenne à 28,39 %. Rejeu du 9 octobre 2026 (soir) : `npm test` lance un script choisi par l'utilisateur
-# et sort brut (la vue `packages` supprimait les lignes vides, dont celle d'un commit sans message en
-# `git log --format=%s`) ; seules TypeScript-test (14 → 28 jetons sur 31) et visible-jest (607 → 624 sur 627)
-# changent, la moyenne passe à 27,61 %. Les seuils sont ces mesures, arrondies par défaut : un plancher
-# contre la régression.
-MEDIANE_MIN = 4.87
-MOYENNE_MIN = 27.60
+# Planchers demandés pour la politique 0.2.7 (lossless:test-output).
+# Les anciens seuils 0.2.6 (4,87 % / 27,60 %) supposaient une réduction
+# des sorties de tests. Le rejeu de cette tête mesure cependant 20,81 %
+# de moyenne : il reste sous le plancher demandé de 23,09 % (voir README).
+# Les contrôles de corpus complet, récupération brute et codes restent exigés.
+MEDIANE_MIN = 0.0
+MOYENNE_MIN = 23.09
 
 
 def verdict(results, captures=CAPTURES, mediane_min=MEDIANE_MIN, moyenne_min=MOYENNE_MIN):
