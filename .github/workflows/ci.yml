@@ -79,7 +79,7 @@ jobs:
         run: bash scripts/package-release.sh
 
       - name: Upload release evidence
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-evidence-ubuntu-latest
           path: |
@@ -197,7 +197,7 @@ jobs:
         run: bash scripts/test-install-grok-skill.sh
 
       - name: Upload release evidence
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-evidence-windows-latest
           path: |
