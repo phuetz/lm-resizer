@@ -8225,6 +8225,7 @@ interactive. `rewrite-shell` leaves those lines unchanged.
 
 const HOOK_BLOCK_START: &str = "<!-- LM-RESIZER:HOOKS:START -->";
 const HOOK_BLOCK_END: &str = "<!-- LM-RESIZER:HOOKS:END -->";
+const HOOK_CREATED_FILE: &str = "<!-- LM-RESIZER:HOOKS:CREATED-FILE -->";
 const LEARN_BLOCK_START: &str = "<!-- LM-RESIZER:LEARN:START -->";
 const LEARN_BLOCK_END: &str = "<!-- LM-RESIZER:LEARN:END -->";
 
@@ -8247,6 +8248,13 @@ fn install_agent_hooks(
     let block = hook_instruction_block();
     let mut updated = Vec::new();
     for path in targets {
+        let created = !path.exists()
+            || std::fs::read_to_string(&path).is_ok_and(|text| text.contains(HOOK_CREATED_FILE));
+        let block = if created {
+            block.replacen(HOOK_BLOCK_START, &format!("{HOOK_BLOCK_START}\n{HOOK_CREATED_FILE}"), 1)
+        } else {
+            block.clone()
+        };
         upsert_marked_block(&path, &block)?;
         updated.push(path.display().to_string());
     }
@@ -8532,7 +8540,11 @@ fn remove_marked_block(path: &Path) -> Result<bool> {
     let stripped = strip_marked_block(&existing);
     let removed = stripped != existing;
     if removed {
-        std::fs::write(path, stripped.trim_end().to_string() + "\n")?;
+        if stripped.trim().is_empty() && existing.contains(HOOK_CREATED_FILE) {
+            std::fs::remove_file(path)?;
+        } else {
+            std::fs::write(path, stripped.trim_end().to_string() + "\n")?;
+        }
     }
     Ok(removed)
 }

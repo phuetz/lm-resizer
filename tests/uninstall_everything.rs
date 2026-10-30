@@ -571,3 +571,20 @@ fn uninstall_preserves_preexisting_mcp_file_after_removing_our_server() {
         .and_then(Value::as_object)
         .is_none_or(|servers| !servers.contains_key("lm-resizer")));
 }
+
+#[test]
+fn uninstall_hooks_removes_only_files_created_for_hooks() {
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let existing = project.path().join("AGENTS.md");
+    std::fs::write(&existing, "").unwrap();
+    for action in ["install-hooks", "install-hooks", "uninstall-hooks"] {
+        let result = cli(home.path(), project.path(), &[action, "--client", "all"]);
+        assert!(result.status.success(), "{action}: {result:?}");
+    }
+    assert!(existing.exists(), "fichier préexistant supprimé");
+    assert!(
+        !project.path().join("CLAUDE.md").exists(),
+        "fichier créé non supprimé"
+    );
+}
