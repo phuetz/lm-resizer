@@ -8587,7 +8587,12 @@ fn remove_marked_block(path: &Path) -> Result<bool> {
     let stripped = strip_marked_block(&existing);
     let removed = stripped != existing;
     if removed {
-        std::fs::write(path, stripped.trim_end().to_string() + "\n")?;
+        let restored = if stripped.is_empty() {
+            String::new()
+        } else {
+            stripped.trim_end().to_string() + "\n"
+        };
+        std::fs::write(path, restored)?;
     }
     Ok(removed)
 }
@@ -15253,6 +15258,15 @@ Successfully tagged localhost/app:latest\n";
                 std::fs::remove_file(path).unwrap();
             }
         }
+    }
+
+    #[test]
+    fn legacy_hook_without_ownership_marker_does_not_leave_one_byte() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("AGENTS.md");
+        std::fs::write(&path, hook_instruction_block()).unwrap();
+        assert!(remove_marked_block(&path).unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), b"");
     }
 
     #[test]
