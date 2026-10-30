@@ -1,7 +1,7 @@
 import subprocess, sys, tempfile, os, re
 rev = sys.argv[1] if len(sys.argv) > 1 else "WORKTREE"
 files = ["SECURITY.md","docs/index.html","docs/CLAUDE_CODEX.md","docs/FAQ.md","docs/FAQ.fr.md","docs/SOCIAL_POSTS.md"]
-base = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+base = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 def get(f):
     return open(os.path.join(base,f), encoding="utf-8").read() if rev == "WORKTREE" else subprocess.run(["git","-C",base,"show",f"{rev}:{f}"],capture_output=True,text=True,check=True).stdout
 texts = {f:get(f) for f in files}
