@@ -2054,6 +2054,7 @@ async fn run(cli: Cli) -> Result<()> {
             let mut report = json!({
                 "entries": store.len(),
                 "empty": store.is_empty(),
+                "bytes_saved_note": "bytes_saved sums per-command savings clamped at zero; it is not net. Subtract compressed_bytes from original_bytes for the signed net.",
                 "exec_history": exec_history,
                 "retrieval_feedback": retrieval_feedback,
                 "proxy_history": proxy_history,
@@ -7070,6 +7071,7 @@ fn format_stats_markdown(report: &Value) -> String {
     let retrieval_feedback = report.get("retrieval_feedback").unwrap_or(&Value::Null);
     let mut out = String::new();
     out.push_str("# lm-resizer Stats\n\n");
+    out.push_str("`bytes_saved` sums per-command savings clamped at zero; it is not net. Subtract compressed bytes from original bytes for the signed net.\n\n");
     out.push_str(&format!(
         "- CCR entries: {}\n",
         report.get("entries").and_then(Value::as_u64).unwrap_or(0)
