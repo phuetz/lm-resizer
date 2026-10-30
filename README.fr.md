@@ -132,12 +132,12 @@ Sous Windows `echo` est une commande interne de `cmd` et de PowerShell, pas un p
 Ensuite, depuis un dépôt Git et depuis un projet Rust :
 
 ~~~bash
-lm-resizer exec -- git log -50
+lm-resizer exec -- git log -100
 lm-resizer exec -- cargo metadata --format-version 1 --no-deps
 lm-resizer gain --history --project
 ~~~
 
-`gain` peut commencer négatif : sur une sortie minuscule, la vue et la ligne de rappel coûtent plus de jetons que l'original. Les vraies sorties rendent le total positif.
+`gain` peut commencer négatif : sur une sortie minuscule, la vue et la ligne de rappel coûtent plus de jetons que l'original. Les vraies sorties rendent le total positif. `git log` garde l’en-tête, l’auteur, la date, le titre et trois lignes de corps de chaque commit : un historique de messages courts n’a rien à raccourcir et sort inchangé (0 jeton économisé).
 
 Pour toute commande, `lm-resizer err|test|summary -- <command>` garde les diagnostics ou bilans de tests avec une ligne de contexte et le code d’échec en tête. `exec` et `tool-output` appliquent une vue dédiée quand elle existe ; tout autre programme, script, wrapper, ligne de shell ou lanceur de recettes sort brut, et le résumé ne s'applique que sur demande (`summary`). Chaque sortie reste récupérable avec `tee read`. `gain` affiche les commandes et jetons mesurés ; `gain --json` donne les compteurs complets. Voir la [référence CLI](docs/CLI-REFERENCE.md).
 
@@ -157,7 +157,7 @@ Les lanceurs de tests reconnus rendent leur corps brut (`lossless:test-output`),
 
 ## Récupérer la sortie exacte
 
-`exec` archive la sortie jusqu'à EOF, sans plafond de 10 Mio. Le tee ne contient que les octets du producteur : jamais la frontière `[stderr]` ni l'annotation ajoutées à la vue. Par défaut, `exec` draine un seul tube commun : le tee garde l'ordre d'écriture du producteur. Dans les modes à flux séparés (`--stream`, `--raw-on-failure`), les octets de chaque flux sont exacts et dans leur ordre, mais les blocs sont archivés dans l'ordre de leur drainage : l'ordre entre stdout et stderr n'est pas garanti, et un bloc d'un flux peut tomber au milieu d'une longue ligne de l'autre. Une capture non UTF-8 archivée affiche toujours `[tee:<id>]` ; une vue texte peut l’afficher si elle est suffisamment réduite ; le rappel se lit avec `lm-resizer tee read <id>` ; sinon `tee list` et le champ JSON `tee_hint` donnent accès au brut sans alourdir la vue.
+`exec` archive la sortie jusqu'à EOF, sans plafond de 10 Mio. Le tee ne contient que les octets du producteur : jamais la frontière `[stderr]` ni l'annotation ajoutées à la vue. Par défaut, `exec` draine un seul tube commun : le tee garde l'ordre d'écriture du producteur. Dans les modes à flux séparés (`--stream`, `--raw-on-failure`), les octets de chaque flux sont exacts et dans leur ordre, mais les blocs sont archivés dans l'ordre de leur drainage : l'ordre entre stdout et stderr n'est pas garanti, et un bloc d'un flux peut tomber au milieu d'une longue ligne de l'autre. Une capture non UTF-8 archivée affiche toujours `[tee:<id>]`, de même qu’une vue `err`, `test` ou `summary` qui omet des lignes ; une autre vue texte l’affiche si elle est suffisamment réduite ; le rappel se lit avec `lm-resizer tee read <id>` ; sinon `tee list` et le champ JSON `tee_hint` donnent accès au brut sans alourdir la vue.
 
 `tee list` affiche les dates de modification en UTC et trie les archives de la plus récente à la plus ancienne. Les archives sont identifiées par leur contenu : la date d’une archive réutilisée ne correspond pas forcément à la dernière commande. Prenez l’identifiant dans la vue, `tee_hint` ou la liste, puis lisez-le :
 

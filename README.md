@@ -132,12 +132,12 @@ On Windows `echo` is a built-in of `cmd` and PowerShell, not a program, so `exec
 Then, from a Git repository and from a Rust project:
 
 ~~~bash
-lm-resizer exec -- git log -50
+lm-resizer exec -- git log -100
 lm-resizer exec -- cargo metadata --format-version 1 --no-deps
 lm-resizer gain --history --project
 ~~~
 
-`gain` can start negative: on a tiny output the view and the recovery line cost more tokens than the original. Real outputs turn the total positive.
+`gain` can start negative: on a tiny output the view and the recovery line cost more tokens than the original. Real outputs turn the total positive. `git log` keeps each commit's header, author, date, title and three body lines: a history of short messages has nothing to shorten and is returned unchanged (0 tokens saved).
 
 For any producer, `lm-resizer err|test|summary -- <command>` keeps diagnostics or test totals with adjacent context and a failure status header. `exec` and `tool-output` apply a dedicated view where one exists; any other program, script, wrapper, shell line or recipe runner is returned raw, and the summary applies only on request (`summary`). Every output remains recoverable with `tee read`. `gain` shows measured command and token totals; `gain --json` returns the full counters. See the [CLI reference](docs/CLI-REFERENCE.md).
 
@@ -155,7 +155,7 @@ Recognised test runners return their raw body (`lossless:test-output`), regardle
 
 ## Recover the exact output
 
-`exec` drains output through EOF, without a 10 MiB ceiling. The tee contains the producer bytes only: it never includes the view's `[stderr]` boundary or capture annotation. By default `exec` drains one shared pipe, so the tee keeps the producer's write order. In separate-stream modes (`--stream`, `--raw-on-failure`), each stream's bytes are exact and in order, but chunks are archived in drain order: the order between stdout and stderr is not guaranteed, and a chunk of one stream can fall inside a long line of the other. An archived non-UTF-8 capture always displays `[tee:<id>]`; a text view may display it when sufficiently reduced; read it with `lm-resizer tee read <id>`; otherwise `tee list` and the JSON `tee_hint` field provide recovery without adding tokens to the view.
+`exec` drains output through EOF, without a 10 MiB ceiling. The tee contains the producer bytes only: it never includes the view's `[stderr]` boundary or capture annotation. By default `exec` drains one shared pipe, so the tee keeps the producer's write order. In separate-stream modes (`--stream`, `--raw-on-failure`), each stream's bytes are exact and in order, but chunks are archived in drain order: the order between stdout and stderr is not guaranteed, and a chunk of one stream can fall inside a long line of the other. An archived non-UTF-8 capture always displays `[tee:<id>]`, and so does an `err`, `test` or `summary` view that omits lines; another text view displays it when sufficiently reduced; read it with `lm-resizer tee read <id>`; otherwise `tee list` and the JSON `tee_hint` field provide recovery without adding tokens to the view.
 
 `tee list` shows modification dates in UTC and orders archives from newest to oldest. Archives are content-addressed, so a reused archive's date is its file modification date, not necessarily the time of the latest command. Take the identifier from the view, `tee_hint`, or the list, then read it:
 

@@ -181,8 +181,9 @@ lm-resizer tee list --json
 lm-resizer tee read e3b0c44298fc
 ```
 
-`tee list` is ordered by file name (a hash of the content), not by date: take `<id>` from the
-`[tee:<id>]` line of the view or from the `tee_hint` field of a `--json` report.
+`tee list` shows modification dates in UTC and orders archives from newest to oldest. Archives
+are content-addressed, so a reused archive keeps its file date. Take `<id>` from the
+`[tee:<id>]` line of the view, from the `tee_hint` field of a `--json` report, or from the list.
 
 Use `tee` only when you need the original raw output that was compressed out of
 the agent-facing response.
