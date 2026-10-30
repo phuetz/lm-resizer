@@ -105,6 +105,11 @@ impl TokenCounts {
     }
 
     pub fn add(&mut self, other: &Self) {
+        if self.token_count_method != other.token_count_method || self.tokenizer != other.tokenizer
+        {
+            self.token_count_method = "mixed";
+            self.tokenizer = "mixed";
+        }
         self.original_tokens += other.original_tokens;
         self.compressed_tokens += other.compressed_tokens;
         self.tokens_saved += other.tokens_saved;

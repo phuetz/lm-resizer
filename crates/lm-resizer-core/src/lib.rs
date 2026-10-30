@@ -135,6 +135,9 @@ pub fn default_pipeline() -> CompressionPipeline {
         .with_reformat(JsonMinifier)
         .with_reformat(LogTemplate::new(cfg.reformat.log_template))
         .with_reformat(SourceCompressor::default())
+        .with_offload(
+            transforms::pipeline::offloads::search_offload::SearchOffload::new(cfg.bloat.search),
+        )
         .with_offload(ProseCompressor)
         .with_offload(JsonOffload::new(cfg.offload.json))
         .with_offload(LogOffload::new(cfg.bloat.log))
@@ -168,8 +171,11 @@ pub unsafe extern "C" fn lm_resizer_compress_json(
     query_ptr: *const u8,
     query_len: usize,
 ) -> *mut c_char {
-    let result = ffi_compress_json(content_ptr, content_len, query_ptr, query_len);
-    c_string_ptr(result)
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let result = ffi_compress_json(content_ptr, content_len, query_ptr, query_len);
+        c_string_ptr(result)
+    }))
+    .unwrap_or(std::ptr::null_mut())
 }
 
 /// Free strings returned by lm-resizer C/WASM ABI functions.
@@ -180,19 +186,28 @@ pub unsafe extern "C" fn lm_resizer_compress_json(
 #[cfg(not(target_arch = "wasm32"))]
 #[no_mangle]
 pub unsafe extern "C" fn lm_resizer_string_free(ptr: *mut c_char) {
-    if !ptr.is_null() {
-        let _ = CString::from_raw(ptr);
-    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if !ptr.is_null() {
+            let _ = CString::from_raw(ptr);
+        }
+    }))
+    .unwrap_or(())
 }
 
 /// Allocate a byte buffer from lm-resizer's allocator for WASM hosts.
 #[cfg(not(target_arch = "wasm32"))]
 #[no_mangle]
 pub extern "C" fn lm_resizer_alloc(len: usize) -> *mut u8 {
-    let mut buffer = Vec::<u8>::with_capacity(len);
-    let ptr = buffer.as_mut_ptr();
-    std::mem::forget(buffer);
-    ptr
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if len == 0 {
+            return std::ptr::null_mut();
+        }
+        let Ok(layout) = std::alloc::Layout::array::<u8>(len) else {
+            return std::ptr::null_mut();
+        };
+        unsafe { std::alloc::alloc(layout) }
+    }))
+    .unwrap_or(std::ptr::null_mut())
 }
 
 /// Free a byte buffer allocated by [`lm_resizer_alloc`].
@@ -203,9 +218,14 @@ pub extern "C" fn lm_resizer_alloc(len: usize) -> *mut u8 {
 #[cfg(not(target_arch = "wasm32"))]
 #[no_mangle]
 pub unsafe extern "C" fn lm_resizer_free(ptr: *mut u8, len: usize) {
-    if !ptr.is_null() {
-        let _ = Vec::from_raw_parts(ptr, 0, len);
-    }
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if !ptr.is_null() && len != 0 {
+            if let Ok(layout) = std::alloc::Layout::array::<u8>(len) {
+                std::alloc::dealloc(ptr, layout);
+            }
+        }
+    }))
+    .unwrap_or(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -241,6 +261,9 @@ unsafe fn ffi_str<'a>(ptr: *const u8, len: usize) -> Result<&'a str, String> {
     if len == 0 {
         return Ok("");
     }
+    if len > isize::MAX as usize {
+        return Err("input length exceeds isize::MAX".to_string());
+    }
     if ptr.is_null() {
         return Err("null pointer with non-zero length".to_string());
     }
@@ -260,24 +283,27 @@ pub unsafe extern "C" fn lm_resizer_retrieve_json(
     hash_ptr: *const u8,
     hash_len: usize,
 ) -> *mut c_char {
-    let hash = match unsafe { ffi_str(hash_ptr, hash_len) } {
-        Ok(hash) => hash,
-        Err(error) => return c_string_ptr(ffi_error_json(error)),
-    };
-    let store = get_store();
-    match store.get(hash) {
-        Some(content) => {
-            let report = serde_json::json!({
-                "hash": hash,
-                "content": content
-            });
-            c_string_ptr(
-                serde_json::to_string(&report)
-                    .unwrap_or_else(|err| ffi_error_json(err.to_string())),
-            )
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let hash = match unsafe { ffi_str(hash_ptr, hash_len) } {
+            Ok(hash) => hash,
+            Err(error) => return c_string_ptr(ffi_error_json(error)),
+        };
+        let store = get_store();
+        match store.get(hash) {
+            Some(content) => {
+                let report = serde_json::json!({
+                    "hash": hash,
+                    "content": content
+                });
+                c_string_ptr(
+                    serde_json::to_string(&report)
+                        .unwrap_or_else(|err| ffi_error_json(err.to_string())),
+                )
+            }
+            None => c_string_ptr(ffi_error_json(format!("CCR entry not found: {}", hash))),
         }
-        None => c_string_ptr(ffi_error_json(format!("CCR entry not found: {}", hash))),
-    }
+    }))
+    .unwrap_or(std::ptr::null_mut())
 }
 
 #[cfg(not(target_arch = "wasm32"))]

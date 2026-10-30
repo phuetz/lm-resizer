@@ -382,6 +382,12 @@ fn try_detect_html(content: &str) -> Option<DetectionResult> {
     ))
 }
 
+pub(crate) fn starts_with_iso_timestamp(line: &str) -> bool {
+    static ISO: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^\s*\d{4}-\d{2}-\d{2}[Tt ]\d{2}:\d{2}").unwrap());
+    ISO.is_match(line)
+}
+
 fn try_detect_search(content: &str) -> Option<DetectionResult> {
     let lines: Vec<&str> = content.split('\n').take(100).collect();
     if lines.is_empty() {
@@ -389,7 +395,10 @@ fn try_detect_search(content: &str) -> Option<DetectionResult> {
     }
     let mut matching_lines: u32 = 0;
     for line in &lines {
-        if !line.trim().is_empty() && SEARCH_RESULT_PATTERN.is_match(line) {
+        if !line.trim().is_empty()
+            && !starts_with_iso_timestamp(line)
+            && SEARCH_RESULT_PATTERN.is_match(line)
+        {
             matching_lines += 1;
         }
     }

@@ -15,23 +15,26 @@ PRIVATE = re.compile(r"p[a]trice|mini[s]tar|dark[s]tar|192[.]168[.]", re.I)
 
 
 def check_repository():
-    try:
+    # A source archive has no Git metadata. Never use an enclosing checkout's
+    # file list (e.g. an archive extracted under a developer's QA directory).
+    if (ROOT / ".git").exists():
         paths = subprocess.check_output(
             ["git", "-c", "core.fsmonitor=false", "ls-files", "-z"],
-            cwd=ROOT,
-            stderr=subprocess.DEVNULL,
+            cwd=ROOT, stderr=subprocess.DEVNULL,
         ).decode().split("\0")
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        raise SystemExit(
-            f"{ROOT} is not a Git checkout (or git is missing): this check lists the tracked "
-            "files with `git ls-files`. Clone the repository instead of downloading an archive."
-        )
+    else:
+        excluded = {".git", "target", "_qa", ".codeexplorer", "node_modules", "__pycache__"}
+        paths = []
+        import os
+        for directory, dirs, files in os.walk(ROOT, followlinks=False):
+            dirs[:] = [d for d in dirs if d not in excluded and not (Path(directory) / d).is_symlink()]
+            paths.extend(str((Path(directory) / name).relative_to(ROOT)) for name in files)
     failures = []
     for name in paths:
         if not name or name.startswith("vendor/"):
             continue
         path = ROOT / name
-        if not path.is_file():
+        if path.is_symlink() or not path.is_file():
             continue
         data = path.read_bytes()
         if name.endswith(".gz"):

@@ -69,16 +69,14 @@ upstream key it holds: do not run it on a shared machine. Give the key through
 file is refused if any group or other permission is set (`mode & 0o077 != 0`).
 Mode 0600 is recommended; modes such as 0400 or 0700 also pass this check.
 
-## Successful test runners
+## Test runners
 
-A test runner named in the command line (`cargo test`, pytest, `go test`, jest, vitest, `dotnet
-test`, Maven or Gradle test tasks, `npm test`… and their wrapped forms such as `npx`, `npm exec`,
-`python3.12 -m pytest`) that exits with code 0 is returned raw, byte for byte, by `exec`,
-`tool-output`, `pipe` and the MCP tool (rule validated on 9 October 2026). A passing test can
-print a security warning (`Permission denied`, a CVE line) or a child process's output that a
-summary would hide. A single recognition of test runners serves both this rule and the reduced
-views, so no form reduced on failure escapes it. A failing run keeps the reduced view; what it
-drops is measured in `docs/KNOWN-MISSES.md`.
+Recognized test runners (`cargo test`, pytest, `go test`, jest, vitest,
+`dotnet test`, Maven/Gradle test tasks, `npm test`, and supported wrapped forms)
+return their original output byte for byte, on success and failure
+(`lossless:test-output`). This applies to `exec`, `tool-output`, `pipe` and MCP.
+The PreToolUse hook leaves these commands untouched. Use a build, compiler,
+linter or search command to evaluate output reduction.
 
 ## Agent hooks and permission rules
 

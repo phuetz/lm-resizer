@@ -20,8 +20,7 @@ use lm_resizer_core::ccr::{from_config, CcrBackendConfig, CcrStore, InMemoryCcrS
 use lm_resizer_core::compute_frozen_count;
 use lm_resizer_core::default_pipeline;
 use lm_resizer_core::transforms::{
-    compress_anthropic_live_zone_with_ccr, compress_openai_chat_live_zone,
-    compress_openai_responses_live_zone, detect_content_type, AuthMode, CompressionContext,
+    compress_anthropic_live_zone_with_ccr, detect_content_type, AuthMode, CompressionContext,
     CompressionManifest, CompressionPipeline, LiveZoneOutcome,
 };
 use rayon::prelude::*;
@@ -241,6 +240,9 @@ enum Commands {
     /// `diagnostic_gate:kept_filtered` when that generic pass would drop a
     /// failure line the filter had kept.
     Compress {
+        /// Input file (alternative to --input).
+        #[arg(value_name = "FILE", conflicts_with = "input")]
+        file: Option<PathBuf>,
         /// Input file. Reads stdin when omitted.
         #[arg(short, long)]
         input: Option<PathBuf>,
@@ -530,9 +532,12 @@ enum Commands {
     },
     /// Trust a project-local `.lm-resizer/filters.toml` file.
     TrustFilters {
-        /// Filter file to trust.
-        #[arg(long, default_value = ".lm-resizer/filters.toml")]
-        path: PathBuf,
+        /// Filter file to trust (alternative to --path).
+        #[arg(value_name = "FILE", conflicts_with = "path")]
+        file: Option<PathBuf>,
+        /// Filter file to trust; defaults to .lm-resizer/filters.toml.
+        #[arg(long)]
+        path: Option<PathBuf>,
         /// Emit machine-readable JSON.
         #[arg(long)]
         json: bool,
@@ -1695,6 +1700,7 @@ async fn run(cli: Cli) -> Result<()> {
         }
 
         Commands::Compress {
+            file,
             input,
             query,
             token_budget,
@@ -1703,6 +1709,7 @@ async fn run(cli: Cli) -> Result<()> {
             advice,
             advice_from_code_explorer,
         } => {
+            let input = input.or(file);
             let input_text = read_input(input.as_deref()).await?;
             let store = open_store(store)?;
             let (report, advice_report) = compress_with_optional_advice(
@@ -1749,6 +1756,7 @@ async fn run(cli: Cli) -> Result<()> {
                 match smart_ast::summarize(&input, &source) {
                     Ok(output) => {
                         if json {
+                            let tokens = TokenCounts::measure(&source, &output);
                             println!(
                                 "{}",
                                 serde_json::to_string_pretty(&json!({
@@ -1756,10 +1764,10 @@ async fn run(cli: Cli) -> Result<()> {
                                     "original_bytes": source.len(),
                                     "compressed_bytes": output.len(),
                                     "bytes_saved": source.len().saturating_sub(output.len()),
-                                    "original_tokens": source.len() as f64 / 4.0,
-                                    "compressed_tokens": output.len() as f64 / 4.0,
-                                    "token_count_method": "approximate",
-                                    "tokenizer": "bytes/4",
+                                    "original_tokens": tokens.original_tokens,
+                                    "compressed_tokens": tokens.compressed_tokens,
+                                    "token_count_method": tokens.token_count_method,
+                                    "tokenizer": tokens.tokenizer,
                                     "steps_applied": ["smart_ast"],
                                     "cache_keys": [],
                                     "output": output
@@ -2142,7 +2150,10 @@ async fn run(cli: Cli) -> Result<()> {
             }
         }
         Commands::Tee { command } => run_tee_command(command)?,
-        Commands::TrustFilters { path, json } => {
+        Commands::TrustFilters { file, path, json } => {
+            let path = path
+                .or(file)
+                .unwrap_or_else(|| PathBuf::from(".lm-resizer/filters.toml"));
             let report = trust_filter_file(&path)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
@@ -4728,10 +4739,36 @@ fn load_trusted_filter_records() -> Result<Vec<TrustedFilterRecord>> {
 
 fn save_trusted_filter_records(records: &[TrustedFilterRecord]) -> Result<()> {
     let path = trusted_filters_path()?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+    write_private_config_atomic(&path, serde_json::to_string_pretty(records)?.as_bytes())
+}
+
+fn secure_config_target(path: &Path) -> Result<()> {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        anyhow::bail!("refusing symlink config: {}", path.display());
     }
-    std::fs::write(path, serde_json::to_string_pretty(records)?)?;
+    #[cfg(unix)]
+    secure_existing_state_file(path)?;
+    Ok(())
+}
+
+fn write_private_config_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    create_private_dir_all(parent)?;
+    secure_config_target(path)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        temporary
+            .as_file()
+            .set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    temporary.write_all(bytes)?;
+    temporary.as_file().sync_all()?;
+    temporary.persist(path)?;
     Ok(())
 }
 
@@ -7018,6 +7055,9 @@ fn inspect_image(path: &Path) -> Result<ImageReport> {
     let bytes =
         std::fs::read(path).with_context(|| format!("failed to read {}", path.display()))?;
     let (format, width, height) = image_dimensions(&bytes);
+    if width.is_none() || height.is_none() || width == Some(0) || height == Some(0) {
+        anyhow::bail!("invalid or unsupported image: {}", path.display());
+    }
     let recommendation = image_recommendation(bytes.len() as u64, width, height);
     Ok(ImageReport {
         path: path.display().to_string(),
@@ -7128,10 +7168,15 @@ fn encode_smaller_image(
 }
 
 fn image_dimensions(bytes: &[u8]) -> (String, Option<u32>, Option<u32>) {
-    if bytes.len() >= 24 && bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        let width = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
-        let height = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
-        return ("png".to_string(), Some(width), Some(height));
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let reader =
+            image::io::Reader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
+        return match reader.into_dimensions() {
+            Ok((width, height)) if width > 0 && height > 0 => {
+                ("png".to_string(), Some(width), Some(height))
+            }
+            _ => ("png".to_string(), None, None),
+        };
     }
     if bytes.len() >= 10 && bytes.starts_with(b"GIF") {
         let width = u16::from_le_bytes([bytes[6], bytes[7]]) as u32;
@@ -9736,25 +9781,19 @@ fn uninstall_json_mcp(scope: &str, client: ClientConfig, project_dir: &Path) -> 
 
 fn uninstall_codex() -> Result<()> {
     let config_path = codex_home_dir()?.join("config.toml");
+    secure_config_target(&config_path)?;
     if !config_path.exists() {
         println!("No Codex MCP config at {}", config_path.display());
         return Ok(());
     }
     let existing = std::fs::read_to_string(&config_path)?;
-    if !existing
-        .lines()
-        .any(|line| line.trim() == "[mcp_servers.lm_resizer]")
-    {
-        println!("No lm-resizer MCP server in {}", config_path.display());
-        return Ok(());
-    }
-    let mut content = remove_toml_table(&existing, "mcp_servers.lm_resizer");
+    let mut content = remove_toml_table(&existing, "mcp_servers.lm_resizer")?;
     trim_blank_suffix(&mut content);
     if content.trim().is_empty() {
         std::fs::remove_file(&config_path)?;
     } else {
         content.push('\n');
-        std::fs::write(&config_path, content)?;
+        write_private_config_atomic(&config_path, content.as_bytes())?;
     }
     println!("Removed Codex MCP server from {}", config_path.display());
     Ok(())
@@ -9841,15 +9880,16 @@ fn install_codex(scope: &str, exe_path: &str, store: Option<PathBuf>) -> Result<
     }
     let config_path = codex_home_dir()?.join("config.toml");
     if let Some(parent) = config_path.parent() {
-        std::fs::create_dir_all(parent)?;
+        create_private_dir_all(parent)?;
     }
+    secure_config_target(&config_path)?;
     let existing = if config_path.exists() {
         std::fs::read_to_string(&config_path)?
     } else {
         String::new()
     };
     let next = build_codex_mcp_config(&existing, exe_path, store)?;
-    std::fs::write(&config_path, next)?;
+    write_private_config_atomic(&config_path, next.as_bytes())?;
     println!("Configured Codex MCP server at {}", config_path.display());
     Ok(())
 }
@@ -9868,7 +9908,7 @@ fn build_codex_mcp_config(
     exe_path: &str,
     store: Option<PathBuf>,
 ) -> Result<String> {
-    let mut content = remove_toml_table(existing, "mcp_servers.lm_resizer");
+    let mut content = remove_toml_table(existing, "mcp_servers.lm_resizer")?;
     trim_blank_suffix(&mut content);
     if !content.is_empty() {
         content.push_str("\n\n");
@@ -9885,24 +9925,25 @@ fn build_codex_mcp_config(
     Ok(content)
 }
 
-fn remove_toml_table(existing: &str, table_name: &str) -> String {
-    let header = format!("[{table_name}]");
-    let mut out = Vec::new();
-    let mut skipping = false;
-    for line in existing.lines() {
-        let trimmed = line.trim();
-        if trimmed == header {
-            skipping = true;
-            continue;
+fn remove_toml_table(existing: &str, table_name: &str) -> Result<String> {
+    // Parse TOML rather than interpreting lines inside comments or multiline strings.
+    let mut doc = existing.parse::<toml_edit::DocumentMut>()?;
+    let mut parts = table_name.split('.').peekable();
+    let mut table: &mut dyn toml_edit::TableLike = doc.as_table_mut();
+    while let Some(part) = parts.next() {
+        if parts.peek().is_none() {
+            table.remove(part);
+            break;
         }
-        if skipping && trimmed.starts_with('[') && trimmed.ends_with(']') {
-            skipping = false;
-        }
-        if !skipping {
-            out.push(line);
-        }
+        let Some(child) = table
+            .get_mut(part)
+            .and_then(|item| item.as_table_like_mut())
+        else {
+            break;
+        };
+        table = child;
     }
-    out.join("\n")
+    Ok(doc.to_string())
 }
 
 fn trim_blank_suffix(content: &mut String) {
@@ -10252,6 +10293,7 @@ async fn run_http(
             state.clone(),
             require_local_host,
         ))
+        .layer(axum::extract::DefaultBodyLimit::max(PROXY_MAX_REQUEST_BODY_BYTES))
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind(bind).await?;
@@ -10284,7 +10326,7 @@ fn host_name(value: &str) -> &str {
     })
 }
 
-/// `Origin` désigne le proxy lui-même : `http`, port d'écoute, `localhost` ou l'adresse d'écoute
+/// `Origin` désigne le proxy lui-même : `http`, port et adresse d'écoute
 /// exacte. Une autre adresse de boucle locale sur le même port est un autre service (contre-revue
 /// du 21/10/2026) ; `null` (iframe sandboxée, fichier local) n'est jamais le proxy.
 fn is_own_origin(origin: &axum::http::HeaderValue, bind: SocketAddr) -> bool {
@@ -10302,10 +10344,8 @@ fn is_own_origin(origin: &axum::http::HeaderValue, bind: SocketAddr) -> bool {
                 .trim_start_matches('[')
                 .trim_end_matches(']')
                 .to_ascii_lowercase();
-            name == "localhost"
-                || name
-                    .parse::<std::net::IpAddr>()
-                    .is_ok_and(|ip| ip == bind.ip())
+            name.parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip == bind.ip())
         })
 }
 
@@ -10491,7 +10531,7 @@ async fn http_openai_chat_completions(
     body: Bytes,
 ) -> Result<Response, HttpError> {
     let body = proxy_body_to_json(&headers, &body)?;
-    proxy_or_preview(state, "/v1/chat/completions", body).await
+    proxy_or_preview(state, "/v1/chat/completions", body, &headers).await
 }
 
 async fn http_openai_responses(
@@ -10500,7 +10540,7 @@ async fn http_openai_responses(
     body: Bytes,
 ) -> Result<Response, HttpError> {
     let body = proxy_body_to_json(&headers, &body)?;
-    proxy_or_preview(state, "/v1/responses", body).await
+    proxy_or_preview(state, "/v1/responses", body, &headers).await
 }
 
 async fn http_anthropic_messages(
@@ -10509,7 +10549,7 @@ async fn http_anthropic_messages(
     body: Bytes,
 ) -> Result<Response, HttpError> {
     let body = proxy_body_to_json(&headers, &body)?;
-    proxy_or_preview(state, "/v1/messages", body).await
+    proxy_or_preview(state, "/v1/messages", body, &headers).await
 }
 
 async fn http_provider_original_uri(
@@ -10523,8 +10563,11 @@ async fn http_provider_original_uri(
         .map(|part| part.as_str())
         .unwrap_or_else(|| uri.path());
     match proxy_body_to_json(&headers, &body) {
-        Ok(body) => proxy_or_preview(state, path, body).await,
-        Err(err) if !is_json_like_content_type(&headers) => {
+        Ok(body) => proxy_or_preview(state, path, body, &headers).await,
+        Err(err)
+            if err.downcast_ref::<ProxyBodyLimit>().is_none()
+                && !is_json_like_content_type(&headers) =>
+        {
             proxy_raw_or_preview(state, path, headers, body, err.to_string()).await
         }
         Err(err) => Err(HttpError(err)),
@@ -10553,16 +10596,20 @@ async fn proxy_or_preview(
     state: Arc<AppState>,
     path: &str,
     mut body: Value,
+    headers: &HeaderMap,
 ) -> Result<Response, HttpError> {
+    let auth_mode = lm_resizer_core::auth_mode::classify(headers);
     let stream_requested = body.get("stream").and_then(Value::as_bool).unwrap_or(false)
         || is_streaming_proxy_path(path);
     let store = open_store(Some(state.store_path.clone()))?;
     let mut stats = ProxyCompressionStats::default();
-    compress_proxy_json_payload(path, &mut body, store.as_ref(), &mut stats)?;
+    if auth_mode == lm_resizer_core::auth_mode::AuthMode::Payg {
+        compress_proxy_json_payload(path, &mut body, store.as_ref(), &mut stats)?;
+    }
     stats.provider_cache_policy = provider_cache_policy(state.provider).to_string();
 
     if let Some(upstream) = &state.upstream {
-        let url = format!("{}{}", upstream.trim_end_matches('/'), path);
+        let url = upstream_request_url(upstream, path)?;
         let payload = serde_json::to_vec(&body)?;
         let mut req = state
             .client
@@ -10619,8 +10666,13 @@ async fn proxy_or_preview(
         }
 
         let response_headers = response.headers().clone();
-        let response_bytes = response.bytes().await?;
-        let decoded_response = decode_http_body(&response_headers, &response_bytes)?;
+        let response_bytes = read_upstream_body_bounded(response).await?;
+        let decoded_response = decode_http_body_bounded(
+            &response_headers,
+            &response_bytes,
+            PROXY_MAX_UPSTREAM_BODY_BYTES,
+            true,
+        )?;
         let mut value = serde_json::from_slice::<Value>(&decoded_response)?;
         // The provider's own `usage` stays where it is, untouched; a copy goes
         // into our side record, clearly separated from any estimate.
@@ -10673,7 +10725,7 @@ async fn proxy_raw_or_preview(
     parse_error: String,
 ) -> Result<Response, HttpError> {
     if let Some(upstream) = &state.upstream {
-        let url = format!("{}{}", upstream.trim_end_matches('/'), path);
+        let url = upstream_request_url(upstream, path)?;
         let mut req = state.client.post(url.clone()).body(body.clone());
         if let Some(content_type) = headers.get(reqwest::header::CONTENT_TYPE) {
             req = req.header(reqwest::header::CONTENT_TYPE, content_type.clone());
@@ -10833,6 +10885,45 @@ async fn websocket_bridge(
     let _ = upstream_tx.close().await;
 }
 
+fn validate_upstream_path(path: &str) -> Result<()> {
+    let mut decoded = path.split('?').next().unwrap_or("").as_bytes().to_vec();
+    loop {
+        if decoded.contains(&b'\\')
+            || decoded
+                .split(|b| *b == b'/')
+                .any(|s| s == b".." || s == b".")
+        {
+            anyhow::bail!("upstream path traversal is not allowed");
+        }
+        let mut next = Vec::with_capacity(decoded.len());
+        let mut i = 0;
+        while i < decoded.len() {
+            if decoded[i] == b'%' && i + 2 < decoded.len() {
+                if let (Some(a), Some(b)) = (
+                    (decoded[i + 1] as char).to_digit(16),
+                    (decoded[i + 2] as char).to_digit(16),
+                ) {
+                    next.push((a * 16 + b) as u8);
+                    i += 3;
+                    continue;
+                }
+            }
+            next.push(decoded[i]);
+            i += 1;
+        }
+        if next == decoded {
+            break;
+        }
+        decoded = next;
+    }
+    Ok(())
+}
+
+fn upstream_request_url(upstream: &str, path: &str) -> Result<String> {
+    validate_upstream_path(path)?;
+    Ok(format!("{}{}", upstream.trim_end_matches('/'), path))
+}
+
 fn websocket_upstream_url(upstream: &str, path: &str) -> Result<String> {
     let mut base = upstream.trim_end_matches('/').to_string();
     if base.starts_with("http://") {
@@ -10842,7 +10933,7 @@ fn websocket_upstream_url(upstream: &str, path: &str) -> Result<String> {
     } else if !base.starts_with("ws://") && !base.starts_with("wss://") {
         anyhow::bail!("WebSocket upstream must start with http://, https://, ws://, or wss://");
     }
-    Ok(format!("{base}{path}"))
+    upstream_request_url(&base, path)
 }
 
 fn websocket_connect_request(
@@ -10928,29 +11019,61 @@ fn websocket_error_message(path: &str, error: &str) -> String {
     .to_string()
 }
 
+const PROXY_MAX_REQUEST_BODY_BYTES: usize = 64 * 1024 * 1024;
+const PROXY_MAX_UPSTREAM_BODY_BYTES: usize = 128 * 1024 * 1024;
+
+#[derive(Debug)]
+struct ProxyBodyLimit {
+    upstream: bool,
+}
+impl std::fmt::Display for ProxyBodyLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} body exceeds size limit",
+            if self.upstream { "upstream" } else { "request" }
+        )
+    }
+}
+impl std::error::Error for ProxyBodyLimit {}
+
 fn decode_http_body(headers: &HeaderMap, body: &[u8]) -> Result<Vec<u8>> {
-    let Some(encoding) = headers
+    decode_http_body_bounded(headers, body, PROXY_MAX_REQUEST_BODY_BYTES, false)
+}
+
+fn decode_http_body_bounded(
+    headers: &HeaderMap,
+    body: &[u8],
+    limit: usize,
+    upstream: bool,
+) -> Result<Vec<u8>> {
+    let encoding = headers
         .get(reqwest::header::CONTENT_ENCODING)
         .and_then(|value| value.to_str().ok())
-    else {
-        return Ok(body.to_vec());
-    };
-    match encoding.trim().to_ascii_lowercase().as_str() {
-        "" | "identity" => Ok(body.to_vec()),
-        "gzip" | "x-gzip" => {
-            let mut decoder = GzDecoder::new(body);
-            let mut decoded = Vec::new();
-            decoder.read_to_end(&mut decoded)?;
-            Ok(decoded)
-        }
-        "deflate" => {
-            let mut decoder = ZlibDecoder::new(body);
-            let mut decoded = Vec::new();
-            decoder.read_to_end(&mut decoded)?;
-            Ok(decoded)
-        }
+        .unwrap_or("identity");
+    let reader: Box<dyn Read + '_> = match encoding.trim().to_ascii_lowercase().as_str() {
+        "" | "identity" => Box::new(body),
+        "gzip" | "x-gzip" => Box::new(GzDecoder::new(body)),
+        "deflate" => Box::new(ZlibDecoder::new(body)),
         other => anyhow::bail!("unsupported content-encoding: {other}"),
+    };
+    let mut decoded = Vec::new();
+    reader.take(limit as u64 + 1).read_to_end(&mut decoded)?;
+    if decoded.len() > limit {
+        return Err(ProxyBodyLimit { upstream }.into());
     }
+    Ok(decoded)
+}
+
+async fn read_upstream_body_bounded(mut response: reqwest::Response) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if chunk.len() > PROXY_MAX_UPSTREAM_BODY_BYTES.saturating_sub(bytes.len()) {
+            return Err(ProxyBodyLimit { upstream: true }.into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 
 async fn apply_provider_auth(
@@ -11676,7 +11799,7 @@ fn compress_proxy_json_payload(
 ) -> Result<()> {
     let preserve_input =
         path.ends_with("/v1/responses") && body.get("input").is_some_and(Value::is_string);
-    if preserve_input || !try_live_zone_compress(path, body, store, stats) {
+    if preserve_input || !try_live_zone_compress_with_auth(path, body, store, stats, AuthMode::Payg) {
         let pipeline = build_pipeline();
         compress_json_payload_with_policy(body, store, &pipeline, stats, preserve_input)?;
     }
@@ -11745,11 +11868,22 @@ fn compress_json_payload_with_policy(
 /// Returns `false` when the route has no live-zone dispatcher (Bedrock,
 /// Vertex, `/model/:id/invoke`, streaming, unknown) or the dispatcher errored,
 /// so the caller falls back to the generic field-walk compressor.
+#[cfg(test)]
 fn try_live_zone_compress(
     path: &str,
     body: &mut Value,
     store: &dyn CcrStore,
     stats: &mut ProxyCompressionStats,
+) -> bool {
+    try_live_zone_compress_with_auth(path, body, store, stats, AuthMode::Payg)
+}
+
+fn try_live_zone_compress_with_auth(
+    path: &str,
+    body: &mut Value,
+    store: &dyn CcrStore,
+    stats: &mut ProxyCompressionStats,
+    auth_mode: AuthMode,
 ) -> bool {
     let model = body
         .get("model")
@@ -11760,21 +11894,23 @@ fn try_live_zone_compress(
         Ok(bytes) => bytes,
         Err(_) => return false,
     };
-    // Auth-mode detection is not wired into the proxy yet (PR-F2); the
-    // dispatchers currently treat every request as `Payg`.
     let outcome = if path.ends_with("/v1/chat/completions") {
-        compress_openai_chat_live_zone(&original, AuthMode::Payg, &model)
-    } else if path.ends_with("/v1/responses") {
-        compress_openai_responses_live_zone(&original, AuthMode::Payg, &model)
-    } else if path.ends_with("/v1/messages") {
-        let frozen = compute_frozen_count(body);
-        compress_anthropic_live_zone_with_ccr(
+        lm_resizer_core::transforms::live_zone::compress_openai_chat_live_zone_with_ccr(
             &original,
-            frozen,
-            AuthMode::Payg,
+            auth_mode,
             &model,
             Some(store),
         )
+    } else if path.ends_with("/v1/responses") {
+        lm_resizer_core::transforms::live_zone::compress_openai_responses_live_zone_with_ccr(
+            &original,
+            auth_mode,
+            &model,
+            Some(store),
+        )
+    } else if path.ends_with("/v1/messages") {
+        let frozen = compute_frozen_count(body);
+        compress_anthropic_live_zone_with_ccr(&original, frozen, auth_mode, &model, Some(store))
     } else {
         return false;
     };
@@ -11870,7 +12006,11 @@ where
 
 impl axum::response::IntoResponse for HttpError {
     fn into_response(self) -> axum::response::Response {
-        let status = axum::http::StatusCode::BAD_REQUEST;
+        let status = match self.0.downcast_ref::<ProxyBodyLimit>() {
+            Some(ProxyBodyLimit { upstream: false }) => axum::http::StatusCode::PAYLOAD_TOO_LARGE,
+            Some(ProxyBodyLimit { upstream: true }) => axum::http::StatusCode::BAD_GATEWAY,
+            None => axum::http::StatusCode::BAD_REQUEST,
+        };
         let body = Json(json!({ "error": self.0.to_string() }));
         (status, body).into_response()
     }
@@ -14754,9 +14894,11 @@ Successfully tagged localhost/app:latest\n";
 
     #[test]
     fn image_dimensions_reads_png_header() {
-        let mut png = b"\x89PNG\r\n\x1a\n00000000".to_vec();
-        png.extend_from_slice(&640u32.to_be_bytes());
-        png.extend_from_slice(&480u32.to_be_bytes());
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(640, 480)
+            .write_to(&mut png, image::ImageOutputFormat::Png)
+            .unwrap();
+        let png = png.into_inner();
         let (format, width, height) = image_dimensions(&png);
         assert_eq!(format, "png");
         assert_eq!(width, Some(640));
@@ -15219,6 +15361,93 @@ Successfully tagged localhost/app:latest\n";
             HeaderValue::from_static("multipart/form-data"),
         );
         assert!(!is_json_like_content_type(&headers));
+    }
+
+    #[test]
+    fn audit_s06_upstream_prefix_cannot_be_escaped() {
+        for path in [
+            "/v1/../../admin",
+            "/v1/%2e%2e/admin",
+            "/v1/%252e%252e/admin",
+            "/v1/a%2f..%2fadmin",
+            "/v1/a%5c..%5cadmin",
+        ] {
+            assert!(upstream_request_url("https://example.test/llm/openai", path).is_err());
+            assert!(websocket_upstream_url("https://example.test/llm/openai", path).is_err());
+        }
+        assert_eq!(
+            upstream_request_url("https://example.test/llm/openai", "/v1/models?q=../safe")
+                .unwrap(),
+            "https://example.test/llm/openai/v1/models?q=../safe"
+        );
+    }
+
+    #[test]
+    fn audit_s06_localhost_is_a_different_origin() {
+        let bind = "127.0.0.1:8787".parse().unwrap();
+        assert!(!is_own_origin(
+            &"http://localhost:8787".parse().unwrap(),
+            bind
+        ));
+        assert!(is_own_origin(
+            &"http://127.0.0.1:8787".parse().unwrap(),
+            bind
+        ));
+    }
+
+    #[test]
+    fn audit_s04_preserve_commented_and_multiline_toml() {
+        let original = "model = \"gpt-5\"\n[mcp_servers.lm_resizer] # owned\ncommand = \"old\"\n[mcp_servers.lm_resizer.env]\nTOKEN = \"placeholder\"\n[mcp_servers.production] # keep\ncommand = \"prod-mcp\"\n";
+        let updated = build_codex_mcp_config(original, "lm-resizer", None).unwrap();
+        let parsed: toml::Value = updated.parse().expect("valid TOML");
+        assert_eq!(
+            parsed["mcp_servers"]["production"]["command"].as_str(),
+            Some("prod-mcp")
+        );
+        assert!(parsed["mcp_servers"]["lm_resizer"].get("env").is_none());
+    }
+
+    #[test]
+    fn audit_s03_decompression_is_bounded() {
+        use flate2::{write::GzEncoder, Compression};
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&vec![b'A'; 65 * 1024 * 1024]).unwrap();
+        let compressed = encoder.finish().unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("content-encoding", "gzip".parse().unwrap());
+        assert!(decode_http_body(&headers, &compressed).is_err());
+        use axum::response::IntoResponse;
+        let err = decode_http_body(&headers, &compressed).unwrap_err();
+        assert_eq!(
+            HttpError(err).into_response().status(),
+            axum::http::StatusCode::PAYLOAD_TOO_LARGE
+        );
+        for encoding in ["identity", "gzip", "deflate"] {
+            let data = b"12345";
+            let encoded = match encoding {
+                "gzip" => {
+                    let mut e = GzEncoder::new(Vec::new(), Compression::default());
+                    e.write_all(data).unwrap();
+                    e.finish().unwrap()
+                }
+                "deflate" => {
+                    let mut e = flate2::write::ZlibEncoder::new(Vec::new(), Compression::default());
+                    e.write_all(data).unwrap();
+                    e.finish().unwrap()
+                }
+                _ => data.to_vec(),
+            };
+            headers.insert("content-encoding", encoding.parse().unwrap());
+            assert_eq!(
+                decode_http_body_bounded(&headers, &encoded, 5, false).unwrap(),
+                data
+            );
+            let err = decode_http_body_bounded(&headers, &encoded, 4, true).unwrap_err();
+            assert_eq!(
+                HttpError(err).into_response().status(),
+                axum::http::StatusCode::BAD_GATEWAY
+            );
+        }
     }
 
     #[test]

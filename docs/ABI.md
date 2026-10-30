@@ -26,20 +26,20 @@ include/lm_resizer.h
 ```c
 char *lm_resizer_compress_json(
     const unsigned char *content_ptr,
-    uintptr_t content_len,
+    size_t content_len,
     const unsigned char *query_ptr,
-    uintptr_t query_len
+    size_t query_len
 );
 
 char *lm_resizer_retrieve_json(
     const unsigned char *hash_ptr,
-    uintptr_t hash_len
+    size_t hash_len
 );
 
 void lm_resizer_string_free(char *ptr);
 
-unsigned char *lm_resizer_alloc(uintptr_t len);
-void lm_resizer_free(unsigned char *ptr, uintptr_t len);
+unsigned char *lm_resizer_alloc(size_t len);
+void lm_resizer_free(unsigned char *ptr, size_t len);
 ```
 
 `lm_resizer_compress_json` expects UTF-8 bytes and returns a null-terminated
@@ -88,3 +88,9 @@ const lm = await initLmResizerWasm(bytes);
 const report = lm.compressJson('{ "a": 1 }');
 console.log(report.output);
 ```
+
+Native ABI allocation returns NULL for zero or oversized lengths and allocation
+failure. Exported native entry points contain unwind panics (NULL on failure);
+this does not catch invalid pointers, double frees, allocator aborts, or WASM
+traps. Pointer validity remains the host's responsibility. The WASM allocator
+also returns NULL for zero or unrepresentable sizes.
