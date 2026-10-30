@@ -166,8 +166,8 @@ fn non_utf8_bytes_survive_tee_in_captured_and_streamed_execution() {
             .unwrap()
             .strip_suffix(']')
             .unwrap();
-        // No paid trailer on a small/non-compressing view; JSON keeps the key.
-        assert!(!view.contains("[tee:"));
+        // Non-UTF-8 captures must expose the exact archived key even without savings.
+        assert!(view.contains(&format!("[tee:{hash}] lm-resizer tee read {hash}")));
         let recovered = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
             .env("LM_RESIZER_STATE_DIR", state.path())
             .args(["tee", "read", hash])

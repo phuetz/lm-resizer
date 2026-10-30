@@ -1117,6 +1117,15 @@ mod tests {
         }
     }
     #[test]
+    fn small_error_block_falls_back_to_complete_output_when_marker_costs_more() {
+        let raw = format!(
+            "error: invalid value\n{}\n  help: inspect it\n\n\n  unrelated tail\n",
+            "  context without a keyword\n".repeat(8)
+        );
+        let out = summarize(Mode::Errors, &raw, 1);
+        assert_eq!(out, format!("[FAIL] Command failed (exit code: 1)\n{raw}"));
+    }
+    #[test]
     fn generic_error_blocks_keep_indented_continuations_until_second_blank() {
         let raw = format!(
             "error: invalid value\n{}\n  help: inspect it\n\n\n{}",
