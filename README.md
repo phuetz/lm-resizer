@@ -155,9 +155,9 @@ Recognised test runners return their raw body (`lossless:test-output`), regardle
 
 ## Recover the exact output
 
-`exec` drains output through EOF, without a 10 MiB ceiling. The tee contains the producer bytes only: it never includes the view's `[stderr]` boundary or capture annotation. By default `exec` drains one shared pipe, so the tee keeps the producer's write order. In separate-stream modes (`--stream`, `--raw-on-failure`), each stream's bytes are exact and in order, but chunks are archived in drain order: the order between stdout and stderr is not guaranteed, and a chunk of one stream can fall inside a long line of the other. A sufficiently reduced view may display `[tee:<id>]`; read it with `lm-resizer tee read <id>`; otherwise `tee list` and the JSON `tee_hint` field provide recovery without adding tokens to the view.
+`exec` drains output through EOF, without a 10 MiB ceiling. The tee contains the producer bytes only: it never includes the view's `[stderr]` boundary or capture annotation. By default `exec` drains one shared pipe, so the tee keeps the producer's write order. In separate-stream modes (`--stream`, `--raw-on-failure`), each stream's bytes are exact and in order, but chunks are archived in drain order: the order between stdout and stderr is not guaranteed, and a chunk of one stream can fall inside a long line of the other. An archived non-UTF-8 capture always displays `[tee:<id>]`; a text view may display it when sufficiently reduced; read it with `lm-resizer tee read <id>`; otherwise `tee list` and the JSON `tee_hint` field provide recovery without adding tokens to the view.
 
-`tee list` is ordered by file name, which is a hash of the content, not by date: its first entry is not "the last output". Take the identifier from the view (`[tee:<id>]`), from the `tee_hint` field of a `--json` report, or from the `[raw: …]` marker, then read it:
+`tee list` shows modification dates in UTC and orders archives from newest to oldest. Archives are content-addressed, so a reused archive's date is its file modification date, not necessarily the time of the latest command. Take the identifier from the view, `tee_hint`, or the list, then read it:
 
 ~~~bash
 lm-resizer tee list

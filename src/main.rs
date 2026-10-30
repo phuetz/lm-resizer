@@ -1076,6 +1076,8 @@ struct TeeFileReport {
     name: String,
     path: String,
     bytes: u64,
+    modified_unix_ms: u128,
+    modified_utc: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -1709,7 +1711,13 @@ async fn run(cli: Cli) -> Result<()> {
             advice_from_code_explorer,
         } => {
             let input = input.or(file);
-            let input_text = read_input(input.as_deref()).await?;
+            let input_text = read_input(input.as_deref()).await.map_err(|error| {
+                if error.chain().any(|cause| cause.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::InvalidData)) {
+                    error.context("compress requires UTF-8 text; use lm-resizer image <file> for images or lm-resizer exec for binary streams")
+                } else {
+                    error
+                }
+            })?;
             let store = open_store(store)?;
             let (report, advice_report) = compress_with_optional_advice(
                 &input_text,
@@ -2941,7 +2949,7 @@ fn bare_ccr_key(shown: &str) -> Result<String> {
             "ambiguous CCR reference: the input holds {markers} keys; pass exactly one hash"
         );
     }
-    anyhow::bail!("CCR entry not found: {shown} (not a recognised CCR key form)")
+    anyhow::bail!("CCR entry not found: {shown} (not a recognised CCR key form); run lm-resizer retrieve --list (entries expire after 30 minutes by default)")
 }
 
 /// Cherche d'abord la cle telle que saisie, puis sa forme nue stricte.
@@ -2952,7 +2960,7 @@ fn get_ccr_entry(store: &dyn CcrStore, shown: &str) -> Result<(String, String)> 
     let bare = bare_ccr_key(shown)?;
     match store.get(&bare) {
         Some(payload) => Ok((bare, payload)),
-        None => anyhow::bail!("CCR entry not found: {shown}"),
+        None => anyhow::bail!("CCR entry not found: {shown}; run lm-resizer retrieve --list (entries expire after 30 minutes by default)"),
     }
 }
 
@@ -6077,7 +6085,7 @@ fn run_tee_command(command: TeeCommand) -> Result<()> {
                 println!("No tee files in {}", report.directory);
             } else {
                 for file in report.files {
-                    println!("{} {} bytes {}", file.name, file.bytes, file.path);
+                    println!("{} {} {} bytes {}", file.modified_utc, file.name, file.bytes, file.path);
                 }
             }
         }
@@ -6112,14 +6120,17 @@ fn list_tee_files() -> Result<TeeListReport> {
                 continue;
             }
             let metadata = entry.metadata()?;
+            let modified = metadata.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok()).unwrap_or_default();
             files.push(TeeFileReport {
+                modified_unix_ms: modified.as_millis(),
+                modified_utc: aws_sigv4_timestamp_from_unix(modified.as_secs() as i64).0,
                 name: entry.file_name().to_string_lossy().to_string(),
                 path: path.display().to_string(),
                 bytes: metadata.len(),
             });
         }
     }
-    files.sort_by(|a, b| b.name.cmp(&a.name));
+    files.sort_by(|a, b| b.modified_unix_ms.cmp(&a.modified_unix_ms).then_with(|| a.name.cmp(&b.name)));
     Ok(TeeListReport {
         directory: dir.display().to_string(),
         files,
@@ -6136,7 +6147,7 @@ fn resolve_tee_file(file: &str) -> Result<PathBuf> {
             .filter(|entry| entry.name.starts_with(file))
             .collect();
         if matches.len() != 1 {
-            anyhow::bail!("tee reference {file} matched {} files", matches.len());
+            anyhow::bail!("tee reference {file} matched {} files; run lm-resizer tee list to see available archives", matches.len());
         }
         PathBuf::from(&matches[0].path)
     } else if candidate.components().count() == 1 {
@@ -6146,7 +6157,7 @@ fn resolve_tee_file(file: &str) -> Result<PathBuf> {
     };
     let canonical = path
         .canonicalize()
-        .with_context(|| format!("tee file not found: {file}"))?;
+        .with_context(|| format!("tee file not found: {file}; run lm-resizer tee list to see available archives"))?;
     let canonical_dir = dir.canonicalize().unwrap_or(dir);
     if !canonical.starts_with(&canonical_dir) {
         anyhow::bail!(
