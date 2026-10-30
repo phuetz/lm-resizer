@@ -78,18 +78,14 @@ the normal compression pipeline.
 
 ## Add Project Instructions
 
-Generate helper docs and scripts:
-
-```bash
-lm-resizer init-hooks --project-dir . --force
-```
-
-Install reversible agent instructions:
+Install reversible agent instructions and generate the helper docs and scripts:
 
 ```bash
 lm-resizer install-hooks --client codex --project-dir . --force
 lm-resizer install-hooks --client claude --project-dir . --force
 ```
+
+To generate helpers alone without changing `AGENTS.md` or `CLAUDE.md`, use `lm-resizer init-hooks --project-dir . --force`.
 
 Remove them later with:
 

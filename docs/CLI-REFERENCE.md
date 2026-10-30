@@ -46,7 +46,7 @@ Toutes les commandes de premier niveau, puis les sous-commandes de `tee`.
 | `share` | Save a named, compressed handoff for other agents sharing this store |
 | `shared-get` | Read a named handoff, compressed by default or verbatim with --full |
 | `shared-list` | List names of handoffs in the shared store |
-| `stats` | Show CCR store statistics [aliases: gain] |
+| `stats` | Show JSON statistics; `gain` defaults to a text execution-history summary |
 | `image` | Inspect image payload size and dimensions for context-budget decisions |
 | `voice` | Analyze or clean voice transcript filler words |
 | `ml-status` | Report optional ML classifier/model configuration |
@@ -285,4 +285,12 @@ fait que le décrire.
 
 `lm-resizer exec -- <program> [args...]` applies a dedicated native view where one exists. Any other program, script, wrapper (`env`, `timeout`, `xargs`…), shell line or recipe runner (`make`, `npm run`, `npm test`, `cargo run`, `uv run`…) is returned raw, byte for byte, apart from the `[FAIL]` header on a nonzero code; only a whole JSON document or a run of log-level lines is folded, reversibly. Since 0.2.6 the generic summary is never applied by itself: ask for it with `summary`. A recognised test runner returns its raw body (`lossless:test-output`) on success and failure, with or without output-display flags. Test text, blank entries and arbitrary child output are never parsed as runner grammar. A nonzero status may add a `[FAIL]` header. Recipe runners are `lossless:script-runner`, other unknown programs `lossless:generic`. `git log` is shortened only in a simple direct call (see [KNOWN-MISSES](KNOWN-MISSES.md)). `lm-resizer tool-output --command '<program> [args...]' --exit-code N` accepts already captured text on stdin and follows the same rules. Both write measured execution history. Hooks that route through `exec` and the MCP `lm_resizer_tool_output` tool use the same history. MCP applies the same views by default and marks nonzero producer status with `isError: true`; `raw_on_failure: true` keeps the raw body while still showing the failure code first.
 
-`lm-resizer gain` displays the total number of commands, original and output tokens, signed savings and percent saved. `lm-resizer gain --json` and `lm-resizer stats --json` expose the underlying counts in `exec_history`; `stats` also defaults to JSON. `--history` prints recent executions and `--project` restricts them to the current directory, whose path is displayed even for a zero count. Token counts use tiktoken-rs `o200k_base` on the final output including visible recovery hints. Legacy records lacking exact counts remain separate as estimates and do not inflate the measured total.
+`lm-resizer gain` displays the total number of commands, original and output tokens, signed savings and percent saved. `lm-resizer gain --json` and `lm-resizer stats --json` expose the underlying counts in `exec_history`; `stats` also defaults to JSON. Its top-level `entries` and `empty` describe only the CCR store, not `exec_history`. `--history` prints recent executions and `--project` restricts them to the current directory, whose path is displayed even for a zero count. Token counts use tiktoken-rs `o200k_base` on the final output including visible recovery hints. Legacy records lacking exact counts remain separate as estimates and do not inflate the measured total.
+
+## Local HTTP proxy
+
+Start `lm-resizer serve --bind 127.0.0.1:8787` for a local preview, or use `lm-resizer wrap <agent> -- <arguments>` to start the proxy and launch an agent through it. Configure an upstream explicitly to forward provider requests; without one the provider routes return a preview. The proxy has no client authentication.
+
+`GET /health` checks readiness; `POST /compress` compresses text, `GET /retrieve/<hash>` returns a CCR entry, and `GET /stats` reports counters. Provider routes include `POST /v1/chat/completions`, `POST /v1/responses` and `POST /v1/messages`. `/dashboard` is optional. See [API.md](API.md) for the request format.
+
+Provider requests use a live zone to protect cached prefixes: for OpenAI chat it includes trailing tool messages and the latest user message; for Anthropic it is the latest eligible user message. Older and frozen messages are left intact. A request without eligible content can therefore remain unchanged.

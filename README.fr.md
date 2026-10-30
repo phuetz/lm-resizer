@@ -77,7 +77,7 @@ Deux autres outils servent souvent à réduire les sorties de commande : un filt
 | Code de sortie du producteur conservé | 61/61 | 52/61 | non mesuré |
 | Brut exact récupérable | 61/61 | partiel ou absent | non |
 
-La médiane (0 %) et la moyenne (20,81 %) de LM Resizer sont inférieures à celles de la référence (15,81 % / 32,61 %). `git log` n’est réduit qu’en appel direct simple et au format par défaut prouvé ; scripts, wrappers, captures Git et lanceurs de tests restent bruts. Les 61 bruts et codes de sortie sont conservés ; 34/61 vues sont égales à la référence. Le passage au brut des tests abaisse les résultats précédents (4,87 % / 27,61 %). **Le rejeu échoue aux seuils existants de 4,87 % / 27,60 %, laissés inchangés.** Voir les [mesures et limites](bench/native/test-output-raw-20261015.md). `bench/real/rejouer.sh --sans-headroom` reproduit ces chiffres : rejoué le 19 octobre 2026 avec le binaire 0.2.7, il donne la même médiane, la même moyenne, 34/61 vues égales et 61/61 bruts et codes conservés que le 15 octobre, et sort en code 1 sur les seuils. La colonne Headroom (0.39.1) n’a pas été rejouée pour la 0.2.7.
+La médiane (0 %) et la moyenne (20,81 %) de LM Resizer sont inférieures à celles de la référence (15,81 % / 32,61 %). `git log` n’est réduit qu’en appel direct simple et au format par défaut prouvé ; scripts, wrappers, captures Git et lanceurs de tests restent bruts. Les 61 bruts et codes de sortie sont conservés ; 34/61 vues sont égales à la référence. Le passage au brut des tests abaisse les résultats précédents (4,87 % / 27,61 %). **Les seuils du rejeu suivent la politique 0.2.7 : 0,00 % / 23,09 %.** Voir les [mesures et limites](bench/native/test-output-raw-20261015.md). `bench/real/rejouer.sh --sans-headroom` reproduit ces chiffres : rejoué le 19 octobre 2026 avec le binaire 0.2.7, il donne la même médiane, la même moyenne, 34/61 vues égales et 61/61 bruts et codes conservés que le 15 octobre, et sort en code 1 sur les seuils. La colonne Headroom (0.39.1) n’a pas été rejouée pour la 0.2.7.
 
 ### Sorties JSON et mixtes : le banc du 19 octobre avec Headroom 0.41
 
@@ -132,8 +132,8 @@ Sous Windows `echo` est une commande interne de `cmd` et de PowerShell, pas un p
 Ensuite, depuis un dépôt Git et depuis un projet Rust :
 
 ~~~bash
-lm-resizer exec -- git log -20
-lm-resizer exec --raw-on-failure -- cargo test
+lm-resizer exec -- git log -50
+lm-resizer exec -- cargo metadata --format-version 1 --no-deps
 lm-resizer gain --history --project
 ~~~
 
@@ -144,6 +144,8 @@ Pour toute commande, `lm-resizer err|test|summary -- <command>` garde les diagno
 Pour les scripts, utiliser `lm-resizer gain --json`.
 
 `exec` conserve le statut du producteur (128 + signal sous Unix). Avec `--stream` ou `--raw-on-failure`, stdout et stderr sont capturés séparément. Avant filtrage, le texte contient stdout, puis une frontière `[stderr]`, puis stderr. Certaines vues, dont celles de recherche, retirent cette frontière : la vue finale n’identifie donc pas toujours le flux de chaque ligne. Quand les deux flux sont présents, une annotation finale rappelle que l’ordre affiché n’est pas chronologique. Le champ JSON `streams` donne leurs nombres d’octets ; son champ `layout` décrit le texte avant filtrage, pas nécessairement la vue finale.
+
+Pour le proxy HTTP local, `serve` et `wrap`, voir la [référence CLI](docs/CLI-REFERENCE.md#local-http-proxy).
 
 ## La garantie diagnostique
 
@@ -297,12 +299,13 @@ lm-resizer uninstall-hooks --client all --project-dir .
 lm-resizer uninstall --client all --scope all --project-dir .
 ~~~
 
-   `--scope all` couvre les configurations du projet et les globales (`project` ou `global` seules fonctionnent aussi). Cette commande retire seulement l'entrée `lm-resizer` de `.mcp.json` et `.cursor/mcp.json` (clé `mcpServers`), de `.vscode/mcp.json` (clé `servers`) et la table `[mcp_servers.lm_resizer]` de `~/.codex/config.toml` (Codex utilise la portée globale) ; les autres serveurs et les fichiers JSON restent même vides, leur origine étant inconnue. La portée `project` ne modifie pas la configuration globale Codex.
+   `--scope all` couvre les configurations du projet et les globales (`project` ou `global` seules fonctionnent aussi). Cette commande retire seulement l'entrée `lm-resizer` de `.mcp.json` et `.cursor/mcp.json` (clé `mcpServers`), de `.vscode/mcp.json` (clé `servers`) et la table `[mcp_servers.lm_resizer]` de `~/.codex/config.toml` (Codex utilise la portée globale) ; les autres serveurs, les fichiers JSON et `~/.codex/config.toml` restent même vides, leur origine étant inconnue. La portée `project` ne modifie pas la configuration globale Codex.
 
 3. Les données enregistrées. Les archives de sortie brute, l'historique des commandes et la base CCR sont dans le dossier d'état : `~/lm-resizer` par défaut, ou `XDG_STATE_HOME`, `LOCALAPPDATA` ou `LM_RESIZER_STATE_DIR` s'ils sont définis. Supprimez les archives, puis le dossier :
 
 ~~~bash
 lm-resizer tee purge --all
+rm -rf "$HOME/lm-resizer"  # dossier d’état par défaut uniquement
 ~~~
 
 4. Le binaire : `cargo uninstall` comme indiqué dans « Compiler depuis les sources », ou supprimez `~/.local/bin/lm-resizer`.
@@ -316,6 +319,8 @@ lm-resizer tee purge --all
 LM Resizer est sous licence Apache-2.0. [Contribution](CONTRIBUTING.md) · [Sécurité](SECURITY.md)
 
 [Crédits et licences des inspirations](THIRD-PARTY-NOTICES).
+
+Les tokenizers HuggingFace sont facultatifs : compilez avec `--features hf-tokenizer` pour charger un JSON local ou appeler `from_pretrained_verified(repo, commit, sha256)`. Les téléchargements Hub non épinglés sont refusés. La compilation par défaut exclut tokenizers et hf-hub ; l’option utilise fancy-regex sans compiler Oniguruma ni esaxx C++. SQLite et ring compilent toujours du C. Voir THIRD-PARTY-NOTICES pour les avis sur les dépendances facultatives et les téléchargements ONNX.
 
 Borne de ressources des métriques : au-delà de 2 Mio, ou pour une séquence sans
 espace de plus de 64 Kio, le comptage BPE utilise `bytes/4`, signalé par

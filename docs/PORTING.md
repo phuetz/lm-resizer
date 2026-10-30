@@ -61,7 +61,7 @@ runtime.
   are archived and the JSON field `tee_hint` is `[raw: <id>]` even when the
   printed text is not reduced: `echo hello` exiting 4 prints `hello` with no
   `[tee:<id>]` line and still sets `tee_hint`. The visible `[tee:<id>]` line is
-  added only when the reduction still saves at least a quarter of the tokens
+  added only when the reduction still saves at least 30% of the tokens
   once the trailer is included. `--raw-on-failure` on a non-zero exit returns
   the raw text and archives nothing (`tee_hint` null). `LM_RESIZER_TEE=0`
   disables the archive. The `[full output: <<ccr:...>>]` hint belongs to

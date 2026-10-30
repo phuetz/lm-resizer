@@ -42,6 +42,8 @@ There is no `--store-path` and no `--no-ccr` option: the proxy has no switch tha
 
 ---
 
+The proxy uses the generic compression pipeline and CCR, not the command-specific views of `exec` or `tool-output`. In particular, JSON may be minified rather than converted to the `lossless:json-columns` table.
+
 ## Behavior Matrix: Treated vs. Untouched
 
 To preserve 100% protocol fidelity and prevent agent hallucinations or schema degradation, `lm-resizer mcp-proxy` applies strict filtering rules:

@@ -132,8 +132,8 @@ On Windows `echo` is a built-in of `cmd` and PowerShell, not a program, so `exec
 Then, from a Git repository and from a Rust project:
 
 ~~~bash
-lm-resizer exec -- git log -20
-lm-resizer exec --raw-on-failure -- cargo test
+lm-resizer exec -- git log -50
+lm-resizer exec -- cargo metadata --format-version 1 --no-deps
 lm-resizer gain --history --project
 ~~~
 
@@ -144,6 +144,8 @@ For any producer, `lm-resizer err|test|summary -- <command>` keeps diagnostics o
 For scripts, use `lm-resizer gain --json`.
 
 `exec` preserves the producer's status (128 + signal on Unix). With `--stream` or `--raw-on-failure`, stdout and stderr are captured separately. Before filtering, the text contains stdout, then a `[stderr]` boundary, then stderr. Some views, including search views, remove that boundary, so the final view does not always identify each line’s stream. When both streams are present, a final annotation says that the displayed order is not chronological. JSON `streams` reports their byte counts; its `layout` describes the text before filtering, not necessarily the final view.
+
+For the local HTTP proxy, `serve` and `wrap`, see the [CLI reference](docs/CLI-REFERENCE.md#local-http-proxy).
 
 ## The diagnostic guarantee
 
@@ -295,12 +297,13 @@ lm-resizer uninstall-hooks --client all --project-dir .
 lm-resizer uninstall --client all --scope all --project-dir .
 ~~~
 
-   `--scope all` covers the project and the global configurations (`project` or `global` alone also work). This removes only the `lm-resizer` entry from `.mcp.json` and `.cursor/mcp.json` (key `mcpServers`), from `.vscode/mcp.json` (key `servers`) and the `[mcp_servers.lm_resizer]` table of `~/.codex/config.toml` (Codex uses the global scope); other servers stay, and JSON files remain even when empty because their origin is unknown. Codex global configuration is untouched by `--scope project`.
+   `--scope all` covers the project and the global configurations (`project` or `global` alone also work). This removes only the `lm-resizer` entry from `.mcp.json` and `.cursor/mcp.json` (key `mcpServers`), from `.vscode/mcp.json` (key `servers`) and the `[mcp_servers.lm_resizer]` table of `~/.codex/config.toml` (Codex uses the global scope); other servers stay, and JSON files and `~/.codex/config.toml` remain even when empty because their origin is unknown. Codex global configuration is untouched by `--scope project`.
 
 3. Recorded data. Raw-output archives, command history and the CCR database live in the state directory: `~/lm-resizer` by default, or `XDG_STATE_HOME`, `LOCALAPPDATA` or `LM_RESIZER_STATE_DIR` when set. Delete the archives, then the directory:
 
 ~~~bash
 lm-resizer tee purge --all
+rm -rf "$HOME/lm-resizer"  # default state directory only
 ~~~
 
 4. The binary: `cargo uninstall` as shown in "Install from source", or delete `~/.local/bin/lm-resizer`.
