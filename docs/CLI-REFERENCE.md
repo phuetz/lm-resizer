@@ -175,7 +175,8 @@ Codex n'a qu'une configuration utilisateur. `install --client codex --scope proj
 est refusé (`Codex MCP config is user-scoped; use --client codex --scope global`) ;
 `install --client codex --scope global` écrit `~/.codex/config.toml` ; et
 `install --client all --scope project` écrit les fichiers de projet de Claude,
-Cursor et VS Code **et** `~/.codex/config.toml` : `--scope project` n'isole pas Codex.
+Cursor et VS Code sans toucher à `~/.codex/config.toml`. La désinstallation de
+portée projet respecte la même limite.
 
 ### Options communes à plusieurs commandes
 

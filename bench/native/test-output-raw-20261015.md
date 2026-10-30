@@ -8,7 +8,7 @@ La réduction automatique des lanceurs de tests est supprimée, succès comme é
 | Dernière revue, avant ce changement | 4,87483530961792 % | 27,608456520340397 % | 61/61 | 34/61 |
 | Rejeu de cette correction, 61 captures × 3 | **0 %** | **20,806264519834684 %** | **61/61** | **34/61** |
 
-Baisse par rapport à la dernière revue : −4,87483530961792 points de médiane et −6,802192000505713 points de moyenne. Par rapport aux chiffres annoncés à `6bdc633` : −30,43 et −14,333735480165316 points. Les seuils du script restent **4,87 % et 27,60 %** ; **le rejeu sort en code 1**, sans assouplissement de ces seuils. C’est un coût de conservation accepté pour le correctif, pas une validation de l’objectif de compression ou une décision de publication.
+Baisse par rapport à la dernière revue : −4,87483530961792 points de médiane et −6,802192000505713 points de moyenne. Par rapport aux chiffres annoncés à `6bdc633` : −30,43 et −14,333735480165316 points. Les seuils actuels du script sont **0,00 % et 23,09 %** ; avec cette mesure, **le rejeu sort en code 1**. C’est un coût de conservation accepté pour le correctif, pas une validation de l’objectif de compression ou une décision de publication.
 
 Commande :
 

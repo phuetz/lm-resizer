@@ -17,7 +17,7 @@ use std::sync::LazyLock;
 /// Lines that report a failure.
 pub static FAILURE_SIGNAL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)##\[error\]|\berror\b|\bfail(ed|ures?|s)?\b|\bFAIL\b|✘|✗|×|exception|panic|traceback|\bassertion\b|\b(expected|actual|received)\b|:line\s+[0-9]+|\bvalues differ\b|\bdiff(erence)?\b|exit code [1-9]|timed? ?out|\b\w*error\b|(?m)^\s*(E\s+|assert\b)|called .*unwrap\(\)|(?m)^\s*[\w./\\-]+\.[[:alpha:]]\w*:\d+(:\d+)?|(?:\bat\s+|❯\s+).+:\d+(:\d+)?|\breturned a non-zero code\b|\bcancell?ed\b|npm ERR!",
+        r"(?i)##\[error\]|\berror\b|\bfail(ed|ures?|s)?\b|\bFAIL\b|✘|✗|×|\b\w*exception\b|panic|traceback|\bassertion\b|\b(expected|actual|received)\b|:line\s+[0-9]+|\bvalues differ\b|\bdiff(erence)?\b|exit code [1-9]|timed? ?out|\b\w*error\b|(?m)^\s*(E\s+|assert\b)|called .*unwrap\(\)|(?m)^\s*[\w./\\-]+\.[[:alpha:]]\w*:\d+(:\d+)?|(?:\bat\s+|❯\s+).+:\d+(:\d+)?|\breturned a non-zero code\b|\bcancell?ed\b|npm ERR!",
     )
     .expect("valid failure regex")
 });
@@ -34,7 +34,16 @@ static LABELLED: LazyLock<Regex> = LazyLock::new(|| {
 static SGR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\x1b\[[0-9;]*m").expect("valid SGR regex"));
 
+fn is_grep_binary_notice(line: &str) -> bool {
+    let clean = SGR.replace_all(line, "");
+    let clean = clean.trim();
+    clean.starts_with("grep: ") && clean.ends_with(": binary file matches")
+}
+
 fn is_failure_signal(line: &str) -> bool {
+    if is_grep_binary_notice(line) {
+        return false;
+    }
     if line.contains('\u{1b}') {
         FAILURE_SIGNAL.is_match(&SGR.replace_all(line, ""))
     } else {
@@ -44,7 +53,8 @@ fn is_failure_signal(line: &str) -> bool {
 
 // Search prefixes can look like source locations and can contain any failure
 // keyword in the matched source. Require repeated search rows, count context
-// and separators, and let explicit compiler/test diagnostics take precedence.
+// and separators. Individual compiler/test diagnostics remain protected even
+// when search rows form the majority of a mixed transcript.
 static SEARCH_ROW: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:.+:[0-9]+:|.+-[0-9]+-|[0-9]+[:-])").expect("valid search row regex")
 });
@@ -63,17 +73,11 @@ fn is_search_output(text: &str) -> bool {
     let mut total = 0;
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
         let line = SGR.replace_all(line, "");
-        if EXPLICIT_DIAGNOSTIC.is_match(&line) {
-            return false;
-        }
         total += 1;
         if line.trim() == "--" {
             separators += 1;
         } else if SEARCH_ROW.is_match(&line) {
             rows += 1;
-        } else if is_failure_signal(&line) {
-            // A separate runtime/test failure is not search source text.
-            return false;
         }
     }
     // One source location alone is ambiguous (e.g. a stack frame). Preserve
@@ -97,16 +101,26 @@ fn indent_of(line: &str) -> usize {
 /// `expected|actual` (review fix of 23/09) left `Collection:` and `Not found:`
 /// lost on the generic paths; following the explanation recovers them.
 pub fn lost_failure_lines(before: &str, after: &str) -> Vec<String> {
-    if before == after || is_search_output(before) {
+    if before == after {
         return Vec::new();
     }
+    let search = is_search_output(before);
+    let failure = |line: &str| {
+        let clean = SGR.replace_all(line, "");
+        // A source match is not a diagnostic location. A real diagnostic,
+        // including file:line:ERROR, still survives among search matches.
+        if search && SEARCH_ROW.is_match(&clean) && !EXPLICIT_DIAGNOSTIC.is_match(&clean) {
+            return false;
+        }
+        is_failure_signal(line)
+    };
     let lines: Vec<&str> = before.lines().collect();
     let mut keep = vec![false; lines.len()];
     let usable = |l: &str| !l.trim().is_empty();
     let mut i = 0;
     while i < lines.len() {
         let line = lines[i];
-        if !(usable(line) && is_failure_signal(line))
+        if !(usable(line) && failure(line))
             || line.trim().starts_with("% Total    % Received")
             || line.trim().starts_with("diff --git ")
             || line.trim().starts_with("test result: ok.")
@@ -124,7 +138,8 @@ pub fn lost_failure_lines(before: &str, after: &str) -> Vec<String> {
             // discarded merely because Rust prints them on the next line.
             let t = next.trim_start();
             if !usable(next)
-                || is_failure_signal(next)
+                || is_grep_binary_notice(next)
+                || failure(next)
                 || t.starts_with(['✓', '✔', '√'])
                 || t.starts_with("PASS ")
             {
@@ -195,6 +210,39 @@ mod tests {
     use super::*;
 
     #[test]
+    fn grep_binary_failure_names_are_not_reinjected() {
+        for name in [
+            "exceptions",
+            "failures",
+            "failed",
+            "panic",
+            "AssertionError",
+        ] {
+            let notice = format!("grep: pkg/{name}.pyc: binary file matches");
+            assert_eq!(
+                reinject_lost_failure_lines(&notice, "summary"),
+                ("summary".into(), 0),
+                "{name}"
+            );
+            let original = format!("ERROR: real failure\n{notice}\n");
+            let (view, count) = reinject_lost_failure_lines(&original, "summary");
+            assert_eq!(count, 1, "{view}");
+            assert!(view.contains("ERROR: real failure"));
+            assert!(!view.contains("binary file matches"));
+        }
+    }
+
+    #[test]
+    fn grep_binary_exception_path_is_not_a_failure() {
+        let original = "grep: fastapi/__pycache__/exceptions.cpython-311.pyc: binary file matches\ngrep: fastapi/__pycache__/applications.cpython-311.pyc: binary file matches\n";
+        assert_eq!(
+            reinject_lost_failure_lines(original, "summary"),
+            ("summary".into(), 0)
+        );
+        assert!(is_failure_signal("ValueException: broken"));
+    }
+
+    #[test]
     fn search_regression_rg_n_and_grep_n_are_not_diagnostics() {
         for path in ["src/lib.rs:", "C:\\work\\lib.rs:", ""] {
             let original = (1..=500)
@@ -233,6 +281,25 @@ mod tests {
         let (view, count) = reinject_lost_failure_lines(&mixed, "summary");
         assert!(count > 0);
         assert!(view.contains("ERROR disk full"));
+    }
+
+    #[test]
+    fn mixed_search_reinjects_only_the_actual_diagnostic() {
+        for diagnostic in [
+            "ERROR: disk full",
+            "src/main.c:4:5: error: incompatible types",
+        ] {
+            let mut original = (1..=500)
+                .map(|i| format!("src/file.rs:{i}:ordinary match\n"))
+                .collect::<String>();
+            original.push_str(&format!(
+                "--\ncontext outside search format\n{diagnostic}\n"
+            ));
+            let (view, count) = reinject_lost_failure_lines(&original, "[search summary]\n");
+            assert_eq!(count, 1, "{diagnostic}");
+            assert!(view.contains(diagnostic));
+            assert!(view.len() < original.len());
+        }
     }
 
     fn assert_compiler_diagnostic_survives(diagnostic: &str) {

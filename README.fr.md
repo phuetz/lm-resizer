@@ -32,7 +32,7 @@ Sur Linux et macOS, l'installeur affiche la ligne à ajouter quand `~/.local/bin
 
 ## Voyez le résultat
 
-`tool-output` traite une sortie déjà capturée par un hôte (`exec` lance la commande et applique la même vue). Un tableau JSON d'objets devient une table, et l'original exact reste à une commande. Rejouez cette capture fournie, les huit derniers tags de `serde-rs/json` lus par l'API publique de GitHub (3 731 octets) :
+`tool-output` traite une sortie déjà capturée par un hôte (`exec` lance la commande et applique la même vue). Un tableau JSON d'objets devient une table, et l'original exact reste à une commande. Depuis un clone de ce dépôt, rejouez cette capture fournie, les huit derniers tags de `serde-rs/json` lus par l'API publique de GitHub (3 731 octets) :
 
 ~~~console
 $ lm-resizer tool-output --command 'curl -s https://api.github.com/repos/serde-rs/json/tags?per_page=8' --input fixtures/json-real/github-tags.json
@@ -132,7 +132,7 @@ Sous Windows `echo` est une commande interne de `cmd` et de PowerShell, pas un p
 Ensuite, depuis un dépôt Git et depuis un projet Rust :
 
 ~~~bash
-lm-resizer git log -20
+lm-resizer exec -- git log -20
 lm-resizer exec --raw-on-failure -- cargo test
 lm-resizer gain --history --project
 ~~~
@@ -149,7 +149,7 @@ Pour les scripts, utiliser `lm-resizer gain --json`.
 
 Les lanceurs de tests reconnus rendent leur corps brut (`lossless:test-output`), quel que soit le statut, les drapeaux ou le contenu. Les lignes vides, la sortie directe des processus enfants et le texte imitant un bilan restent intacts. Un code non nul peut ajouter un en-tête `[FAIL]` sans modifier le corps. Le résumé reste disponible sur demande explicite avec `lm-resizer summary -- <command>`. Les autres vues peuvent omettre des lignes : le brut se récupère par `tee read` ; voir les [limites](docs/KNOWN-MISSES.md) et la [référence CLI](docs/CLI-REFERENCE.md).
 
-`lm-resizer expand -i view.txt` reconstruit les vues réversibles, dont les historiques et diffs `Patch v1` et `Patch v2` : les en-têtes communs et répétitions sont factorisés sans retirer de ligne de source ni de contexte.
+`git show HEAD | lm-resizer tool-output --command 'git show HEAD' > view.txt` puis `lm-resizer expand -i view.txt` reconstruit les vues réversibles, dont les historiques et diffs `Patch v1` et `Patch v2` : les en-têtes communs et répétitions sont factorisés sans retirer de ligne de source ni de contexte.
 
 <a id="recover-the-exact-output"></a>
 
@@ -161,37 +161,39 @@ Les lanceurs de tests reconnus rendent leur corps brut (`lossless:test-output`),
 
 ~~~bash
 lm-resizer tee list
-lm-resizer tee read e3b0c44298fc
+lm-resizer tee read 5891b5b522d5
 ~~~
 
-`lm-resizer --version` affiche `lm-resizer 0.2.7`. Le rappel JSON porte un identifiant tel que `[raw: e3b0c44298fc]` ; les archives ont l'extension `.log`.
+`lm-resizer --version` affiche `lm-resizer 0.2.7`. Le rappel JSON porte un identifiant tel que `[raw: 5891b5b522d5]` ; les archives ont l'extension `.log`.
 
 ## Intégrations agents
 
-Le CLI propose aussi `compress` pour des fichiers ou l'entrée standard et `tool-output` pour une sortie déjà capturée, plus des intégrations MCP, HTTP et hooks d'agents activées sur demande. `install --client all --scope project` écrit aussi la configuration utilisateur Codex et remplace une table `mcp_servers.lm_resizer` existante sans sauvegarde ; conservez-en une copie avant installation. Voir le [guide des intégrations agents](docs/CLAUDE_CODEX.md), le [guide de release](docs/RELEASE.md) et les [hooks d'agents supplémentaires](docs/AGENT_HOOKS.md) pour ces usages. Chaque option, commande et variable affichée par `--help` est listée dans [la référence de la ligne de commande](docs/CLI-REFERENCE.md).
+Le CLI propose aussi `compress` pour des fichiers ou l'entrée standard et `tool-output` pour une sortie déjà capturée, plus des intégrations MCP, HTTP et hooks d'agents activées sur demande. `install --client all --scope project` configure les clients du projet sans toucher à la configuration globale Codex. Voir le [guide des intégrations agents](docs/CLAUDE_CODEX.md), le [guide de release](docs/RELEASE.md) et les [hooks d'agents supplémentaires](docs/AGENT_HOOKS.md) pour ces usages. Chaque option, commande et variable affichée par `--help` est listée dans [la référence de la ligne de commande](docs/CLI-REFERENCE.md).
 
 Exemples à copier depuis ce checkout (Bash) :
 
 ~~~bash
 printf 'hello world\n' | lm-resizer compress
-git log -20 '--format=Date: %ad%n%h %s' --date=short | lm-resizer tool-output --command 'git log -20'
+lm-resizer exec -- git log -20
 ~~~
 
 `compress` lit le texte de stdin ; `tool-output` filtre une sortie déjà capturée. Son argument `--command` décrit la commande et ne l'exécute pas. Une petite sortie peut rester intacte.
 
-Pour configurer les quatre clients MCP (Claude Code, Codex, Cursor et VS Code) depuis la racine du projet, après avoir sauvegardé toute configuration Codex existante :
+Pour configurer Claude Code, Cursor et VS Code depuis la racine du projet :
 
 ~~~bash
 lm-resizer install --client all --scope project
 ~~~
 
-Cette commande écrit les fichiers du projet et la configuration Codex de votre compte, y compris avec `--scope project`. Gemini CLI n'est pas couvert par `install` : utilisez `lm-resizer init --client gemini --project-dir .` ([guide des hooks d'agents](docs/AGENT_HOOKS.md)).
+Cette commande écrit les fichiers du projet ; la configuration Codex est globale et reste intacte avec cette portée. Gemini CLI n'est pas couvert par `install` : utilisez `lm-resizer init --client gemini --project-dir .` ([guide des hooks d'agents](docs/AGENT_HOOKS.md)).
+
+MCP expose des outils à un client compatible. `install-hooks` ajoute des consignes dans AGENTS.md ou CLAUDE.md et des scripts que l’agent peut suivre ; `init-native-hooks` installe des crochets natifs automatiques pour les clients pris en charge. Les deux approches sont facultatives.
 
 ### Crochets et permissions
 
-Les crochets d'agent (`lm-resizer init-native-hooks`, `lm-resizer install-hooks`) réécrivent une commande Bash prise en charge en `lm-resizer exec -- <command>`. Pour Claude Code le crochet ne fait que réécrire : il n'accorde aucune permission, donc Claude Code demande l'accord pour la commande réécrite comme pour toute autre (vérifié sur Claude Code 2.1.294). Seul Codex exige que le crochet réponde `permissionDecision: allow`. Pour Cursor le crochet répond `permission: "ask"`, jamais `allow` ; Cursor documente `ask` comme non appliqué pour `preToolUse`, son effet n'y est donc pas vérifié. La commande réécrite ne correspond plus à une règle de permission écrite pour l'original : **une règle `deny` comme `Bash(cargo test)` n'arrête pas `lm-resizer exec -- cargo test`**. Ajoutez aussi une règle deny pour la forme enveloppée, par exemple `Bash(*exec -- cargo test*)`, ou n'installez pas le crochet. Seule une commande qu'une vue réduit vraiment est réécrite, et jamais une commande qui peut poser une question ou ne pas se terminer (`git push|pull|fetch`, `git credential`, `npm test`, `npm run server`, `make run-server`, `docker run`, `docker compose exec -T`, `ssh`, `sudo`, Terraform sans `-input=false`…) : `exec` retiendrait son invite ou son journal jusqu'à la fin ([liste](docs/KNOWN-MISSES.md)). Voir [SECURITY.md](SECURITY.md).
+Les crochets natifs (`lm-resizer init-native-hooks`) peuvent réécrire une commande Bash prise en charge en `lm-resizer exec -- <command>` ; `install-hooks` fournit des consignes et des scripts à l’agent. Pour Claude Code le crochet ne fait que réécrire : il n'accorde aucune permission, donc Claude Code demande l'accord pour la commande réécrite comme pour toute autre (vérifié sur Claude Code 2.1.294). Seul Codex exige que le crochet réponde `permissionDecision: allow`. Pour Cursor le crochet répond `permission: "ask"`, jamais `allow` ; Cursor documente `ask` comme non appliqué pour `preToolUse`, son effet n'y est donc pas vérifié. La commande réécrite ne correspond plus à une règle de permission écrite pour l'original : **une règle `deny` comme `Bash(cargo build)` n'arrête pas `lm-resizer exec -- cargo build`**. Ajoutez aussi une règle deny pour la forme enveloppée, par exemple `Bash(*exec -- cargo build*)`, ou n'installez pas le crochet. Seule une commande qu'une vue réduit vraiment est réécrite, et jamais une commande qui peut poser une question ou ne pas se terminer (`git push|pull|fetch`, `git credential`, `npm test`, `npm run server`, `make run-server`, `docker run`, `docker compose exec -T`, `ssh`, `sudo`, Terraform sans `-input=false`…) : `exec` retiendrait son invite ou son journal jusqu'à la fin ([liste](docs/KNOWN-MISSES.md)). Voir [SECURITY.md](SECURITY.md).
 
-Le crochet ne réécrit une commande que si c'est une commande simple. Avec `cd <dir> && …`, un tube comme `| tail`, une redirection ou `&&`, il laisse la ligne brute : rien n'est raccourci et rien ne casse. Les agents écrivent souvent `cd <dir> && cargo test 2>&1 | tail` ; pour profiter du crochet, demandez-leur de lancer `cargo test` seul depuis le dossier du projet.
+Le crochet ne réécrit une commande que si c'est une commande simple. Avec `cd <dir> && …`, un tube comme `| tail`, une redirection ou `&&`, il laisse la ligne brute : rien n'est raccourci et rien ne casse. Les agents écrivent souvent `cd <dir> && cargo test 2>&1 | tail` ; pour profiter du crochet, demandez-leur de lancer une commande prise en charge, comme `cargo build` seul, depuis le dossier du projet.
 
 ## Statistiques de jetons reproductibles
 
@@ -287,7 +289,7 @@ Défaites ce que vous avez installé, dans cet ordre.
 lm-resizer uninstall-hooks --client all --project-dir .
 ~~~
 
-   Cette commande retire les blocs de consignes, les scripts générés et les fichiers de crochets natifs des cinq clients (Codex, Claude, Gemini, Copilot, Cursor) s'ils sont encore exactement ceux qui ont été générés, pour le binaire courant ou pour le chemin de binaire écrit dans le fichier ; un fichier modifié à la main est laissé en place.
+   Cette commande retire les blocs de consignes, les scripts générés et les fichiers de crochets natifs des cinq clients (Codex, Claude, Gemini, Copilot, Cursor) s'ils sont encore exactement ceux qui ont été générés, pour le binaire courant ou pour le chemin de binaire écrit dans le fichier ; un fichier de crochet natif modifié à la main est laissé en place. Le contenu préexistant des fichiers de consignes est restauré ; les fichiers créés par une installation actuelle sont supprimés s’ils restent vides après retrait du bloc.
 
 2. Les serveurs MCP, avec le même client et la même portée qu'`install` :
 
@@ -295,9 +297,9 @@ lm-resizer uninstall-hooks --client all --project-dir .
 lm-resizer uninstall --client all --scope all --project-dir .
 ~~~
 
-   `--scope all` couvre les configurations du projet et les globales (`project` ou `global` seules fonctionnent aussi). Cette commande retire seulement l'entrée `lm-resizer` de `.mcp.json` et `.cursor/mcp.json` (clé `mcpServers`), de `.vscode/mcp.json` (clé `servers`) et la table `[mcp_servers.lm_resizer]` de `~/.codex/config.toml` (Codex est global même avec `project`) ; les autres serveurs restent, un fichier devenu vide est supprimé.
+   `--scope all` couvre les configurations du projet et les globales (`project` ou `global` seules fonctionnent aussi). Cette commande retire seulement l'entrée `lm-resizer` de `.mcp.json` et `.cursor/mcp.json` (clé `mcpServers`), de `.vscode/mcp.json` (clé `servers`) et la table `[mcp_servers.lm_resizer]` de `~/.codex/config.toml` (Codex est inclus avec `all` ou `global`, pas avec tous les clients en portée projet) ; les autres serveurs restent et les fichiers JSON sont conservés même vides.
 
-3. Les données enregistrées. Les archives de sortie brute, l'historique des commandes et la base CCR sont dans le dossier d'état : `~/lm-resizer` par défaut, ou `XDG_STATE_HOME`, `LOCALAPPDATA` ou `LM_RESIZER_STATE_DIR` s'ils sont définis. Supprimez les archives, puis le dossier :
+3. Les données enregistrées. Les archives de sortie brute, l'historique des commandes et la base CCR (Compress-Cache-Retrieve) sont dans le dossier d'état : `~/lm-resizer` par défaut, ou `XDG_STATE_HOME`, `LOCALAPPDATA` ou `LM_RESIZER_STATE_DIR` s'ils sont définis. Supprimez les archives, puis le dossier :
 
 ~~~bash
 lm-resizer tee purge --all
@@ -314,3 +316,12 @@ lm-resizer tee purge --all
 LM Resizer est sous licence Apache-2.0. [Contribution](CONTRIBUTING.md) · [Sécurité](SECURITY.md)
 
 [Crédits et licences des inspirations](THIRD-PARTY-NOTICES).
+
+Borne de ressources des métriques : au-delà de 2 Mio, ou pour une séquence sans
+espace de plus de 64 Kio, le comptage BPE utilise `bytes/4`, signalé par
+`token_count_method: approximate`. Ces comptes sont exclus des totaux historiques
+exacts. La compression et la récupération des octets originaux restent disponibles.
+
+Pour les grands journaux, le dimensionnement adaptatif estime la diversité sur
+512 éléments répartis dans le texte. La sélection parcourt toutes les lignes et
+CCR conserve l’original complet ; le calcul quadratique porte sur cet échantillon.

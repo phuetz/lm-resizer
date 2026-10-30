@@ -97,7 +97,7 @@ text and compare the retrieved bytes against the original before reporting savin
 - **Asynchronous Stdio Multiplexing**: Agent requests and upstream responses are handled on separate threads with synchronized pending request tracking. Out-of-order responses are mapped correctly by request `id`.
 - **Graceful Termination**: On upstream server exit or EOF, any outstanding in-flight requests receive:
   ```json
-  {"jsonrpc":"2.0","id":"<pending_id>","error":{"code":-32000,"message":"Upstream MCP server closed connection unexpectedly"}}
+  {"jsonrpc":"2.0","id":"<pending_id>","error":{"code":-32000,"message":"Upstream MCP server terminated unexpectedly (<status>)"}}
   ```
   This ensures the LLM client never hangs indefinitely waiting for a dead upstream child process.
 - **Zero Python Runtime Surface**: Native Rust implementation with no external runtime dependencies.

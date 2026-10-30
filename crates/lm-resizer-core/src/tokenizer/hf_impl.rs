@@ -6,7 +6,7 @@
 //! Anthropic/Google chars-per-token fallback: every other major family
 //! (Cohere `command-*`, Llama-3.x, Mistral, Qwen, BERT, T5, …) publishes a
 //! `tokenizer.json` on the HuggingFace Hub and the `tokenizers` crate is a
-//! pure-Rust loader, so we don't have to estimate.
+//! loader enabled only by the `hf-tokenizer` feature, so we don't have to estimate.
 //!
 //! # Sources
 //! - [`HfTokenizer::from_bytes`] — for tokenizers embedded via `include_bytes!`.
@@ -104,7 +104,8 @@ impl HfTokenizer {
     /// HuggingFace Hub and load it. `repo` is the canonical Hub identifier,
     /// e.g. `"CohereForAI/c4ai-command-r-v01"` or `"meta-llama/Meta-Llama-3-8B"`.
     ///
-    /// Uses the `main` revision. Blocking — calls into `ureq` synchronously.
+    /// Unpinned downloads are rejected. Use `from_pretrained_verified`.
+    /// Verified downloads are blocking and use `ureq` synchronously.
     /// First successful call writes the file to `~/.cache/huggingface/hub`
     /// (or `$HF_HOME` if set); subsequent calls in the same or later
     /// processes hit the on-disk cache.
@@ -114,33 +115,64 @@ impl HfTokenizer {
     ///   401 on a gated model without `HF_TOKEN`).
     /// - [`HfTokenizerError::Load`] if the downloaded bytes don't parse as
     ///   a valid `tokenizer.json`. Should not happen for healthy HF repos.
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn from_pretrained(repo: &str) -> Result<Self, HfTokenizerError> {
-        let api = hf_hub::api::sync::Api::new().map_err(|e| HfTokenizerError::Hub {
+        Err(Self::hub_error(
+            repo,
+            "unpinned download disabled; use from_pretrained_verified(repo, commit, sha256)",
+        ))
+    }
+
+    fn hub_error(repo: &str, message: &str) -> HfTokenizerError {
+        HfTokenizerError::Hub {
             repo: repo.to_string(),
+            source: Box::new(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                message,
+            )),
+        }
+    }
+
+    /// Fetch only an immutable Hub commit and verify the file before parsing.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_pretrained_verified(
+        repo: &str,
+        revision: &str,
+        sha256: &str,
+    ) -> Result<Self, HfTokenizerError> {
+        use sha2::{Digest, Sha256};
+        if revision.len() != 40
+            || !revision.bytes().all(|b| b.is_ascii_hexdigit())
+            || sha256.len() != 64
+            || !sha256.bytes().all(|b| b.is_ascii_hexdigit())
+        {
+            return Err(Self::hub_error(
+                repo,
+                "expected a 40-hex commit and 64-hex SHA-256",
+            ));
+        }
+        let api = hf_hub::api::sync::Api::new().map_err(|e| HfTokenizerError::Hub {
+            repo: repo.into(),
             source: Box::new(e),
         })?;
         let path = api
-            .model(repo.to_string())
+            .repo(hf_hub::Repo::with_revision(
+                repo.into(),
+                hf_hub::RepoType::Model,
+                revision.into(),
+            ))
             .get("tokenizer.json")
             .map_err(|e| HfTokenizerError::Hub {
-                repo: repo.to_string(),
+                repo: repo.into(),
                 source: Box::new(e),
             })?;
-        // `get` returns the on-disk path; reuse `from_file` to keep the load
-        // path identical to user-supplied tokenizer.json files.
-        Self::from_file(repo, path)
-    }
-
-    #[cfg(target_arch = "wasm32")]
-    pub fn from_pretrained(repo: &str) -> Result<Self, HfTokenizerError> {
-        Err(HfTokenizerError::Hub {
-            repo: repo.to_string(),
-            source: Box::new(std::io::Error::new(
-                std::io::ErrorKind::Unsupported,
-                "HuggingFace Hub downloads are not available in the WASM build",
-            )),
-        })
+        let bytes = std::fs::read(path).map_err(|e| HfTokenizerError::Hub {
+            repo: repo.into(),
+            source: Box::new(e),
+        })?;
+        if format!("{:x}", Sha256::digest(&bytes)) != sha256.to_ascii_lowercase() {
+            return Err(Self::hub_error(repo, "tokenizer SHA-256 mismatch"));
+        }
+        Self::from_bytes(repo, &bytes)
     }
 
     /// The logical name this tokenizer was registered under (e.g.
@@ -299,18 +331,16 @@ mod tests {
     /// `cargo test -p lm-resizer-core -- --ignored from_pretrained_downloads_real_tokenizer`.
     /// `gpt2` is a small public unauthenticated repo (~1.4 MB tokenizer.json).
     #[test]
-    #[ignore = "network-dependent: hits HuggingFace Hub"]
-    fn from_pretrained_downloads_real_tokenizer() {
-        let t = HfTokenizer::from_pretrained("gpt2").expect("download succeeds");
-        // GPT-2 BPE: "hello world" is 2 tokens. Locks in that we got a real
-        // BPE tokenizer (not a WhitespaceSplit fixture) from HF.
-        assert_eq!(t.count_text("hello world"), 2);
-        assert_eq!(t.name(), "gpt2");
-        assert_eq!(t.backend(), Backend::HuggingFace);
+    fn unpinned_hub_and_mutable_revisions_are_rejected_offline() {
+        assert!(HfTokenizer::from_pretrained("example/tokenizer").is_err());
+        assert!(HfTokenizer::from_pretrained_verified(
+            "example/tokenizer",
+            "main",
+            &"0".repeat(64)
+        )
+        .is_err());
     }
 
-    /// Negative path: a malformed repo name fails before any network call
-    /// (the Hub URL builder rejects it). No network required to run.
     #[test]
     fn from_pretrained_invalid_repo_returns_hub_error() {
         // Empty repo name — hf-hub rejects this without making a network

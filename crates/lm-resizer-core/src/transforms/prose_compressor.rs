@@ -42,33 +42,7 @@ impl OffloadTransform for ProseCompressor {
         _ctx: &CompressionContext,
         store: &dyn CcrStore,
     ) -> Result<OffloadOutput, TransformError> {
-        let lines: Vec<&str> = content.split_inclusive('\n').collect();
-        let mut output = String::with_capacity(content.len());
-        let mut i = 0;
-        while i < lines.len() {
-            let line = lines[i];
-            let mut end = i + 1;
-            while end < lines.len() && lines[end] == line {
-                end += 1;
-            }
-            let run = end - i;
-            if run >= 3 && line.len() >= 40 && !FAILURE_SIGNAL.is_match(line) {
-                let marker = format!("[same line repeated {} additional times]\n", run - 1);
-                if marker.len() < line.len() * (run - 1) {
-                    output.push_str(line);
-                    output.push_str(&marker);
-                } else {
-                    for original in &lines[i..end] {
-                        output.push_str(original);
-                    }
-                }
-            } else {
-                for original in &lines[i..end] {
-                    output.push_str(original);
-                }
-            }
-            i = end;
-        }
+        let mut output = compress_repetitions(content);
         let key = compute_key(content.as_bytes());
         if !output.ends_with('\n') {
             output.push('\n');
@@ -84,6 +58,37 @@ impl OffloadTransform for ProseCompressor {
     fn confidence(&self) -> f32 {
         1.0
     }
+}
+
+pub(crate) fn compress_repetitions(content: &str) -> String {
+    let lines: Vec<&str> = content.split_inclusive('\n').collect();
+    let mut output = String::with_capacity(content.len());
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        let mut end = i + 1;
+        while end < lines.len() && lines[end] == line {
+            end += 1;
+        }
+        let run = end - i;
+        if run >= 3 && line.len() >= 40 && !FAILURE_SIGNAL.is_match(line) {
+            let marker = format!("[same line repeated {} additional times]\n", run - 1);
+            if marker.len() < line.len() * (run - 1) {
+                output.push_str(line);
+                output.push_str(&marker);
+            } else {
+                for original in &lines[i..end] {
+                    output.push_str(original);
+                }
+            }
+        } else {
+            for original in &lines[i..end] {
+                output.push_str(original);
+            }
+        }
+        i = end;
+    }
+    output
 }
 
 #[cfg(test)]

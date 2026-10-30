@@ -614,7 +614,11 @@ impl SearchCompressor {
 /// Returns `None` for lines that don't match the shape (no
 /// `<sep>\d+<sep>` found). Caller treats those as un-parseable and
 /// drops them.
-fn parse_match_line(line: &str) -> Option<(&str, u64, &str)> {
+pub(crate) fn parse_match_line(line: &str) -> Option<(&str, u64, &str)> {
+    if super::content_detector::starts_with_iso_timestamp(line) {
+        return None;
+    }
+
     let bytes = line.as_bytes();
     // Windows drive prefix: starts with [A-Za-z]:[\\/]
     let scan_start = if bytes.len() >= 3
@@ -691,6 +695,13 @@ fn md5_hex_24(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn audit_iso_timestamp_is_never_a_search_match() {
+        assert!(super::parse_match_line("2026-10-24T04:00:00Z ERROR failure").is_none());
+        assert!(super::parse_match_line("2026-10-24 04:00:00 ERROR failure").is_none());
+        assert!(super::parse_match_line("src/main.rs:24:content").is_some());
+    }
+
     use super::*;
     use crate::ccr::InMemoryCcrStore;
 

@@ -15,6 +15,30 @@ fn cli(state: &std::path::Path, args: &[&str]) -> std::process::Output {
 }
 
 #[test]
+fn stats_reports_passthrough_when_view_would_grow() {
+    let state = tempfile::tempdir().unwrap();
+    let out = cli(
+        state.path(),
+        &[
+            "exec",
+            "--raw-on-failure",
+            "--",
+            "sh",
+            "-c",
+            "echo out; echo err >&2",
+        ],
+    );
+    assert!(out.status.success());
+    let stats: Value =
+        serde_json::from_slice(&cli(state.path(), &["stats", "--json"]).stdout).unwrap();
+    let h = &stats["exec_history"];
+    assert_eq!(h["original_bytes"], h["compressed_bytes"]);
+    assert_eq!(h["net_bytes_saved"], 0);
+    assert_eq!(h["bytes_saved"], 0);
+    assert_eq!(h["passthrough_larger"], 1);
+}
+
+#[test]
 fn exec_history_and_stats_count_final_output_including_recovery_hint() {
     let state = tempfile::tempdir().unwrap();
     use std::os::unix::fs::PermissionsExt;

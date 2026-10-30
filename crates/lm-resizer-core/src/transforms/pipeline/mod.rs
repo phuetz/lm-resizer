@@ -90,10 +90,6 @@ pub use config::{
     LogTemplateConfig, OffloadConfigs, OrchestratorConfig, PipelineConfig, ReformatConfigs,
     SearchBloatConfig,
 };
-// `SearchOffload` is intentionally NOT in the top-level re-export
-// (deprecated from default pipeline; reach via the explicit module
-// path if you want to opt in). See `offloads::search_offload` head
-// docs for rationale.
 pub use offloads::{DiffNoise, DiffOffload, JsonOffload, LogOffload};
 pub use orchestrator::{CompressionPipeline, CompressionPipelineBuilder, PipelineResult};
 pub use reformats::{JsonMinifier, LogTemplate};

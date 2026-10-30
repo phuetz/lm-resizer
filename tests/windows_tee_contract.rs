@@ -13,8 +13,7 @@ fn stream_without_json_keeps_live_streams_on_their_native_channels() {
     assert_eq!(out.status.code(), Some(23), "{out:?}");
     assert_eq!(out.stdout, b"OUT begin\r\nOUT end\0\r\n");
     let stderr = String::from_utf8(out.stderr).unwrap();
-    assert!(stderr.starts_with("ERROR été\r\n"), "{stderr:?}");
-    assert!(stderr.contains("\n[stderr]\nERROR été\r\n"), "{stderr:?}");
+    assert_eq!(stderr, "ERROR été\r\n");
 }
 #[test]
 fn interleaving_check_accepts_drain_orders_only() {
