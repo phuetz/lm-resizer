@@ -79,11 +79,11 @@ pub fn search(raw: &str) -> String {
             if count < 3 {
                 return view;
             }
-            let (view, _) =
+            let (view, restored) =
                 lm_resizer_core::transforms::diagnostic_gate::reinject_lost_failure_lines(
                     raw, &view,
                 );
-            if view.len() < raw.len() {
+            if restored == 0 || view.len() < raw.len() {
                 view
             } else {
                 raw.into()
