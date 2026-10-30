@@ -44,7 +44,8 @@ fn is_failure_signal(line: &str) -> bool {
 
 // Search prefixes can look like source locations and can contain any failure
 // keyword in the matched source. Require repeated search rows, count context
-// and separators, and let explicit compiler/test diagnostics take precedence.
+// and separators. Individual compiler/test diagnostics remain protected even
+// when search rows form the majority of a mixed transcript.
 static SEARCH_ROW: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:.+:[0-9]+:|.+-[0-9]+-|[0-9]+[:-])").expect("valid search row regex")
 });
@@ -63,17 +64,11 @@ fn is_search_output(text: &str) -> bool {
     let mut total = 0;
     for line in text.lines().filter(|line| !line.trim().is_empty()) {
         let line = SGR.replace_all(line, "");
-        if EXPLICIT_DIAGNOSTIC.is_match(&line) {
-            return false;
-        }
         total += 1;
         if line.trim() == "--" {
             separators += 1;
         } else if SEARCH_ROW.is_match(&line) {
             rows += 1;
-        } else if is_failure_signal(&line) {
-            // A separate runtime/test failure is not search source text.
-            return false;
         }
     }
     // One source location alone is ambiguous (e.g. a stack frame). Preserve
@@ -97,16 +92,26 @@ fn indent_of(line: &str) -> usize {
 /// `expected|actual` (review fix of 23/09) left `Collection:` and `Not found:`
 /// lost on the generic paths; following the explanation recovers them.
 pub fn lost_failure_lines(before: &str, after: &str) -> Vec<String> {
-    if before == after || is_search_output(before) {
+    if before == after {
         return Vec::new();
     }
+    let search = is_search_output(before);
+    let failure = |line: &str| {
+        let clean = SGR.replace_all(line, "");
+        // A source match is not a diagnostic location. A real diagnostic,
+        // including file:line:ERROR, still survives among search matches.
+        if search && SEARCH_ROW.is_match(&clean) && !EXPLICIT_DIAGNOSTIC.is_match(&clean) {
+            return false;
+        }
+        is_failure_signal(line)
+    };
     let lines: Vec<&str> = before.lines().collect();
     let mut keep = vec![false; lines.len()];
     let usable = |l: &str| !l.trim().is_empty();
     let mut i = 0;
     while i < lines.len() {
         let line = lines[i];
-        if !(usable(line) && is_failure_signal(line))
+        if !(usable(line) && failure(line))
             || line.trim().starts_with("% Total    % Received")
             || line.trim().starts_with("diff --git ")
             || line.trim().starts_with("test result: ok.")
@@ -124,7 +129,7 @@ pub fn lost_failure_lines(before: &str, after: &str) -> Vec<String> {
             // discarded merely because Rust prints them on the next line.
             let t = next.trim_start();
             if !usable(next)
-                || is_failure_signal(next)
+                || failure(next)
                 || t.starts_with(['✓', '✔', '√'])
                 || t.starts_with("PASS ")
             {
@@ -233,6 +238,20 @@ mod tests {
         let (view, count) = reinject_lost_failure_lines(&mixed, "summary");
         assert!(count > 0);
         assert!(view.contains("ERROR disk full"));
+    }
+
+    #[test]
+    fn mixed_search_reinjects_only_the_actual_diagnostic() {
+        for diagnostic in ["ERROR: disk full", "src/main.c:4:5: error: incompatible types"] {
+            let mut original = (1..=500)
+                .map(|i| format!("src/file.rs:{i}:ordinary match\n"))
+                .collect::<String>();
+            original.push_str(&format!("--\ncontext outside search format\n{diagnostic}\n"));
+            let (view, count) = reinject_lost_failure_lines(&original, "[search summary]\n");
+            assert_eq!(count, 1, "{diagnostic}");
+            assert!(view.contains(diagnostic));
+            assert!(view.len() < original.len());
+        }
     }
 
     fn assert_compiler_diagnostic_survives(diagnostic: &str) {
