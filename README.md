@@ -115,7 +115,7 @@ The script copies the corpus (`bench/headroom-2026-10-19/corpus/`, SHA-256 per c
 
 ## Try it on your project
 
-`exec` runs a command, gives the agent the shortened view and keeps the original. The examples below assume the wrapped tools are present: `git` and a current directory inside a Git repository (outside one, Git itself fails with exit 128 and there is nothing to shorten), and a Rust project with Cargo for `cargo test`. If a wrapped command is not installed, `exec` says `cannot execute <name>: command not found` and exits 127.
+`exec` runs a command, gives the agent the shortened view and keeps the original. The examples below assume the wrapped tools are present: `git` and a current directory inside a Git repository (outside one, Git itself fails with exit 128 and there is nothing to shorten), and a Rust project with Cargo for `cargo metadata`. If a wrapped command is not installed, `exec` says `cannot execute <name>: command not found` and exits 127.
 
 Check the install works anywhere, with no repository needed:
 

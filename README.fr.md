@@ -77,7 +77,7 @@ Deux autres outils servent souvent à réduire les sorties de commande : un filt
 | Code de sortie du producteur conservé | 61/61 | 52/61 | non mesuré |
 | Brut exact récupérable | 61/61 | partiel ou absent | non |
 
-La médiane (0 %) et la moyenne (20,81 %) de LM Resizer sont inférieures à celles de la référence (15,81 % / 32,61 %). `git log` n’est réduit qu’en appel direct simple et au format par défaut prouvé ; scripts, wrappers, captures Git et lanceurs de tests restent bruts. Les 61 bruts et codes de sortie sont conservés ; 34/61 vues sont égales à la référence. Le passage au brut des tests abaisse les résultats précédents (4,87 % / 27,61 %). **Les seuils du rejeu suivent la politique 0.2.7 : 0,00 % / 23,09 %.** Voir les [mesures et limites](bench/native/test-output-raw-20261015.md). `bench/real/rejouer.sh --sans-headroom` reproduit ces chiffres : rejoué le 19 octobre 2026 avec le binaire 0.2.7, il donne la même médiane, la même moyenne, 34/61 vues égales et 61/61 bruts et codes conservés que le 15 octobre, et sort en code 1 sur les seuils. La colonne Headroom (0.39.1) n’a pas été rejouée pour la 0.2.7.
+La médiane (0 %) et la moyenne (20,81 %) de LM Resizer sont inférieures à celles de la référence (15,81 % / 32,61 %). `git log` n’est réduit qu’en appel direct simple et au format par défaut prouvé ; scripts, wrappers, captures Git et lanceurs de tests restent bruts. Les 61 bruts et codes de sortie sont conservés ; 34/61 vues sont égales à la référence. Le passage au brut des tests abaisse les résultats précédents (4,87 % / 27,61 %). **Les seuils du rejeu suivent la politique 0.2.7 : 0,00 % / 23,09 %.** Voir les [mesures et limites](bench/native/test-output-raw-20261015.md). `bench/real/rejouer.sh --sans-headroom` reproduit ces chiffres : rejoué le 19 octobre 2026 avec le binaire 0.2.7, il donne la même médiane, la même moyenne, 34/61 vues égales et 61/61 bruts et codes conservés que le 15 octobre, et sortait en code 1 sur les anciens seuils de 4,87 % / 27,60 %. Le rejeu du 30 octobre, comprenant la correction des diagnostics de recherche mixte, donne toujours 0,00 % / 20,81 % et sort avec le code 1 face aux seuils actuels de 0,00 % / 23,09 %. La colonne Headroom (0.39.1) n’a pas été rejouée pour la 0.2.7.
 
 ### Sorties JSON et mixtes : le banc du 19 octobre avec Headroom 0.41
 
@@ -115,7 +115,7 @@ Le script copie le corpus (`bench/headroom-2026-10-19/corpus/`, SHA-256 par cas 
 
 ## Essayez sur votre projet
 
-`exec` lance une commande, donne à l'agent la vue raccourcie et conserve l'original. Les exemples ci-dessous supposent que les outils enveloppés sont présents : `git` et un répertoire courant dans un dépôt Git (hors dépôt, Git échoue lui-même avec le code 128 et il n'y a rien à raccourcir), et un projet Rust avec Cargo pour `cargo test`. Si une commande enveloppée n'est pas installée, `exec` affiche `cannot execute <name>: command not found` et sort avec 127.
+`exec` lance une commande, donne à l'agent la vue raccourcie et conserve l'original. Les exemples ci-dessous supposent que les outils enveloppés sont présents : `git` et un répertoire courant dans un dépôt Git (hors dépôt, Git échoue lui-même avec le code 128 et il n'y a rien à raccourcir), et un projet Rust avec Cargo pour `cargo metadata`. Si une commande enveloppée n'est pas installée, `exec` affiche `cannot execute <name>: command not found` et sort avec 127.
 
 Vérifiez que l'installation fonctionne partout, sans dépôt :
 
