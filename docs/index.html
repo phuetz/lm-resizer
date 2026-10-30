@@ -256,7 +256,7 @@ cargo install --quiet --path . --locked --root "$HOME/.local"
 export PATH="$HOME/.local/bin:$PATH"
 
 <span class="c"># Create a sample, then compress it</span>
-awk 'BEGIN { for (i=1; i&lt;=200; i++) printf "src/sample.rs:%d: repeated diagnostic context for the worker queue\n", i }' &gt; tool-output.txt
+awk 'BEGIN { for (i=1; i&lt;=200; i++) print "worker queue: repeated diagnostic context" }' &gt; tool-output.txt
 <span class="k">lm-resizer</span> compress --input tool-output.txt --json
 <span class="k">lm-resizer</span> exec --stream -- cargo build</pre>
         <pre><span class="c"># Run the local proxy</span>

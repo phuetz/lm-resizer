@@ -102,7 +102,7 @@ into `lm-resizer exec -- <command>` through `updatedInput`.
   (`["<lm-resizer>", "exec", "--", …]`), run without a shell. Before 0.2.6 the elements were
   joined with spaces, so `*` was expanded and `--format=%h %s` split in two. An array with a
   non-text element is not always refused: the fallback may extract a command from it and replace
-  the array with a string, so `["cargo test", 1]` may be rewritten from `cargo test`, without the
+  the array with a string, so `["cargo build", 1]` may be rewritten from `cargo build`, without the
   number. No known client sends an array (Claude, Cursor and Codex document a string).
 - The hook rewrites only a command that a view really reduces, and never one that can read its
   input or not end: `exec` keeps the output until the process exits, so a `Password:` prompt, a
@@ -121,10 +121,10 @@ into `lm-resizer exec -- <command>` through `updatedInput`.
   entries of both scopes.
 - A permission rule matches the command text. After the rewrite the text is
   `lm-resizer exec -- <command>`, so a `deny` rule written for the original, such as
-  `Bash(cargo test)`, no longer applies. Checked on Claude Code 2.1.294 with `allow: Bash` and
-  `deny: Bash(cargo test)`: the rewritten command ran. Adding `Bash(*exec -- cargo test*)` to
-  `deny` blocked it. Add such a rule for every command you deny, or do not install the hook.
-  An `allow` rule for the original form likewise stops matching.
+  `Bash(cargo build)`, no longer matches the rewritten form. Add a rule for the wrapped form,
+  such as `Bash(*exec -- cargo build*)`, for every command you deny, or do not install the hook.
+  An `allow` rule for the original form likewise stops matching. Recognized test runners such as
+  `cargo test` are not rewritten by this hook, so their original permission rules still match.
 
 ## Supply Chain
 
