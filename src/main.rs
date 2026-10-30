@@ -4858,8 +4858,6 @@ impl SecureConfigTarget {
             write_private_state(&self.path, bytes)
         }
     }
-
-
 }
 
 fn load_trusted_filter_records() -> Result<Vec<TrustedFilterRecord>> {
@@ -5975,7 +5973,10 @@ fn append_recovery_instruction(output: &mut String, hint: &str, raw: &str) {
     // Small reductions keep their entire token benefit; tee list / JSON still
     // expose every archive. This threshold is independent of the benchmark.
     let counts = TokenCounts::measure(raw, &candidate);
-    if non_utf8 || (counts.compressed_tokens <= counts.original_tokens.saturating_mul(7) / 10 && raw != output) {
+    if non_utf8
+        || (counts.compressed_tokens <= counts.original_tokens.saturating_mul(7) / 10
+            && raw != output)
+    {
         *output = candidate;
     }
 }
@@ -6085,7 +6086,10 @@ fn run_tee_command(command: TeeCommand) -> Result<()> {
                 println!("No tee files in {}", report.directory);
             } else {
                 for file in report.files {
-                    println!("{} {} {} bytes {}", file.modified_utc, file.name, file.bytes, file.path);
+                    println!(
+                        "{} {} {} bytes {}",
+                        file.modified_utc, file.name, file.bytes, file.path
+                    );
                 }
             }
         }
@@ -6120,7 +6124,11 @@ fn list_tee_files() -> Result<TeeListReport> {
                 continue;
             }
             let metadata = entry.metadata()?;
-            let modified = metadata.modified().ok().and_then(|time| time.duration_since(UNIX_EPOCH).ok()).unwrap_or_default();
+            let modified = metadata
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                .unwrap_or_default();
             files.push(TeeFileReport {
                 modified_unix_ms: modified.as_millis(),
                 modified_utc: aws_sigv4_timestamp_from_unix(modified.as_secs() as i64).0,
@@ -6130,7 +6138,11 @@ fn list_tee_files() -> Result<TeeListReport> {
             });
         }
     }
-    files.sort_by(|a, b| b.modified_unix_ms.cmp(&a.modified_unix_ms).then_with(|| a.name.cmp(&b.name)));
+    files.sort_by(|a, b| {
+        b.modified_unix_ms
+            .cmp(&a.modified_unix_ms)
+            .then_with(|| a.name.cmp(&b.name))
+    });
     Ok(TeeListReport {
         directory: dir.display().to_string(),
         files,
@@ -6155,9 +6167,9 @@ fn resolve_tee_file(file: &str) -> Result<PathBuf> {
     } else {
         candidate
     };
-    let canonical = path
-        .canonicalize()
-        .with_context(|| format!("tee file not found: {file}; run lm-resizer tee list to see available archives"))?;
+    let canonical = path.canonicalize().with_context(|| {
+        format!("tee file not found: {file}; run lm-resizer tee list to see available archives")
+    })?;
     let canonical_dir = dir.canonicalize().unwrap_or(dir);
     if !canonical.starts_with(&canonical_dir) {
         anyhow::bail!(
@@ -8265,7 +8277,11 @@ fn install_agent_hooks(
         let created = !path.exists()
             || std::fs::read_to_string(&path).is_ok_and(|text| text.contains(HOOK_CREATED_FILE));
         let block = if created {
-            block.replacen(HOOK_BLOCK_START, &format!("{HOOK_BLOCK_START}\n{HOOK_CREATED_FILE}"), 1)
+            block.replacen(
+                HOOK_BLOCK_START,
+                &format!("{HOOK_BLOCK_START}\n{HOOK_CREATED_FILE}"),
+                1,
+            )
         } else {
             block.clone()
         };
@@ -9950,7 +9966,6 @@ fn uninstall_codex() -> Result<()> {
     trim_blank_suffix(&mut content);
     if !content.trim().is_empty() {
         content.push('\n');
-
     }
     write_private_config_atomic(&config_path, content.as_bytes())?;
     println!("Removed Codex MCP server from {}", config_path.display());
@@ -11956,7 +11971,8 @@ fn compress_proxy_json_payload(
 ) -> Result<()> {
     let preserve_input =
         path.ends_with("/v1/responses") && body.get("input").is_some_and(Value::is_string);
-    if preserve_input || !try_live_zone_compress_with_auth(path, body, store, stats, AuthMode::Payg) {
+    if preserve_input || !try_live_zone_compress_with_auth(path, body, store, stats, AuthMode::Payg)
+    {
         let pipeline = build_pipeline();
         compress_json_payload_with_policy(body, store, &pipeline, stats, preserve_input)?;
     }

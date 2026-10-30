@@ -178,7 +178,12 @@ fn stats_explains_that_bytes_saved_is_not_net() {
     let output = cli(state.path(), &["stats", "--json"]);
     assert!(output.status.success());
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert!(report["bytes_saved_note"].as_str().unwrap_or("").contains("not net"));
+    assert!(report["bytes_saved_note"]
+        .as_str()
+        .unwrap_or("")
+        .contains("not net"));
     let markdown = cli(state.path(), &["stats", "--markdown"]);
-    assert!(String::from_utf8(markdown.stdout).unwrap().contains("not net"));
+    assert!(String::from_utf8(markdown.stdout)
+        .unwrap()
+        .contains("not net"));
 }
