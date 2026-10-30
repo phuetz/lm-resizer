@@ -42,3 +42,11 @@ cargo run --quiet --example count_text_tokens -- /tmp/input.txt /tmp/output.txt
 Soustraire à la main le compte de sortie de celui d'entrée. Ne pas compter uniquement le texte supprimé : les frontières BPE changent. Comparer, si souhaité, avec l'ancienne estimation `max(0, octets_entrée - octets_sortie) / 4` (division entière). Les résultats du banc publiés dans les README utilisaient déjà `o200k_base` ; ils ne sont pas remplacés par des statistiques d'historique.
 
 Cet encodage est une référence reproductible de la famille GPT-4o. Il ne mesure ni les jetons d'un autre tokenizer (Claude, Llama, etc.), ni l'enveloppe de messages API, ni une facture. Les comptes dépendent du texte exact, y compris des marqueurs de récupération.
+
+### Octets et portée de `stats --json`
+
+`entries` et `empty` concernent uniquement le stockage CCR, identifié par `entries_scope: "ccr_store"`. `has_activity` signale au moins une entrée CCR, une commande enregistrée, une récupération ou une requête proxy ; un stockage vide n'implique donc pas un historique vide. Le filtre `--project` s'applique à l'historique d'exécution présenté.
+
+Dans `exec_history` et ses ventilations, `bytes_saved` est signé : c'est la somme des différences `original_bytes - compressed_bytes` des enregistrements possédant les deux champs. `net_bytes_saved` conserve cette même valeur. Les anciens enregistrements incomplets ne contribuent ni aux totaux d’octets ni à ces sommes ; leur champ `bytes_saved` reste utilisé pour l'estimation historique des jetons. Les enregistrements ne sont pas modifiés.
+
+Pour une commande réussie, lorsqu'une vue modifiée n'est pas plus courte en octets que le texte original affichable, `exec` rend l'original et enregistre `passthrough_larger`. `exec_history.passthrough_larger` et les mêmes champs dans les ventilations comptent ces cas. Les échecs conservent leur diagnostic et leur statut visibles même si leur présentation augmente la sortie. Les historiques antérieurs ne permettent pas de déduire ce compteur.

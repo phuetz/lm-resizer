@@ -1062,6 +1062,7 @@ struct ExecHistoryRecord {
     filtered_bytes: usize,
     compressed_bytes: usize,
     bytes_saved: usize,
+    passthrough_larger: bool,
     duration_ms: u128,
 }
 
@@ -2051,9 +2052,15 @@ async fn run(cli: Cli) -> Result<()> {
             }
             let retrieval_feedback = summarize_retrieval_feedback().unwrap_or_default();
             let proxy_history = summarize_proxy_history().unwrap_or_default();
+            let has_activity = !store.is_empty()
+                || exec_history["commands"].as_u64().unwrap_or(0) > 0
+                || retrieval_feedback["retrievals"].as_u64().unwrap_or(0) > 0
+                || proxy_history["requests"].as_u64().unwrap_or(0) > 0;
             let mut report = json!({
                 "entries": store.len(),
                 "empty": store.is_empty(),
+                "entries_scope": "ccr_store",
+                "has_activity": has_activity,
                 "exec_history": exec_history,
                 "retrieval_feedback": retrieval_feedback,
                 "proxy_history": proxy_history,
@@ -3284,6 +3291,11 @@ fn run_inspected_command(
     } else {
         drop_unrecoverable_json_view(&mut output, &raw, captured.code);
     }
+    if captured.code == 0 && output != raw && output.len() >= raw.len() {
+        output = raw.clone();
+        compression_steps = vec!["passthrough_larger".to_string()];
+        cache_keys.clear();
+    }
     let report = ExecReport {
         streams: None,
         tokens: TokenCounts::measure(&raw, &output),
@@ -3438,6 +3450,11 @@ fn run_exec_command(
     }
     prepend_failure_status(&mut final_output, exit_code);
 
+    if exit_code == 0 && final_output != raw && final_output.len() >= raw.len() {
+        final_output = raw.clone();
+        compressed.steps_applied = vec!["passthrough_larger".to_string()];
+        compressed.cache_keys.clear();
+    }
     perf_stage("tee", phase.elapsed());
     let phase = Instant::now();
     let report = ExecReport {
@@ -6216,6 +6233,10 @@ fn write_exec_history(report: &ExecReport, elapsed: Duration) -> Result<()> {
         filtered_bytes: report.filtered_bytes,
         compressed_bytes: report.compressed_bytes,
         bytes_saved: report.bytes_saved,
+        passthrough_larger: report
+            .compression_steps
+            .iter()
+            .any(|step| step == "passthrough_larger"),
         duration_ms: elapsed.as_millis(),
     };
     let mut file = open_private_append(&path)?;
@@ -7080,7 +7101,7 @@ fn format_stats_markdown(report: &Value) -> String {
         "- Bytes saved: {}\n",
         history
             .get("bytes_saved")
-            .and_then(Value::as_u64)
+            .and_then(Value::as_i64)
             .unwrap_or(0)
     ));
     out.push_str(&format!(
@@ -7142,7 +7163,7 @@ fn format_stats_markdown(report: &Value) -> String {
                 "| `{}` | {} | {} | {} | {} |\n",
                 markdown_escape(row.get("name").and_then(Value::as_str).unwrap_or("")),
                 row.get("commands").and_then(Value::as_u64).unwrap_or(0),
-                row.get("bytes_saved").and_then(Value::as_u64).unwrap_or(0),
+                row.get("bytes_saved").and_then(Value::as_i64).unwrap_or(0),
                 row.get("estimated_tokens_saved")
                     .and_then(Value::as_u64)
                     .unwrap_or(0),
@@ -7818,7 +7839,7 @@ fn learn_history_evidence(exec_history: &Value) -> Vec<String> {
                 "{}: {} commands, {} bytes saved",
                 row.get("name").and_then(Value::as_str).unwrap_or("unknown"),
                 row.get("commands").and_then(Value::as_u64).unwrap_or(0),
-                row.get("bytes_saved").and_then(Value::as_u64).unwrap_or(0)
+                row.get("bytes_saved").and_then(Value::as_i64).unwrap_or(0)
             )
         })
         .collect()
@@ -10658,7 +10679,7 @@ fn dashboard_html(entries: usize, empty: bool, exec_history: &Value) -> String {
         .unwrap_or(0);
     let bytes_saved = exec_history
         .get("bytes_saved")
-        .and_then(Value::as_u64)
+        .and_then(Value::as_i64)
         .unwrap_or(0);
     let tokens_saved = exec_history
         .get("tokens_saved")

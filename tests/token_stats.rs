@@ -15,7 +15,7 @@ fn cli(state: &std::path::Path, args: &[&str]) -> std::process::Output {
 }
 
 #[test]
-fn stats_reports_negative_net_when_view_grows() {
+fn stats_reports_passthrough_when_view_would_grow() {
     let state = tempfile::tempdir().unwrap();
     let out = cli(
         state.path(),
@@ -32,10 +32,10 @@ fn stats_reports_negative_net_when_view_grows() {
     let stats: Value =
         serde_json::from_slice(&cli(state.path(), &["stats", "--json"]).stdout).unwrap();
     let h = &stats["exec_history"];
-    let net = h["original_bytes"].as_i64().unwrap() - h["compressed_bytes"].as_i64().unwrap();
-    assert!(net < 0, "{h}");
-    assert_eq!(h["net_bytes_saved"], net);
+    assert_eq!(h["original_bytes"], h["compressed_bytes"]);
+    assert_eq!(h["net_bytes_saved"], 0);
     assert_eq!(h["bytes_saved"], 0);
+    assert_eq!(h["passthrough_larger"], 1);
 }
 
 #[test]
