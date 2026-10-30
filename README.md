@@ -32,7 +32,7 @@ On Linux and macOS the installer prints the line to add when `~/.local/bin` is n
 
 ## See it work
 
-`tool-output` processes output that a host already captured (`exec` runs the command and applies the same view). A JSON array of objects becomes a table, and the exact original stays one command away. Replay this bundled capture, the last eight tags of `serde-rs/json` from the public GitHub API (3731 bytes):
+`tool-output` processes output that a host already captured (`exec` runs the command and applies the same view). A JSON array of objects becomes a table, and the exact original stays one command away. From a clone of this repository, replay this bundled capture, the last eight tags of `serde-rs/json` from the public GitHub API (3731 bytes):
 
 ~~~console
 $ lm-resizer tool-output --command 'curl -s https://api.github.com/repos/serde-rs/json/tags?per_page=8' --input fixtures/json-real/github-tags.json
@@ -132,7 +132,7 @@ On Windows `echo` is a built-in of `cmd` and PowerShell, not a program, so `exec
 Then, from a Git repository and from a Rust project:
 
 ~~~bash
-lm-resizer git log -20
+lm-resizer exec -- git log -20
 lm-resizer exec --raw-on-failure -- cargo test
 lm-resizer gain --history --project
 ~~~
@@ -149,7 +149,7 @@ For scripts, use `lm-resizer gain --json`.
 
 Recognised test runners return their raw body (`lossless:test-output`), regardless of status, flags or content. Blank lines, direct child output and text resembling a summary remain intact. A nonzero status may add a `[FAIL]` header without changing the body. Summarisation remains available on explicit request with `lm-resizer summary -- <command>`. Other views can omit lines: recover the original with `tee read`; see the [limits](docs/KNOWN-MISSES.md) and [CLI reference](docs/CLI-REFERENCE.md).
 
-`lm-resizer expand -i view.txt` reconstructs reversible views, including `Patch v1` and `Patch v2` histories and diffs: shared file headers and identical runs are factored without dropping source or context lines.
+`git show HEAD | lm-resizer tool-output --command 'git show HEAD' > view.txt` then `lm-resizer expand -i view.txt` reconstructs reversible views, including `Patch v1` and `Patch v2` histories and diffs: shared file headers and identical runs are factored without dropping source or context lines.
 
 ## Recover the exact output
 
@@ -159,37 +159,37 @@ Recognised test runners return their raw body (`lossless:test-output`), regardle
 
 ~~~bash
 lm-resizer tee list
-lm-resizer tee read e3b0c44298fc
+lm-resizer tee read 5891b5b522d5
 ~~~
 
-`lm-resizer --version` reports `lm-resizer 0.2.7`. JSON recovery metadata uses a marker such as `[raw: e3b0c44298fc]`; the archives have a `.log` extension.
+`lm-resizer --version` reports `lm-resizer 0.2.7`. JSON recovery metadata uses a marker such as `[raw: 5891b5b522d5]`; the archives have a `.log` extension.
 
 ## Agent integrations
 
-The CLI also offers `compress` for files or standard input and `tool-output` for already captured command output, plus opt-in MCP, HTTP and agent hook integrations. `install --client all --scope project` also writes Codex user configuration and replaces an existing `mcp_servers.lm_resizer` table without backup; save it before installation. See [the agent integration guide](docs/CLAUDE_CODEX.md), [the release guide](docs/RELEASE.md) and [additional agent hooks](docs/AGENT_HOOKS.md) for those workflows. Every option, command and variable shown by `--help` is listed in [the CLI reference](docs/CLI-REFERENCE.md).
+The CLI also offers `compress` for files or standard input and `tool-output` for already captured command output, plus opt-in MCP, HTTP and agent hook integrations. `install --client all --scope project` configures project clients and leaves the global Codex configuration untouched. See [the agent integration guide](docs/CLAUDE_CODEX.md), [the release guide](docs/RELEASE.md) and [additional agent hooks](docs/AGENT_HOOKS.md) for those workflows. Every option, command and variable shown by `--help` is listed in [the CLI reference](docs/CLI-REFERENCE.md).
 
 Copyable examples from this checkout (Bash):
 
 ~~~bash
 printf 'hello world\n' | lm-resizer compress
-git log -20 '--format=Date: %ad%n%h %s' --date=short | lm-resizer tool-output --command 'git log -20'
+lm-resizer exec -- git log -20
 ~~~
 
 `compress` reads text from stdin; `tool-output` filters already captured output. Its `--command` argument describes the command and does not execute it. Small output may stay unchanged.
 
-To configure the four MCP clients (Claude Code, Codex, Cursor and VS Code) from your project root, after backing up any existing Codex configuration:
+To configure Claude Code, Cursor and VS Code from your project root:
 
 ~~~bash
 lm-resizer install --client all --scope project
 ~~~
 
-This writes project files and your account's Codex configuration, including with `--scope project`. Gemini CLI is not covered by `install`: use `lm-resizer init --client gemini --project-dir .` ([agent hooks guide](docs/AGENT_HOOKS.md)).
+This writes project files; Codex configuration is global and is not changed by this project-scoped command. Gemini CLI is not covered by `install`: use `lm-resizer init --client gemini --project-dir .` ([agent hooks guide](docs/AGENT_HOOKS.md)).
 
 ### Hooks and permissions
 
-The agent hooks (`lm-resizer init-native-hooks`, `lm-resizer install-hooks`) rewrite a supported Bash command into `lm-resizer exec -- <command>`. For Claude Code the hook only rewrites: it does not grant permission, so Claude Code asks for approval of the rewritten command like any other (checked on Claude Code 2.1.294). Only Codex requires the hook to answer `permissionDecision: allow`. For Cursor the hook answers `permission: "ask"`, never `allow`; Cursor documents `ask` as not enforced for `preToolUse`, so its effect there is unverified. The rewritten command no longer matches a permission rule written for the original: **a `deny` rule such as `Bash(cargo test)` does not stop `lm-resizer exec -- cargo test`**. Add a deny rule for the wrapped form too, for example `Bash(*exec -- cargo test*)`, or do not install the hook. Only a command that a view really reduces is rewritten, and never one that can prompt or never end (`git push|pull|fetch`, `git credential`, `npm test`, `npm run server`, `make run-server`, `docker run`, `docker compose exec -T`, `ssh`, `sudo`, Terraform without `-input=false`…): `exec` would hold its prompt or its log until it exits ([list](docs/KNOWN-MISSES.md)). See [SECURITY.md](SECURITY.md).
+The agent hooks (`lm-resizer init-native-hooks`, `lm-resizer install-hooks`) rewrite a supported Bash command into `lm-resizer exec -- <command>`. For Claude Code the hook only rewrites: it does not grant permission, so Claude Code asks for approval of the rewritten command like any other (checked on Claude Code 2.1.294). Only Codex requires the hook to answer `permissionDecision: allow`. For Cursor the hook answers `permission: "ask"`, never `allow`; Cursor documents `ask` as not enforced for `preToolUse`, so its effect there is unverified. The rewritten command no longer matches a permission rule written for the original: **a `deny` rule such as `Bash(cargo build)` does not stop `lm-resizer exec -- cargo build`**. Add a deny rule for the wrapped form too, for example `Bash(*exec -- cargo build*)`, or do not install the hook. Only a command that a view really reduces is rewritten, and never one that can prompt or never end (`git push|pull|fetch`, `git credential`, `npm test`, `npm run server`, `make run-server`, `docker run`, `docker compose exec -T`, `ssh`, `sudo`, Terraform without `-input=false`…): `exec` would hold its prompt or its log until it exits ([list](docs/KNOWN-MISSES.md)). See [SECURITY.md](SECURITY.md).
 
-The hook rewrites a command only when it is one simple command. With `cd <dir> && …`, a pipe such as `| tail`, a redirection or `&&`, it leaves the line raw: nothing is shortened and nothing breaks. Agents often write `cd <dir> && cargo test 2>&1 | tail`; to benefit from the hook, have them run the bare `cargo test` from the project directory.
+The hook rewrites a command only when it is one simple command. With `cd <dir> && …`, a pipe such as `| tail`, a redirection or `&&`, it leaves the line raw: nothing is shortened and nothing breaks. Agents often write `cd <dir> && cargo test 2>&1 | tail`; to benefit from the hook, have them run a supported command such as bare `cargo build` from the project directory.
 
 ## Reproducible token statistics
 
