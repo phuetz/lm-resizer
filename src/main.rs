@@ -4728,12 +4728,81 @@ fn shell_arg(value: &str) -> String {
     }
 }
 
+/// Protect application-specific configuration directories. Do not change the
+/// permissions of a project root or the user's home directory.
+fn secure_private_config_dir(dir: &Path, create: bool) -> std::io::Result<()> {
+    if create {
+        create_private_dir_all(dir)?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+        let file = match std::fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(
+                (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::DIRECTORY).bits() as i32,
+            )
+            .open(dir)
+        {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && !create => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let metadata = file.metadata()?;
+        if metadata.uid() != rustix::process::geteuid().as_raw() {
+            return Err(refused_state_file(dir, "appartient à un autre compte"));
+        }
+        if metadata.mode() & 0o077 != 0 {
+            file.set_permissions(std::fs::Permissions::from_mode(0o700))?;
+        }
+        Ok(())
+    }
+    #[cfg(not(unix))]
+    {
+        match std::fs::symlink_metadata(dir) {
+            Ok(metadata) if metadata.file_type().is_dir() => Ok(()),
+            Ok(_) => Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                "configuration directory is not a directory",
+            )),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound && !create => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+}
+
+/// Open an existing configuration without following its final symlink. Validate
+/// and tighten permissions on the opened descriptor before reading it.
+fn read_secure_config(path: &Path) -> std::io::Result<Option<String>> {
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(
+            (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32,
+        );
+    }
+    let mut file = match options.open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    #[cfg(unix)]
+    refuse_unless_private(&file, path, LooseMode::Tighten)?;
+    let mut content = String::new();
+    file.read_to_string(&mut content)?;
+    Ok(Some(content))
+}
+
 fn load_trusted_filter_records() -> Result<Vec<TrustedFilterRecord>> {
     let path = trusted_filters_path()?;
-    if !path.exists() {
-        return Ok(Vec::new());
+    if let Some(parent) = path.parent() {
+        secure_private_config_dir(parent, false)?;
     }
-    let content = std::fs::read_to_string(path)?;
+    let Some(content) = read_secure_config(&path)? else {
+        return Ok(Vec::new());
+    };
     Ok(serde_json::from_str(&content).unwrap_or_default())
 }
 
@@ -4769,6 +4838,7 @@ fn write_private_config_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     temporary.write_all(bytes)?;
     temporary.as_file().sync_all()?;
     temporary.persist(path)?;
+
     Ok(())
 }
 
@@ -9713,7 +9783,9 @@ fn uninstall_mcp(client: &str, scope: &str, project_dir: Option<PathBuf>) -> Res
         "vscode" | "vs-code" => uninstall_json_mcp(scope, ClientConfig::VsCode, &project_dir),
         "all" => {
             uninstall_json_mcp(scope, ClientConfig::Claude, &project_dir)?;
-            uninstall_codex()?;
+            if scope == "global" {
+                uninstall_codex()?;
+            }
             uninstall_json_mcp(scope, ClientConfig::Cursor, &project_dir)?;
             if scope == "global" {
                 println!("VS Code MCP config is project-scoped only: nothing to remove globally");
@@ -9730,15 +9802,20 @@ fn uninstall_mcp(client: &str, scope: &str, project_dir: Option<PathBuf>) -> Res
 
 fn uninstall_json_mcp(scope: &str, client: ClientConfig, project_dir: &Path) -> Result<()> {
     let config_path = client.path(scope, project_dir)?;
-    if !config_path.exists() {
+    if !matches!(client, ClientConfig::Claude) {
+        if let Some(parent) = config_path.parent() {
+            secure_private_config_dir(parent, false)?;
+        }
+    }
+    let Some(content) = read_secure_config(&config_path)? else {
         println!(
             "No {} MCP config at {}",
             client.name(),
             config_path.display()
         );
         return Ok(());
-    }
-    let mut config: Value = serde_json::from_str(&std::fs::read_to_string(&config_path)?)
+    };
+    let mut config: Value = serde_json::from_str(&content)
         .with_context(|| format!("invalid JSON in {}", config_path.display()))?;
     let root_key = client.root_key();
     let removed = config
@@ -9769,7 +9846,10 @@ fn uninstall_json_mcp(scope: &str, client: ClientConfig, project_dir: &Path) -> 
             let _ = std::fs::remove_dir(parent);
         }
     } else {
-        std::fs::write(&config_path, serde_json::to_string_pretty(&config)?)?;
+        write_private_state(
+            &config_path,
+            serde_json::to_string_pretty(&config)?.as_bytes(),
+        )?;
     }
     println!(
         "Removed {} MCP server from {}",
@@ -9789,12 +9869,11 @@ fn uninstall_codex() -> Result<()> {
     let existing = std::fs::read_to_string(&config_path)?;
     let mut content = remove_toml_table(&existing, "mcp_servers.lm_resizer")?;
     trim_blank_suffix(&mut content);
-    if content.trim().is_empty() {
-        std::fs::remove_file(&config_path)?;
-    } else {
+    if !content.trim().is_empty() {
         content.push('\n');
-        write_private_config_atomic(&config_path, content.as_bytes())?;
+
     }
+    write_private_config_atomic(&config_path, content.as_bytes())?;
     println!("Removed Codex MCP server from {}", config_path.display());
     Ok(())
 }
@@ -9846,12 +9925,15 @@ fn install_json_mcp(
 ) -> Result<()> {
     let config_path = client.path(scope, project_dir)?;
     if let Some(parent) = config_path.parent() {
-        std::fs::create_dir_all(parent)?;
+        if matches!(client, ClientConfig::Claude) {
+            create_private_dir_all(parent)?;
+        } else {
+            secure_private_config_dir(parent, true)?;
+        }
     }
-    let mut config: Value = if config_path.exists() {
-        serde_json::from_str(&std::fs::read_to_string(&config_path)?)?
-    } else {
-        json!({})
+    let mut config: Value = match read_secure_config(&config_path)? {
+        Some(content) => serde_json::from_str(&content)?,
+        None => json!({}),
     };
     let root_key = client.root_key();
     if config.get(root_key).is_none() {
@@ -9865,7 +9947,10 @@ fn install_json_mcp(
         server["type"] = json!("stdio");
     }
     config[root_key]["lm-resizer"] = server;
-    std::fs::write(&config_path, serde_json::to_string_pretty(&config)?)?;
+    write_private_state(
+        &config_path,
+        serde_json::to_string_pretty(&config)?.as_bytes(),
+    )?;
     println!(
         "Configured {} MCP server at {}",
         client.name(),

@@ -1561,6 +1561,24 @@ fn inspect_latest_user_blocks_value(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn search_with_context_is_compressed_and_preserves_error() {
+        for diagnostic in ["src/file.rs:501:ERROR: broken", "src/file.rs:501:error: broken"] {
+            let mut text = (0..500)
+                .map(|i| format!("src/file.rs:{i}:ordinary match with repeated context\n"))
+                .collect::<String>();
+            text.push_str(&format!("--\nnon-search context\n{diagnostic}\n"));
+            match super::dispatch_compressor(&text, super::ContentType::SearchResults, "") {
+                super::DispatchResult::Compressed { compressed, .. } => {
+                    assert!(compressed.len() < text.len());
+                    assert!(compressed.contains(diagnostic));
+                    println!("{diagnostic}: {} -> {} bytes", text.len(), compressed.len());
+                }
+                _ => panic!("search output was not compressed: {diagnostic}"),
+            }
+        }
+    }
+
     use super::*;
     use serde_json::json;
 
