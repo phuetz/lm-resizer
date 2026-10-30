@@ -3231,6 +3231,7 @@ fn run_inspected_command(
     let started = Instant::now();
     let captured = command_capture::run(command)?;
     let raw = display_captured_bytes(&captured.raw);
+    let mut omitted_lines = 0;
     let (filter, mut output) = if let Some(error) = captured.launch_error {
         let view = if matches!(mode, Some(inspection_views::Mode::Raw)) {
             error
@@ -3243,10 +3244,9 @@ fn run_inspected_command(
         ("native:launch-error".to_string(), view)
     } else {
         if let Some(mode) = mode {
-            (
-                "native:observe".into(),
-                inspection_views::summarize(mode, &raw, captured.code),
-            )
+            let (view, omitted) = inspection_views::summarize_view(mode, &raw, captured.code);
+            omitted_lines = omitted;
+            ("native:observe".into(), view)
         } else {
             filter_executed_command_output(command, &raw)
         }
@@ -3290,6 +3290,9 @@ fn run_inspected_command(
     let tee_hint = archive_raw_bytes(&captured.raw)?;
     if let Some(hint) = &tee_hint {
         append_recovery_instruction(&mut output, hint, &raw);
+        if omitted_lines > 0 {
+            show_recovery_for_omissions(&mut output, hint, &raw, captured.code);
+        }
     } else {
         drop_unrecoverable_json_view(&mut output, &raw, captured.code);
     }
@@ -5979,6 +5982,40 @@ fn append_recovery_instruction(output: &mut String, hint: &str, raw: &str) {
     {
         *output = candidate;
     }
+}
+
+/// Une vue `err`, `test` ou `summary` qui omet des lignes (`[+N lines omitted]`) dit aussi où les
+/// retrouver, même sous le seuil de 30 % de [`append_recovery_instruction`]. Si cette ligne coûte
+/// plus que les lignes omises, la sortie complète est rendue à la place, sans omission.
+fn show_recovery_for_omissions(output: &mut String, hint: &str, raw: &str, exit_code: i32) {
+    let Some(id) = hint
+        .strip_prefix("[raw: ")
+        .and_then(|s| s.strip_suffix(']'))
+    else {
+        return;
+    };
+    let trailer = format!("[tee:{id}] lm-resizer tee read {id}\n");
+    if output.ends_with(&trailer) {
+        return;
+    }
+    let mut candidate = output.clone();
+    if !candidate.is_empty() && !candidate.ends_with('\n') {
+        candidate.push('\n');
+    }
+    candidate.push_str(&trailer);
+    if TokenCounts::measure(raw, &candidate).tokens_saved > 0 {
+        *output = candidate;
+        return;
+    }
+    let mut complete = if exit_code != 0 {
+        format!("[FAIL] Command failed (exit code: {exit_code})\n{raw}")
+    } else {
+        raw.to_string()
+    };
+    if complete != raw && !complete.ends_with('\n') {
+        complete.push('\n');
+    }
+    *output = complete;
 }
 
 fn tee_raw_output_if_useful(raw: &str, output: &str) -> Result<Option<String>> {
@@ -15891,6 +15928,35 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
         let mut output = raw.to_string();
         append_recovery_instruction(&mut output, "[raw: 012345abcdef]", raw);
         assert!(output.contains("[tee:012345abcdef] lm-resizer tee read 012345abcdef"));
+    }
+
+    #[test]
+    fn omitted_lines_show_recovery_or_fall_back_to_complete_output() {
+        let hint = "[raw: 012345abcdef]";
+        let trailer = "[tee:012345abcdef] lm-resizer tee read 012345abcdef\n";
+        let raw = format!(
+            "{}error: boom\n",
+            "first line of a long output\n".repeat(40)
+        );
+        let mut reduced =
+            "[FAIL] Command failed (exit code: 1)\n[+40 lines omitted]\nerror: boom\n".to_string();
+        show_recovery_for_omissions(&mut reduced, hint, &raw, 1);
+        assert!(reduced.ends_with(trailer), "{reduced}");
+        let again = reduced.clone();
+        show_recovery_for_omissions(&mut reduced, hint, &raw, 1);
+        assert_eq!(reduced, again);
+
+        let raw = "alpha\nerror: boom\n";
+        let mut tight =
+            "[FAIL] Command failed (exit code: 1)\n[+1 lines omitted]\nerror: boom\n".to_string();
+        show_recovery_for_omissions(&mut tight, hint, raw, 1);
+        assert_eq!(
+            tight,
+            format!("[FAIL] Command failed (exit code: 1)\n{raw}")
+        );
+        let mut tight = "[+1 lines omitted]\nerror: boom\n".to_string();
+        show_recovery_for_omissions(&mut tight, hint, raw, 0);
+        assert_eq!(tight, raw);
     }
 
     #[test]
