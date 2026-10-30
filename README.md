@@ -185,9 +185,11 @@ lm-resizer install --client all --scope project
 
 This writes project files; Codex configuration is global and is not changed by this project-scoped command. Gemini CLI is not covered by `install`: use `lm-resizer init --client gemini --project-dir .` ([agent hooks guide](docs/AGENT_HOOKS.md)).
 
+MCP exposes tools to a compatible client. Use `install-hooks` for guidance in AGENTS.md or CLAUDE.md and helper scripts; it relies on the agent following those instructions. Use `init-native-hooks` for supported clients that run native hooks automatically. Both hook approaches are optional.
+
 ### Hooks and permissions
 
-The agent hooks (`lm-resizer init-native-hooks`, `lm-resizer install-hooks`) rewrite a supported Bash command into `lm-resizer exec -- <command>`. For Claude Code the hook only rewrites: it does not grant permission, so Claude Code asks for approval of the rewritten command like any other (checked on Claude Code 2.1.294). Only Codex requires the hook to answer `permissionDecision: allow`. For Cursor the hook answers `permission: "ask"`, never `allow`; Cursor documents `ask` as not enforced for `preToolUse`, so its effect there is unverified. The rewritten command no longer matches a permission rule written for the original: **a `deny` rule such as `Bash(cargo build)` does not stop `lm-resizer exec -- cargo build`**. Add a deny rule for the wrapped form too, for example `Bash(*exec -- cargo build*)`, or do not install the hook. Only a command that a view really reduces is rewritten, and never one that can prompt or never end (`git push|pull|fetch`, `git credential`, `npm test`, `npm run server`, `make run-server`, `docker run`, `docker compose exec -T`, `ssh`, `sudo`, Terraform without `-input=false`…): `exec` would hold its prompt or its log until it exits ([list](docs/KNOWN-MISSES.md)). See [SECURITY.md](SECURITY.md).
+Native agent hooks (`lm-resizer init-native-hooks`) can rewrite a supported Bash command into `lm-resizer exec -- <command>`; `install-hooks` supplies instructions and helpers for the agent to use. For Claude Code the hook only rewrites: it does not grant permission, so Claude Code asks for approval of the rewritten command like any other (checked on Claude Code 2.1.294). Only Codex requires the hook to answer `permissionDecision: allow`. For Cursor the hook answers `permission: "ask"`, never `allow`; Cursor documents `ask` as not enforced for `preToolUse`, so its effect there is unverified. The rewritten command no longer matches a permission rule written for the original: **a `deny` rule such as `Bash(cargo build)` does not stop `lm-resizer exec -- cargo build`**. Add a deny rule for the wrapped form too, for example `Bash(*exec -- cargo build*)`, or do not install the hook. Only a command that a view really reduces is rewritten, and never one that can prompt or never end (`git push|pull|fetch`, `git credential`, `npm test`, `npm run server`, `make run-server`, `docker run`, `docker compose exec -T`, `ssh`, `sudo`, Terraform without `-input=false`…): `exec` would hold its prompt or its log until it exits ([list](docs/KNOWN-MISSES.md)). See [SECURITY.md](SECURITY.md).
 
 The hook rewrites a command only when it is one simple command. With `cd <dir> && …`, a pipe such as `| tail`, a redirection or `&&`, it leaves the line raw: nothing is shortened and nothing breaks. Agents often write `cd <dir> && cargo test 2>&1 | tail`; to benefit from the hook, have them run a supported command such as bare `cargo build` from the project directory.
 
@@ -285,7 +287,7 @@ Undo what you installed, in this order.
 lm-resizer uninstall-hooks --client all --project-dir .
 ~~~
 
-   This removes the guidance blocks, the generated helpers and the native hook files of the five clients (Codex, Claude, Gemini, Copilot, Cursor) when they are still exactly as generated, for the current binary or for the binary path written in the file; a hand-edited file is left alone.
+   This removes the guidance blocks, the generated helpers and the native hook files of the five clients (Codex, Claude, Gemini, Copilot, Cursor) when they are still exactly as generated, for the current binary or for the binary path written in the file; a hand-edited native hook file is left alone. Instruction files created by a current installation are removed if still empty after removing the block; pre-existing instruction content is restored.
 
 2. MCP servers, with the same client and scope as `install`:
 
@@ -293,9 +295,9 @@ lm-resizer uninstall-hooks --client all --project-dir .
 lm-resizer uninstall --client all --scope all --project-dir .
 ~~~
 
-   `--scope all` covers the project and the global configurations (`project` or `global` alone also work). This removes only the `lm-resizer` entry from `.mcp.json` and `.cursor/mcp.json` (key `mcpServers`), from `.vscode/mcp.json` (key `servers`) and the `[mcp_servers.lm_resizer]` table of `~/.codex/config.toml` (Codex is global even with `project`); other servers stay, and a file left empty is deleted.
+   `--scope all` covers the project and the global configurations (`project` or `global` alone also work). This removes only the `lm-resizer` entry from `.mcp.json` and `.cursor/mcp.json` (key `mcpServers`), from `.vscode/mcp.json` (key `servers`) and the `[mcp_servers.lm_resizer]` table of `~/.codex/config.toml` (Codex is included for `all` or `global`, not `all` clients with project scope); other servers stay, and JSON files are kept even when empty.
 
-3. Recorded data. Raw-output archives, command history and the CCR database live in the state directory: `~/lm-resizer` by default, or `XDG_STATE_HOME`, `LOCALAPPDATA` or `LM_RESIZER_STATE_DIR` when set. Delete the archives, then the directory:
+3. Recorded data. Raw-output archives, command history and the CCR (Compress-Cache-Retrieve) database live in the state directory: `~/lm-resizer` by default, or `XDG_STATE_HOME`, `LOCALAPPDATA` or `LM_RESIZER_STATE_DIR` when set. Delete the archives, then the directory:
 
 ~~~bash
 lm-resizer tee purge --all

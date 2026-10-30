@@ -17,7 +17,7 @@ use std::sync::LazyLock;
 /// Lines that report a failure.
 pub static FAILURE_SIGNAL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)##\[error\]|\berror\b|\bfail(ed|ures?|s)?\b|\bFAIL\b|✘|✗|×|exception|panic|traceback|\bassertion\b|\b(expected|actual|received)\b|:line\s+[0-9]+|\bvalues differ\b|\bdiff(erence)?\b|exit code [1-9]|timed? ?out|\b\w*error\b|(?m)^\s*(E\s+|assert\b)|called .*unwrap\(\)|(?m)^\s*[\w./\\-]+\.[[:alpha:]]\w*:\d+(:\d+)?|(?:\bat\s+|❯\s+).+:\d+(:\d+)?|\breturned a non-zero code\b|\bcancell?ed\b|npm ERR!",
+        r"(?i)##\[error\]|\berror\b|\bfail(ed|ures?|s)?\b|\bFAIL\b|✘|✗|×|\b\w*exception\b|panic|traceback|\bassertion\b|\b(expected|actual|received)\b|:line\s+[0-9]+|\bvalues differ\b|\bdiff(erence)?\b|exit code [1-9]|timed? ?out|\b\w*error\b|(?m)^\s*(E\s+|assert\b)|called .*unwrap\(\)|(?m)^\s*[\w./\\-]+\.[[:alpha:]]\w*:\d+(:\d+)?|(?:\bat\s+|❯\s+).+:\d+(:\d+)?|\breturned a non-zero code\b|\bcancell?ed\b|npm ERR!",
     )
     .expect("valid failure regex")
 });
@@ -200,6 +200,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn grep_binary_exception_path_is_not_a_failure() {
+        let original = "grep: fastapi/__pycache__/exceptions.cpython-311.pyc: binary file matches\ngrep: fastapi/__pycache__/applications.cpython-311.pyc: binary file matches\n";
+        assert_eq!(
+            reinject_lost_failure_lines(original, "summary"),
+            ("summary".into(), 0)
+        );
+        assert!(is_failure_signal("ValueException: broken"));
+    }
+
+    #[test]
     fn search_regression_rg_n_and_grep_n_are_not_diagnostics() {
         for path in ["src/lib.rs:", "C:\\work\\lib.rs:", ""] {
             let original = (1..=500)
@@ -242,11 +252,16 @@ mod tests {
 
     #[test]
     fn mixed_search_reinjects_only_the_actual_diagnostic() {
-        for diagnostic in ["ERROR: disk full", "src/main.c:4:5: error: incompatible types"] {
+        for diagnostic in [
+            "ERROR: disk full",
+            "src/main.c:4:5: error: incompatible types",
+        ] {
             let mut original = (1..=500)
                 .map(|i| format!("src/file.rs:{i}:ordinary match\n"))
                 .collect::<String>();
-            original.push_str(&format!("--\ncontext outside search format\n{diagnostic}\n"));
+            original.push_str(&format!(
+                "--\ncontext outside search format\n{diagnostic}\n"
+            ));
             let (view, count) = reinject_lost_failure_lines(&original, "[search summary]\n");
             assert_eq!(count, 1, "{diagnostic}");
             assert!(view.contains(diagnostic));

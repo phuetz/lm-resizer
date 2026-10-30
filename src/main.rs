@@ -4849,22 +4849,6 @@ impl SecureConfigTarget {
             write_private_state(&self.path, bytes)
         }
     }
-
-    fn remove(&self) -> std::io::Result<()> {
-        #[cfg(unix)]
-        {
-            rustix::fs::unlinkat(
-                &self.dir,
-                self.name.as_os_str(),
-                rustix::fs::AtFlags::empty(),
-            )
-            .map_err(Into::into)
-        }
-        #[cfg(not(unix))]
-        {
-            std::fs::remove_file(&self.path)
-        }
-    }
 }
 
 fn load_trusted_filter_records() -> Result<Vec<TrustedFilterRecord>> {
@@ -7100,6 +7084,13 @@ fn format_stats_markdown(report: &Value) -> String {
             .unwrap_or(0)
     ));
     out.push_str(&format!(
+        "- Net bytes saved (signed, records with byte counts): {}\n",
+        history
+            .get("net_bytes_saved")
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+    ));
+    out.push_str(&format!(
         "- Legacy estimated tokens saved (bytes / 4, unmeasured records only): {}\n\n",
         history
             .get("estimated_tokens_saved")
@@ -8239,6 +8230,8 @@ interactive. `rewrite-shell` leaves those lines unchanged.
 
 const HOOK_BLOCK_START: &str = "<!-- LM-RESIZER:HOOKS:START -->";
 const HOOK_BLOCK_END: &str = "<!-- LM-RESIZER:HOOKS:END -->";
+const HOOK_CREATED: &str = "<!-- LM-RESIZER:HOOKS:CREATED -->";
+const HOOK_EXISTING: &str = "<!-- LM-RESIZER:HOOKS:EXISTING -->";
 const LEARN_BLOCK_START: &str = "<!-- LM-RESIZER:LEARN:START -->";
 const LEARN_BLOCK_END: &str = "<!-- LM-RESIZER:LEARN:END -->";
 
@@ -8514,7 +8507,8 @@ fn upsert_marked_block(path: &Path, block: &str) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let existing = if path.exists() {
+    let existed = path.exists();
+    let existing = if existed {
         std::fs::read_to_string(path)?
     } else {
         String::new()
@@ -8523,16 +8517,37 @@ fn upsert_marked_block(path: &Path, block: &str) -> Result<()> {
     if let Some(start) = existing.find(HOOK_BLOCK_START) {
         if let Some(end) = existing[start..].find(HOOK_BLOCK_END) {
             let end = start + end + HOOK_BLOCK_END.len();
-            next.replace_range(start..end, block.trim());
+            let old = &existing[start..end];
+            let marker = if old.contains(HOOK_CREATED) {
+                Some(HOOK_CREATED)
+            } else if old.contains(HOOK_EXISTING) {
+                Some(HOOK_EXISTING)
+            } else {
+                None
+            };
+            let replacement = if let Some(marker) = marker {
+                block.trim().replacen(
+                    HOOK_BLOCK_START,
+                    &format!("{HOOK_BLOCK_START}\n{marker}"),
+                    1,
+                )
+            } else {
+                block.trim().to_string()
+            };
+            next.replace_range(start..end, &replacement);
             std::fs::write(path, next)?;
             return Ok(());
         }
     }
-    next = next.trim_end().to_string();
-    if !next.is_empty() {
+    if existed {
         next.push_str("\n\n");
     }
-    next.push_str(block.trim());
+    let marker = if existed { HOOK_EXISTING } else { HOOK_CREATED };
+    next.push_str(&block.trim().replacen(
+        HOOK_BLOCK_START,
+        &format!("{HOOK_BLOCK_START}\n{marker}"),
+        1,
+    ));
     next.push('\n');
     std::fs::write(path, next)?;
     Ok(())
@@ -8543,6 +8558,32 @@ fn remove_marked_block(path: &Path) -> Result<bool> {
         return Ok(false);
     }
     let existing = std::fs::read_to_string(path)?;
+    if let Some(start) = existing.find(HOOK_BLOCK_START) {
+        if let Some(end_rel) = existing[start..].find(HOOK_BLOCK_END) {
+            let end = start + end_rel + HOOK_BLOCK_END.len();
+            let block = &existing[start..end];
+            if block.contains(HOOK_CREATED) || block.contains(HOOK_EXISTING) {
+                let prefix_end =
+                    if block.contains(HOOK_EXISTING) && existing[..start].ends_with("\n\n") {
+                        start - 2
+                    } else {
+                        start
+                    };
+                let suffix_start = if existing[end..].starts_with('\n') {
+                    end + 1
+                } else {
+                    end
+                };
+                let restored = format!("{}{}", &existing[..prefix_end], &existing[suffix_start..]);
+                if block.contains(HOOK_CREATED) && restored.is_empty() {
+                    std::fs::remove_file(path)?;
+                } else {
+                    std::fs::write(path, restored)?;
+                }
+                return Ok(true);
+            }
+        }
+    }
     let stripped = strip_marked_block(&existing);
     let removed = stripped != existing;
     if removed {
@@ -9838,7 +9879,7 @@ fn install_mcp(
 }
 
 /// Inverse d'[`install_mcp`] : retire la seule entrée `lm-resizer` (table `mcp_servers.lm_resizer`
-/// pour Codex) et garde le reste du fichier ; un fichier qui ne contient plus rien est supprimé.
+/// pour Codex) et garde le reste du fichier, même lorsque le JSON devient vide.
 fn uninstall_mcp(client: &str, scope: &str, project_dir: Option<PathBuf>) -> Result<()> {
     let project_dir = project_dir.unwrap_or(std::env::current_dir()?);
     // `all` : les deux portées. Codex n'a que la portée globale, VS Code que la portée projet.
@@ -9916,11 +9957,9 @@ fn uninstall_json_mcp(scope: &str, client: ClientConfig, project_dir: &Path) -> 
             map.remove(root_key);
         }
     }
-    if config.as_object().is_some_and(serde_json::Map::is_empty) {
-        target.remove()?;
-    } else {
-        target.write(serde_json::to_string_pretty(&config)?.as_bytes())?;
-    }
+    // Ownership is unknown, even when install originally created the file.
+    // Preserve it: it may be tracked or have been created by the user.
+    target.write(serde_json::to_string_pretty(&config)?.as_bytes())?;
     println!(
         "Removed {} MCP server from {}",
         client.name(),
@@ -9941,7 +9980,6 @@ fn uninstall_codex() -> Result<()> {
     trim_blank_suffix(&mut content);
     if !content.trim().is_empty() {
         content.push('\n');
-
     }
     write_private_config_atomic(&config_path, content.as_bytes())?;
     println!("Removed Codex MCP server from {}", config_path.display());
@@ -11947,7 +11985,8 @@ fn compress_proxy_json_payload(
 ) -> Result<()> {
     let preserve_input =
         path.ends_with("/v1/responses") && body.get("input").is_some_and(Value::is_string);
-    if preserve_input || !try_live_zone_compress_with_auth(path, body, store, stats, AuthMode::Payg) {
+    if preserve_input || !try_live_zone_compress_with_auth(path, body, store, stats, AuthMode::Payg)
+    {
         let pipeline = build_pipeline();
         compress_json_payload_with_policy(body, store, &pipeline, stats, preserve_input)?;
     }
@@ -15188,6 +15227,32 @@ Successfully tagged localhost/app:latest\n";
         assert!(content.contains(HOOK_BLOCK_START));
         let stripped = strip_marked_block(&content);
         assert_eq!(stripped, original.trim());
+    }
+
+    #[test]
+    fn hook_install_uninstall_restores_existing_bytes_or_removes_created_file() {
+        let dir = tempfile::tempdir().unwrap();
+        for original in [
+            None,
+            Some(""),
+            Some("text without newline"),
+            Some("text\n\n  \n"),
+        ] {
+            let path = dir.path().join("AGENTS.md");
+            if let Some(text) = original {
+                std::fs::write(&path, text).unwrap();
+            }
+            upsert_marked_block(&path, &hook_instruction_block()).unwrap();
+            upsert_marked_block(&path, &hook_instruction_block()).unwrap();
+            assert!(remove_marked_block(&path).unwrap());
+            match original {
+                Some(text) => assert_eq!(std::fs::read_to_string(&path).unwrap(), text),
+                None => assert!(!path.exists()),
+            }
+            if path.exists() {
+                std::fs::remove_file(path).unwrap();
+            }
+        }
     }
 
     #[test]

@@ -15,6 +15,30 @@ fn cli(state: &std::path::Path, args: &[&str]) -> std::process::Output {
 }
 
 #[test]
+fn stats_reports_negative_net_when_view_grows() {
+    let state = tempfile::tempdir().unwrap();
+    let out = cli(
+        state.path(),
+        &[
+            "exec",
+            "--raw-on-failure",
+            "--",
+            "sh",
+            "-c",
+            "echo out; echo err >&2",
+        ],
+    );
+    assert!(out.status.success());
+    let stats: Value =
+        serde_json::from_slice(&cli(state.path(), &["stats", "--json"]).stdout).unwrap();
+    let h = &stats["exec_history"];
+    let net = h["original_bytes"].as_i64().unwrap() - h["compressed_bytes"].as_i64().unwrap();
+    assert!(net < 0, "{h}");
+    assert_eq!(h["net_bytes_saved"], net);
+    assert_eq!(h["bytes_saved"], 0);
+}
+
+#[test]
 fn exec_history_and_stats_count_final_output_including_recovery_hint() {
     let state = tempfile::tempdir().unwrap();
     use std::os::unix::fs::PermissionsExt;

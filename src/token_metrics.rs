@@ -122,6 +122,7 @@ struct HistoryTotals {
     original_bytes: u64,
     compressed_bytes: u64,
     bytes_saved: u64,
+    net_bytes_saved: i64,
     #[serde(flatten)]
     tokens: TokenCounts,
     measured_commands: usize,
@@ -144,6 +145,15 @@ impl HistoryTotals {
         self.original_bytes += number(record, "original_bytes");
         self.compressed_bytes += number(record, "compressed_bytes");
         self.bytes_saved += number(record, "bytes_saved");
+        if let (Some(original), Some(compressed)) = (
+            record.get("original_bytes").and_then(Value::as_u64),
+            record.get("compressed_bytes").and_then(Value::as_u64),
+        ) {
+            self.net_bytes_saved = self.net_bytes_saved.saturating_add(
+                (original as i128 - compressed as i128).clamp(i64::MIN as i128, i64::MAX as i128)
+                    as i64,
+            );
+        }
         self.estimation_method = "legacy bytes_saved / 4; unmeasured records only";
         match (
             record.get("original_tokens").and_then(Value::as_u64),
