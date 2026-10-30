@@ -306,6 +306,8 @@ lm-resizer tee purge --all
 rm -rf "$HOME/lm-resizer"  # default state directory only
 ~~~
 
+If a different state directory is configured, remove that directory instead of `"$HOME/lm-resizer"`.
+
 4. The binary: `cargo uninstall` as shown in "Install from source", or delete `~/.local/bin/lm-resizer`.
 
 ## When not to use it

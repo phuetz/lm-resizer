@@ -308,6 +308,8 @@ lm-resizer tee purge --all
 rm -rf "$HOME/lm-resizer"  # dossier d’état par défaut uniquement
 ~~~
 
+Si un autre dossier d’état est configuré, supprimez ce dossier à la place de `"$HOME/lm-resizer"`.
+
 4. Le binaire : `cargo uninstall` comme indiqué dans « Compiler depuis les sources », ou supprimez `~/.local/bin/lm-resizer`.
 
 ## Quand ne pas l'utiliser
