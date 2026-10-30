@@ -5946,7 +5946,8 @@ fn append_recovery_instruction(output: &mut String, hint: &str, raw: &str) {
     }
     // Unchanged output cannot pay for a trailer. Avoid tokenizing a candidate
     // which the contract would always reject; final metrics still count raw.
-    if raw == output {
+    let non_utf8 = raw.starts_with("[non-UTF-8 capture:");
+    if raw == output && !non_utf8 {
         return;
     }
     let Some(id) = hint
@@ -5966,7 +5967,7 @@ fn append_recovery_instruction(output: &mut String, hint: &str, raw: &str) {
     // Small reductions keep their entire token benefit; tee list / JSON still
     // expose every archive. This threshold is independent of the benchmark.
     let counts = TokenCounts::measure(raw, &candidate);
-    if counts.compressed_tokens <= counts.original_tokens.saturating_mul(7) / 10 && raw != output {
+    if non_utf8 || (counts.compressed_tokens <= counts.original_tokens.saturating_mul(7) / 10 && raw != output) {
         *output = candidate;
     }
 }
@@ -15855,6 +15856,14 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
             assert!(!text.contains("pytest"));
             assert!(!text.contains("JS test/build"));
         }
+    }
+
+    #[test]
+    fn non_utf8_capture_exposes_its_recovery_id() {
+        let raw = "[non-UTF-8 capture: invalid bytes shown as \\xNN, not literal text; exact bytes in tee]\n\\FF\n";
+        let mut output = raw.to_string();
+        append_recovery_instruction(&mut output, "[raw: 012345abcdef]", raw);
+        assert!(output.contains("[tee:012345abcdef] lm-resizer tee read 012345abcdef"));
     }
 
     #[test]
