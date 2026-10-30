@@ -96,11 +96,15 @@ pub fn lost_failure_lines(before: &str, after: &str) -> Vec<String> {
         return Vec::new();
     }
     let search = is_search_output(before);
+    let binary_notice =
+        |line: &str| line.starts_with("grep: ") && line.ends_with(": binary file matches");
     let failure = |line: &str| {
         let clean = SGR.replace_all(line, "");
         // A source match is not a diagnostic location. A real diagnostic,
         // including file:line:ERROR, still survives among search matches.
-        if search && SEARCH_ROW.is_match(&clean) && !EXPLICIT_DIAGNOSTIC.is_match(&clean) {
+        if binary_notice(&clean)
+            || (search && SEARCH_ROW.is_match(&clean) && !EXPLICIT_DIAGNOSTIC.is_match(&clean))
+        {
             return false;
         }
         is_failure_signal(line)
@@ -129,6 +133,7 @@ pub fn lost_failure_lines(before: &str, after: &str) -> Vec<String> {
             // discarded merely because Rust prints them on the next line.
             let t = next.trim_start();
             if !usable(next)
+                || binary_notice(next)
                 || failure(next)
                 || t.starts_with(['✓', '✔', '√'])
                 || t.starts_with("PASS ")
@@ -197,6 +202,16 @@ pub fn reinject_lost_failure_lines(original: &str, compressed: &str) -> (String,
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn grep_binary_notice_is_not_a_failure_but_real_exception_is() {
+        let raw = "src/a.py:1:async def a\nsrc/a.py:2:async def b\ngrep: pkg/__pycache__/exceptions.cpython-311.pyc: binary file matches\n";
+        let (view, count) = super::reinject_lost_failure_lines(raw, "summary\n");
+        assert_eq!(count, 0, "{view}");
+        let (view, count) =
+            super::reinject_lost_failure_lines("ValueError: exception occurred\n", "summary\n");
+        assert_eq!(count, 1);
+        assert!(view.contains("exception occurred"));
+    }
     use super::*;
 
     #[test]
@@ -242,11 +257,16 @@ mod tests {
 
     #[test]
     fn mixed_search_reinjects_only_the_actual_diagnostic() {
-        for diagnostic in ["ERROR: disk full", "src/main.c:4:5: error: incompatible types"] {
+        for diagnostic in [
+            "ERROR: disk full",
+            "src/main.c:4:5: error: incompatible types",
+        ] {
             let mut original = (1..=500)
                 .map(|i| format!("src/file.rs:{i}:ordinary match\n"))
                 .collect::<String>();
-            original.push_str(&format!("--\ncontext outside search format\n{diagnostic}\n"));
+            original.push_str(&format!(
+                "--\ncontext outside search format\n{diagnostic}\n"
+            ));
             let (view, count) = reinject_lost_failure_lines(&original, "[search summary]\n");
             assert_eq!(count, 1, "{diagnostic}");
             assert!(view.contains(diagnostic));
