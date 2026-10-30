@@ -464,3 +464,58 @@ fn secure_trust_registry_tightens_permissions() {
         0o600
     );
 }
+
+#[test]
+fn cycle_all_project_ne_touche_pas_codex_global() {
+    for preexisting in [false, true] {
+        let home = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let config = home.path().join(".codex/config.toml");
+        let content = "model = \"test\"\n[mcp_servers.lm_resizer]\ncommand = \"existing\"\n";
+        if preexisting {
+            std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+            std::fs::write(&config, content).unwrap();
+        }
+        for action in ["install", "uninstall"] {
+            let out = cli(
+                home.path(),
+                project.path(),
+                &[action, "--client", "all", "--scope", "project"],
+            );
+            assert!(out.status.success(), "{action}: {out:?}");
+            if preexisting {
+                assert_eq!(
+                    std::fs::read_to_string(&config).unwrap(),
+                    content,
+                    "{action}"
+                );
+            } else {
+                assert!(
+                    !config.exists(),
+                    "{action} a créé une configuration Codex globale"
+                );
+            }
+        }
+        assert!(files(project.path()).is_empty());
+    }
+}
+
+#[test]
+fn cycle_all_global_installe_codex_sans_toucher_au_projet() {
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    for action in ["install", "uninstall"] {
+        let out = cli(
+            home.path(),
+            project.path(),
+            &[action, "--client", "all", "--scope", "global"],
+        );
+        assert!(out.status.success(), "{action}: {out:?}");
+        assert!(files(project.path()).is_empty());
+        let config = std::fs::read_to_string(home.path().join(".codex/config.toml")).unwrap();
+        assert_eq!(
+            config.contains("[mcp_servers.lm_resizer]"),
+            action == "install"
+        );
+    }
+}

@@ -795,8 +795,8 @@ enum Commands {
         #[arg(long, default_value = "claude")]
         client: String,
         /// Installation scope: project or global. Codex is user-scoped:
-        /// `--client codex` requires `--scope global`, and `--client all` writes
-        /// Codex to `~/.codex/config.toml` even with `project`.
+        /// `--client codex` requires `--scope global`; `--client all` configures
+        /// Codex only with `--scope global`.
         #[arg(long, default_value = "project")]
         scope: String,
         /// Project directory for project-scoped config files.
@@ -812,8 +812,7 @@ enum Commands {
         #[arg(long, default_value = "claude")]
         client: String,
         /// Scope: project, global, or all (both). Codex is user-scoped: `--client codex` requires
-        /// `--scope global` or `all`, and `--client all` cleans `~/.codex/config.toml` even with
-        /// `project`.
+        /// `--scope global` or `all`; project scope leaves the global Codex config untouched.
         #[arg(long, default_value = "project")]
         scope: String,
         /// Project directory for project-scoped config files.
@@ -9815,7 +9814,9 @@ fn install_mcp(
                 ClientConfig::Claude,
                 &project_dir,
             )?;
-            install_codex("global", &exe_path, store.clone())?;
+            if scope == "global" {
+                install_codex("global", &exe_path, store.clone())?;
+            }
             install_json_mcp(
                 scope,
                 &exe_path,
@@ -9823,7 +9824,12 @@ fn install_mcp(
                 ClientConfig::Cursor,
                 &project_dir,
             )?;
-            install_json_mcp(scope, &exe_path, store, ClientConfig::VsCode, &project_dir)
+            if scope == "global" {
+                println!("VS Code MCP config is project-scoped only: nothing to install globally");
+                Ok(())
+            } else {
+                install_json_mcp(scope, &exe_path, store, ClientConfig::VsCode, &project_dir)
+            }
         }
         other => {
             anyhow::bail!("unsupported client '{other}'. Use claude, codex, cursor, vscode, or all")
