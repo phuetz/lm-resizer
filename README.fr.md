@@ -193,6 +193,8 @@ Les crochets d'agent (`lm-resizer init-native-hooks`, `lm-resizer install-hooks`
 
 Le crochet ne réécrit une commande que si c'est une commande simple. Avec `cd <dir> && …`, un tube comme `| tail`, une redirection ou `&&`, il laisse la ligne brute : rien n'est raccourci et rien ne casse. Les agents écrivent souvent `cd <dir> && cargo test 2>&1 | tail` ; pour profiter du crochet, demandez-leur de lancer une commande prise en charge, comme `cargo build` seul, depuis le dossier du projet.
 
+CCR (Compress-Cache-Retrieve) conserve du contenu récupérable par clé ; sa durée de vie par défaut est de 30 minutes. `bytes_saved` ne donne pas le solde net : les augmentations par commande sont ramenées à zéro ; soustrayez les octets comprimés des octets d’origine pour obtenir le solde signé.
+
 ## Statistiques de jetons reproductibles
 
 `lm-resizer stats --markdown` affiche les comptes exacts du texte avec le tokenizer existant **tiktoken-rs / o200k_base** (famille GPT-4o). Les JSON `exec`, `tool-output` et `compress` exposent `original_tokens`, `compressed_tokens`, le gain signé `tokens_saved`, `tokenizer` et `token_count_method: "exact"`. Le compte inclut les marqueurs de récupération finaux ; un gain négatif signifie davantage de jetons en sortie. Cet encodage de référence ne mesure ni le tokenizer de Claude/Llama ni une facture fournisseur.
@@ -295,7 +297,7 @@ lm-resizer uninstall-hooks --client all --project-dir .
 lm-resizer uninstall --client all --scope all --project-dir .
 ~~~
 
-   `--scope all` couvre les configurations du projet et les globales (`project` ou `global` seules fonctionnent aussi). Cette commande retire seulement l'entrée `lm-resizer` de `.mcp.json` et `.cursor/mcp.json` (clé `mcpServers`), de `.vscode/mcp.json` (clé `servers`) et la table `[mcp_servers.lm_resizer]` de `~/.codex/config.toml` (Codex est global même avec `project`) ; les autres serveurs restent, un fichier devenu vide est supprimé.
+   `--scope all` couvre les configurations du projet et les globales (`project` ou `global` seules fonctionnent aussi). Cette commande retire seulement l'entrée `lm-resizer` de `.mcp.json` et `.cursor/mcp.json` (clé `mcpServers`), de `.vscode/mcp.json` (clé `servers`) et la table `[mcp_servers.lm_resizer]` de `~/.codex/config.toml` (Codex est global même avec `project`) ; les autres serveurs et les fichiers JSON restent même vides, leur origine étant inconnue. La portée `project` ne modifie pas la configuration globale Codex.
 
 3. Les données enregistrées. Les archives de sortie brute, l'historique des commandes et la base CCR sont dans le dossier d'état : `~/lm-resizer` par défaut, ou `XDG_STATE_HOME`, `LOCALAPPDATA` ou `LM_RESIZER_STATE_DIR` s'ils sont définis. Supprimez les archives, puis le dossier :
 

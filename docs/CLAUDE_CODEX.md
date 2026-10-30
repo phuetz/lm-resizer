@@ -13,6 +13,8 @@ practical ways:
    that teaches the agent when to wrap, how to recover raw output, and how to
    report savings — copy the folder into your repo or your home skills dir
 
+Choose MCP for explicit tool calls, `install-hooks` for project instructions that guide an agent, and `init-native-hooks` for native event hooks where the client supports them. Native hook behavior depends on the client version.
+
 ## Install
 
 Follow the [README](../README.md) for the exact clone command, official Rustup setup and native build prerequisites. Its prebuilt installer is usable only after v0.2.7 is published. Once the repository is cloned and Rustup is on PATH, build and
@@ -45,14 +47,13 @@ lm-resizer install --client claude --scope project
 lm-resizer install --client codex --scope global
 ```
 
-For several clients at once (Claude, Cursor and VS Code use project config;
-Codex always uses user config, including with `--scope project`):
+For several project clients at once (Claude, Cursor and VS Code; this does not change Codex global configuration):
 
 ```bash
 lm-resizer install --client all --scope project --project-dir .
 ```
 
-Run the project commands from your repository directory (`.`), or replace `.` with its actual path. The Codex installer replaces an existing `[mcp_servers.lm_resizer]` table without a backup. Save your user configuration first. `--scope project` with `--client all` does not isolate Codex configuration to the repository.
+Run the project commands from your repository directory (`.`), or replace `.` with its actual path. The Codex installer replaces an existing `[mcp_servers.lm_resizer]` table without a backup. Save your user configuration first. `--scope project` with `--client all` does not change Codex global configuration.
 
 Check the environment:
 
