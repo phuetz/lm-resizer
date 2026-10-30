@@ -241,6 +241,7 @@ fn uninstall_with_scope_all_removes_project_and_global_entries() {
     for (client, scope) in [
         ("claude", "global"),
         ("cursor", "global"),
+        ("codex", "global"),
         ("all", "project"),
     ] {
         let out = cli(
