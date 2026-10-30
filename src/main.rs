@@ -4728,79 +4728,152 @@ fn shell_arg(value: &str) -> String {
     }
 }
 
-/// Protect application-specific configuration directories. Do not change the
-/// permissions of a project root or the user's home directory.
-fn secure_private_config_dir(dir: &Path, create: bool) -> std::io::Result<()> {
-    if create {
-        create_private_dir_all(dir)?;
-    }
+/// Keep the checked parent directory open throughout each configuration operation.
+struct SecureConfigTarget {
+    path: PathBuf,
     #[cfg(unix)]
-    {
-        use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
-        let file = match std::fs::OpenOptions::new()
-            .read(true)
-            .custom_flags(
-                (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::DIRECTORY).bits() as i32,
-            )
-            .open(dir)
-        {
-            Ok(file) => file,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound && !create => return Ok(()),
-            Err(error) => return Err(error),
-        };
-        let metadata = file.metadata()?;
-        if metadata.uid() != rustix::process::geteuid().as_raw() {
-            return Err(refused_state_file(dir, "appartient à un autre compte"));
-        }
-        if metadata.mode() & 0o077 != 0 {
-            file.set_permissions(std::fs::Permissions::from_mode(0o700))?;
-        }
-        Ok(())
-    }
-    #[cfg(not(unix))]
-    {
-        match std::fs::symlink_metadata(dir) {
-            Ok(metadata) if metadata.file_type().is_dir() => Ok(()),
-            Ok(_) => Err(std::io::Error::new(
-                std::io::ErrorKind::PermissionDenied,
-                "configuration directory is not a directory",
-            )),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound && !create => Ok(()),
-            Err(error) => Err(error),
-        }
-    }
+    dir: std::fs::File,
+    #[cfg(unix)]
+    name: std::ffi::OsString,
 }
 
-/// Open an existing configuration without following its final symlink. Validate
-/// and tighten permissions on the opened descriptor before reading it.
-fn read_secure_config(path: &Path) -> std::io::Result<Option<String>> {
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(
-            (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK).bits() as i32,
-        );
+impl SecureConfigTarget {
+    fn open(path: &Path, create: bool, private_dir: bool) -> std::io::Result<Option<Self>> {
+        let parent = path.parent().ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "config has no parent")
+        })?;
+        if create {
+            create_private_dir_all(parent)?;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+            let dir = match std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(
+                    (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::DIRECTORY).bits() as i32,
+                )
+                .open(parent)
+            {
+                Ok(dir) => dir,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound && !create => {
+                    return Ok(None)
+                }
+                Err(error) => return Err(error),
+            };
+            if private_dir {
+                let metadata = dir.metadata()?;
+                if metadata.uid() != rustix::process::geteuid().as_raw() {
+                    return Err(refused_state_file(parent, "appartient à un autre compte"));
+                }
+                if metadata.mode() & 0o077 != 0 {
+                    dir.set_permissions(std::fs::Permissions::from_mode(0o700))?;
+                }
+            }
+            let name = path
+                .file_name()
+                .ok_or_else(|| {
+                    std::io::Error::new(std::io::ErrorKind::InvalidInput, "config has no filename")
+                })?
+                .to_os_string();
+            Ok(Some(Self {
+                path: path.to_path_buf(),
+                dir,
+                name,
+            }))
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = private_dir;
+            match std::fs::symlink_metadata(parent) {
+                Ok(meta) if meta.file_type().is_dir() => Ok(Some(Self {
+                    path: path.to_path_buf(),
+                })),
+                Ok(_) => Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "configuration directory is not a directory",
+                )),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound && !create => Ok(None),
+                Err(error) => Err(error),
+            }
+        }
     }
-    let mut file = match options.open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error),
-    };
-    #[cfg(unix)]
-    refuse_unless_private(&file, path, LooseMode::Tighten)?;
-    let mut content = String::new();
-    file.read_to_string(&mut content)?;
-    Ok(Some(content))
+
+    fn read(&self) -> std::io::Result<Option<String>> {
+        #[cfg(unix)]
+        let file = {
+            use rustix::fs::{openat, Mode, OFlags};
+            let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+            match openat(&self.dir, self.name.as_os_str(), flags, Mode::empty()) {
+                Ok(fd) => std::fs::File::from(fd),
+                Err(rustix::io::Errno::NOENT) => return Ok(None),
+                Err(error) => return Err(refused_open(&self.path, error.into())),
+            }
+        };
+        #[cfg(not(unix))]
+        let file = match std::fs::File::open(&self.path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        #[cfg(unix)]
+        refuse_unless_private(&file, &self.path, LooseMode::Tighten)?;
+        let mut content = String::new();
+        let mut file = file;
+        file.read_to_string(&mut content)?;
+        Ok(Some(content))
+    }
+
+    fn write(&self, bytes: &[u8]) -> std::io::Result<()> {
+        #[cfg(unix)]
+        {
+            use rustix::fs::{openat, Mode, OFlags};
+            let flags = OFlags::WRONLY
+                | OFlags::CREATE
+                | OFlags::NOFOLLOW
+                | OFlags::NONBLOCK
+                | OFlags::CLOEXEC;
+            let fd = openat(
+                &self.dir,
+                self.name.as_os_str(),
+                flags,
+                Mode::from_bits_truncate(0o600),
+            )
+            .map_err(|error| refused_open(&self.path, error.into()))?;
+            let mut file = std::fs::File::from(fd);
+            refuse_unless_private(&file, &self.path, LooseMode::Tighten)?;
+            file.set_len(0)?;
+            file.write_all(bytes)
+        }
+        #[cfg(not(unix))]
+        {
+            write_private_state(&self.path, bytes)
+        }
+    }
+
+    fn remove(&self) -> std::io::Result<()> {
+        #[cfg(unix)]
+        {
+            rustix::fs::unlinkat(
+                &self.dir,
+                self.name.as_os_str(),
+                rustix::fs::AtFlags::empty(),
+            )
+            .map_err(Into::into)
+        }
+        #[cfg(not(unix))]
+        {
+            std::fs::remove_file(&self.path)
+        }
+    }
 }
 
 fn load_trusted_filter_records() -> Result<Vec<TrustedFilterRecord>> {
     let path = trusted_filters_path()?;
-    if let Some(parent) = path.parent() {
-        secure_private_config_dir(parent, false)?;
-    }
-    let Some(content) = read_secure_config(&path)? else {
+    let Some(target) = SecureConfigTarget::open(&path, false, true)? else {
+        return Ok(Vec::new());
+    };
+    let Some(content) = target.read()? else {
         return Ok(Vec::new());
     };
     Ok(serde_json::from_str(&content).unwrap_or_default())
@@ -4808,7 +4881,9 @@ fn load_trusted_filter_records() -> Result<Vec<TrustedFilterRecord>> {
 
 fn save_trusted_filter_records(records: &[TrustedFilterRecord]) -> Result<()> {
     let path = trusted_filters_path()?;
-    write_private_config_atomic(&path, serde_json::to_string_pretty(records)?.as_bytes())
+    let target = SecureConfigTarget::open(&path, true, true)?.expect("created parent");
+    target.write(serde_json::to_string_pretty(records)?.as_bytes())?;
+    Ok(())
 }
 
 fn secure_config_target(path: &Path) -> Result<()> {
@@ -9802,17 +9877,12 @@ fn uninstall_mcp(client: &str, scope: &str, project_dir: Option<PathBuf>) -> Res
 
 fn uninstall_json_mcp(scope: &str, client: ClientConfig, project_dir: &Path) -> Result<()> {
     let config_path = client.path(scope, project_dir)?;
-    if !matches!(client, ClientConfig::Claude) {
-        if let Some(parent) = config_path.parent() {
-            secure_private_config_dir(parent, false)?;
-        }
-    }
-    let Some(content) = read_secure_config(&config_path)? else {
-        println!(
-            "No {} MCP config at {}",
-            client.name(),
-            config_path.display()
-        );
+    let Some(target) =
+        SecureConfigTarget::open(&config_path, false, !matches!(client, ClientConfig::Claude))?
+    else {
+        return Ok(());
+    };
+    let Some(content) = target.read()? else {
         return Ok(());
     };
     let mut config: Value = serde_json::from_str(&content)
@@ -9841,15 +9911,9 @@ fn uninstall_json_mcp(scope: &str, client: ClientConfig, project_dir: &Path) -> 
         }
     }
     if config.as_object().is_some_and(serde_json::Map::is_empty) {
-        std::fs::remove_file(&config_path)?;
-        if let Some(parent) = config_path.parent().filter(|dir| dir != &project_dir) {
-            let _ = std::fs::remove_dir(parent);
-        }
+        target.remove()?;
     } else {
-        write_private_state(
-            &config_path,
-            serde_json::to_string_pretty(&config)?.as_bytes(),
-        )?;
+        target.write(serde_json::to_string_pretty(&config)?.as_bytes())?;
     }
     println!(
         "Removed {} MCP server from {}",
@@ -9924,14 +9988,10 @@ fn install_json_mcp(
     project_dir: &Path,
 ) -> Result<()> {
     let config_path = client.path(scope, project_dir)?;
-    if let Some(parent) = config_path.parent() {
-        if matches!(client, ClientConfig::Claude) {
-            create_private_dir_all(parent)?;
-        } else {
-            secure_private_config_dir(parent, true)?;
-        }
-    }
-    let mut config: Value = match read_secure_config(&config_path)? {
+    let target =
+        SecureConfigTarget::open(&config_path, true, !matches!(client, ClientConfig::Claude))?
+            .expect("created parent");
+    let mut config: Value = match target.read()? {
         Some(content) => serde_json::from_str(&content)?,
         None => json!({}),
     };
@@ -9947,10 +10007,7 @@ fn install_json_mcp(
         server["type"] = json!("stdio");
     }
     config[root_key]["lm-resizer"] = server;
-    write_private_state(
-        &config_path,
-        serde_json::to_string_pretty(&config)?.as_bytes(),
-    )?;
+    target.write(serde_json::to_string_pretty(&config)?.as_bytes())?;
     println!(
         "Configured {} MCP server at {}",
         client.name(),
@@ -15159,6 +15216,35 @@ Successfully tagged localhost/app:latest\n";
         let output = command.output().unwrap();
         let text = String::from_utf8_lossy(&output.stdout);
         assert!(text.contains("http://127.0.0.1:8787/v1"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn configuration_reste_ancree_au_repertoire_controle() {
+        use std::os::unix::fs::symlink;
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("config");
+        let moved = temp.path().join("ancien");
+        let other = temp.path().join("autre");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::create_dir(&other).unwrap();
+        std::fs::write(dir.join("config.json"), "original").unwrap();
+        std::fs::write(other.join("config.json"), "substitution").unwrap();
+        let target = SecureConfigTarget::open(&dir.join("config.json"), false, true)
+            .unwrap()
+            .unwrap();
+        std::fs::rename(&dir, &moved).unwrap();
+        symlink(&other, &dir).unwrap();
+        assert_eq!(target.read().unwrap().unwrap(), "original");
+        target.write(b"modifie").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(moved.join("config.json")).unwrap(),
+            "modifie"
+        );
+        assert_eq!(
+            std::fs::read_to_string(other.join("config.json")).unwrap(),
+            "substitution"
+        );
     }
 
     #[test]
