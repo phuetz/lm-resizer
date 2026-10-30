@@ -158,3 +158,108 @@ fn historical_mobile_aggregate_is_signed() {
     assert_eq!(h["compressed_bytes"], 9423);
     assert_eq!(h["bytes_saved"], -37);
 }
+
+#[test]
+fn failed_exec_returns_original_and_preserves_status_in_both_paths() {
+    for flags in [&["--json"][..], &["--raw-on-failure", "--json"][..]] {
+        let state = tempfile::tempdir().unwrap();
+        let mut args = vec!["exec"];
+        args.extend_from_slice(flags);
+        args.extend_from_slice(&["--", "sh", "-c", "echo out; echo err >&2; exit 3"]);
+        let out = cli(state.path(), &args);
+        assert_eq!(out.status.code(), Some(3));
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        let expected = if flags.len() == 1 {
+            "out\nerr\n"
+        } else {
+            "out\n\n[stderr]\nerr\n"
+        };
+        assert_eq!(report["output"], expected);
+        assert_eq!(report["original_bytes"], report["compressed_bytes"]);
+        assert_eq!(report["bytes_saved"], 0);
+        assert!(report["compression_steps"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("passthrough_larger")));
+        let history = std::fs::read_to_string(state.path().join("exec-history.jsonl")).unwrap();
+        let row: Value = serde_json::from_str(history.trim()).unwrap();
+        assert_eq!(row["bytes_saved"], 0);
+        assert_eq!(row["passthrough_larger"], true);
+        assert_eq!(stats(state.path())["exec_history"]["passthrough_larger"], 1);
+    }
+}
+
+#[test]
+fn tool_output_individual_and_history_bytes_saved_can_be_negative() {
+    let state = tempfile::tempdir().unwrap();
+    let input = state.path().join("input");
+    fs::write(&input, "oops\n").unwrap();
+    let out = cli(
+        state.path(),
+        &[
+            "tool-output",
+            "--json",
+            "--command",
+            "unknown",
+            "--exit-code",
+            "3",
+            "--input",
+            input.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(out.status.code(), Some(3));
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let delta =
+        report["original_bytes"].as_i64().unwrap() - report["compressed_bytes"].as_i64().unwrap();
+    assert!(delta < 0);
+    assert_eq!(report["bytes_saved"], delta);
+    let history = fs::read_to_string(state.path().join("exec-history.jsonl")).unwrap();
+    let row: Value = serde_json::from_str(history.trim()).unwrap();
+    assert_eq!(row["bytes_saved"], delta);
+    assert_eq!(stats(state.path())["exec_history"]["bytes_saved"], delta);
+}
+
+#[test]
+fn streamed_passthrough_does_not_repeat_the_original() {
+    let state = tempfile::tempdir().unwrap();
+    let out = cli(
+        state.path(),
+        &[
+            "exec",
+            "--stream",
+            "--",
+            "sh",
+            "-c",
+            "printf out; printf err >&2; exit 3",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(3));
+    assert_eq!(out.stdout, b"out");
+    assert_eq!(out.stderr, b"err");
+    assert_eq!(stats(state.path())["exec_history"]["passthrough_larger"], 1);
+}
+
+#[test]
+fn non_utf8_exec_reports_signed_expansion_and_archives_exact_bytes() {
+    let state = tempfile::tempdir().unwrap();
+    let out = cli(
+        state.path(),
+        &["exec", "--json", "--", "sh", "-c", "printf '\\377'"],
+    );
+    assert!(out.status.success());
+    let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let delta =
+        report["original_bytes"].as_i64().unwrap() - report["compressed_bytes"].as_i64().unwrap();
+    assert!(delta < 0);
+    assert_eq!(report["bytes_saved"], delta);
+    let history = fs::read_to_string(state.path().join("exec-history.jsonl")).unwrap();
+    let row: Value = serde_json::from_str(history.trim()).unwrap();
+    assert_eq!(row["bytes_saved"], delta);
+    let hint = report["tee_hint"].as_str().unwrap();
+    let id = hint
+        .strip_prefix("[raw: ")
+        .unwrap()
+        .strip_suffix(']')
+        .unwrap();
+    assert_eq!(cli(state.path(), &["tee", "read", id]).stdout, [0xff]);
+}

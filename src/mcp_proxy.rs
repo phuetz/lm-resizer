@@ -222,7 +222,7 @@ pub fn compress_tool_call_result(
         if candidate.len() < text.len() {
             let original_bytes = text.len();
             let compressed_bytes = candidate.len();
-            let bytes_saved = original_bytes.saturating_sub(compressed_bytes);
+            let bytes_saved = crate::signed_byte_savings(original_bytes, compressed_bytes);
 
             let tokens = TokenCounts::measure(text, &candidate);
             *text_val = Value::String(candidate);

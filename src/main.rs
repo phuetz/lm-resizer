@@ -1018,7 +1018,7 @@ struct ExecReport {
     original_bytes: usize,
     filtered_bytes: usize,
     compressed_bytes: usize,
-    bytes_saved: usize,
+    bytes_saved: i64,
     compression_steps: Vec<String>,
     cache_keys: Vec<String>,
     tee_hint: Option<String>,
@@ -1061,7 +1061,7 @@ struct ExecHistoryRecord {
     original_bytes: usize,
     filtered_bytes: usize,
     compressed_bytes: usize,
-    bytes_saved: usize,
+    bytes_saved: i64,
     passthrough_larger: bool,
     duration_ms: u128,
 }
@@ -1913,7 +1913,12 @@ async fn run(cli: Cli) -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else if !stream {
                 print!("{}", report.output);
-            } else if !report.output.is_empty() {
+            } else if !report.output.is_empty()
+                && !report
+                    .compression_steps
+                    .iter()
+                    .any(|step| step == "passthrough_larger")
+            {
                 eprintln!("\n[lm-resizer filtered output]\n{}", report.output);
             }
             if exit_code != 0 {
@@ -3229,6 +3234,7 @@ fn run_inspected_command(
     let started = Instant::now();
     let captured = command_capture::run(command)?;
     let raw = display_captured_bytes(&captured.raw);
+    let has_launch_error = captured.launch_error.is_some();
     let (filter, mut output) = if let Some(error) = captured.launch_error {
         let view = if matches!(mode, Some(inspection_views::Mode::Raw)) {
             error
@@ -3291,7 +3297,7 @@ fn run_inspected_command(
     } else {
         drop_unrecoverable_json_view(&mut output, &raw, captured.code);
     }
-    if captured.code == 0 && output != raw && output.len() >= raw.len() {
+    if mode.is_none() && !has_launch_error && output != raw && output.len() >= raw.len() {
         output = raw.clone();
         compression_steps = vec!["passthrough_larger".to_string()];
         cache_keys.clear();
@@ -3305,7 +3311,7 @@ fn run_inspected_command(
         original_bytes: captured.raw.len(),
         filtered_bytes,
         compressed_bytes: output.len(),
-        bytes_saved: captured.raw.len().saturating_sub(output.len()),
+        bytes_saved: signed_byte_savings(captured.raw.len(), output.len()),
         compression_steps,
         cache_keys,
         tee_hint,
@@ -3450,7 +3456,7 @@ fn run_exec_command(
     }
     prepend_failure_status(&mut final_output, exit_code);
 
-    if exit_code == 0 && final_output != raw && final_output.len() >= raw.len() {
+    if !failed_to_launch && final_output != raw && final_output.len() >= raw.len() {
         final_output = raw.clone();
         compressed.steps_applied = vec!["passthrough_larger".to_string()];
         compressed.cache_keys.clear();
@@ -3466,7 +3472,7 @@ fn run_exec_command(
         original_bytes: view_bytes.len(),
         filtered_bytes: filtered.len(),
         compressed_bytes: final_output.len(),
-        bytes_saved: view_bytes.len().saturating_sub(final_output.len()),
+        bytes_saved: signed_byte_savings(view_bytes.len(), final_output.len()),
         compression_steps: compressed.steps_applied,
         cache_keys: compressed.cache_keys,
         tee_hint,
@@ -3561,7 +3567,7 @@ fn process_captured_output(
         original_bytes: raw.len(),
         filtered_bytes: filtered.len(),
         compressed_bytes: output.len(),
-        bytes_saved: raw.len().saturating_sub(output.len()),
+        bytes_saved: signed_byte_savings(raw.len(), output.len()),
         compression_steps: steps,
         cache_keys: keys,
         tee_hint: None,
@@ -3580,6 +3586,10 @@ fn process_exit_code(code: i32) -> i32 {
         0 => 1,
         low => low,
     }
+}
+
+fn signed_byte_savings(original: usize, compressed: usize) -> i64 {
+    (original as i128 - compressed as i128).clamp(i64::MIN as i128, i64::MAX as i128) as i64
 }
 
 fn prepend_failure_status(output: &mut String, exit_code: i32) {
@@ -5932,7 +5942,7 @@ fn attach_report_recovery(raw: &str, report: &mut ExecReport) -> Result<()> {
     }
     report.tokens = TokenCounts::measure(raw, &report.output);
     report.compressed_bytes = report.output.len();
-    report.bytes_saved = raw.len().saturating_sub(report.output.len());
+    report.bytes_saved = signed_byte_savings(raw.len(), report.output.len());
     Ok(())
 }
 
@@ -6857,7 +6867,7 @@ fn run_native_hook(client: &str, event: &str) -> NativeHookRunReport {
                 original_bytes: output.len(),
                 filtered_bytes: filtered.len(),
                 compressed_bytes: compressed.compressed_bytes,
-                bytes_saved: output.len().saturating_sub(compressed.compressed_bytes),
+                bytes_saved: signed_byte_savings(output.len(), compressed.compressed_bytes),
                 compression_steps: compressed.steps_applied,
                 cache_keys: compressed.cache_keys,
                 tee_hint: None,
@@ -6870,7 +6880,7 @@ fn run_native_hook(client: &str, event: &str) -> NativeHookRunReport {
         Ok(exec_report) => {
             report.recorded = true;
             report.filter = Some(exec_report.filter);
-            report.bytes_saved = exec_report.bytes_saved;
+            report.bytes_saved = exec_report.bytes_saved.max(0) as usize;
         }
         Err(err) => {
             report.error = Some(err.to_string());
