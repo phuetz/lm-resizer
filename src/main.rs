@@ -8208,7 +8208,7 @@ For argv-style command calls:
 For a full shell line:
 
 ```bash
-.lm-resizer/hooks/rewrite.sh "cargo test && git status"
+.lm-resizer/hooks/rewrite.sh "cargo build && git status"
 ```
 
 If the helper returns a command beginning with `lm-resizer exec --`, run that
@@ -8216,7 +8216,7 @@ returned command instead of the original. If it returns the original command,
 run the original command.
 
 Useful target command families include `git`, `cargo`, `rg`/`grep`, listings,
-Terraform/OpenTofu, Docker/Podman, `tsc`, and `pytest`.
+Terraform/OpenTofu, Docker/Podman, and `tsc`.
 
 Do not use lm-resizer when stdout or stderr is redirected, piped (including `| tee`),
 captured by `$(...)` or backticks, fed by a here-document, or when the command is
@@ -8442,7 +8442,7 @@ fn hook_instruction_block() -> String {
 Before running noisy shell commands, ask the local helper how to rewrite them:
 
 ```bash
-.lm-resizer/hooks/rewrite.sh "cargo test && git status"
+.lm-resizer/hooks/rewrite.sh "cargo build && git status"
 ```
 
 If the helper returns a command beginning with `lm-resizer exec --`, run that
@@ -8450,7 +8450,7 @@ returned command instead of the original. If it returns the original command,
 run the original command.
 
 Use this for command families such as `git`, `cargo`, `rg`/`grep`, listings,
-Terraform/OpenTofu, package installs, Go, .NET, Python linters, JS test/build
+Terraform/OpenTofu, package installs, Go, .NET, Python linters, JS build
 tools, Docker/Podman, Kubernetes, and AWS CLI.
 
 {HOOK_BLOCK_END}
@@ -15845,6 +15845,16 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
             with_warning,
         );
         assert!(filtered.contains("warning: unused variable"));
+    }
+
+    #[test]
+    fn generated_hook_guidance_excludes_test_runners() {
+        for text in [hook_agent_rules(), hook_instruction_block()] {
+            assert!(text.contains("cargo build && git status"));
+            assert!(!text.contains("cargo test"));
+            assert!(!text.contains("pytest"));
+            assert!(!text.contains("JS test/build"));
+        }
     }
 
     #[test]
