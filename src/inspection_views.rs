@@ -315,12 +315,23 @@ pub fn summarize(mode: Mode, raw: &str, exit: i32) -> String {
             keep[i] = true;
         }
     }
-    let candidate = lines
-        .iter()
-        .zip(keep)
-        .filter_map(|(line, selected)| selected.then_some(*line))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let mut selected_lines = Vec::new();
+    let mut omitted = 0;
+    for (line, selected) in lines.iter().zip(keep) {
+        if selected {
+            if omitted > 0 {
+                selected_lines.push(format!("[+{omitted} lines omitted]"));
+                omitted = 0;
+            }
+            selected_lines.push((*line).to_string());
+        } else {
+            omitted += 1;
+        }
+    }
+    if omitted > 0 {
+        selected_lines.push(format!("[+{omitted} lines omitted]"));
+    }
+    let candidate = selected_lines.join("\n");
     let short_http =
         lines.len() <= 20 && raw.len() <= 2048 && plain.iter().any(|line| http_status(line));
     let body = if short_http
@@ -331,7 +342,7 @@ pub fn summarize(mode: Mode, raw: &str, exit: i32) -> String {
     } else {
         format!("{candidate}\n")
     };
-    if exit != 0 && !failure_verdict(&body) {
+    if exit != 0 {
         format!("[FAIL] Command failed (exit code: {exit})\n{body}")
     } else {
         body
@@ -697,6 +708,22 @@ mod tests {
         );
     }
     #[test]
+    fn reduced_inspections_mark_every_omission_and_failure_status() {
+        let raw = format!(
+            "{}error: broken\ncontext\n{}test result: FAILED\n",
+            "ordinary progress\n".repeat(30),
+            "more progress\n".repeat(30)
+        );
+        for mode in [Mode::Errors, Mode::Tests, Mode::Summary] {
+            let out = summarize(mode, &raw, 7);
+            assert!(
+                out.starts_with("[FAIL] Command failed (exit code: 7)"),
+                "{out}"
+            );
+            assert!(out.contains(" lines omitted]"), "{out}");
+        }
+    }
+    #[test]
     fn generic_failure_keeps_its_paragraph_and_status() {
         let raw="progress successful\n\nERROR invoice failed\nExpected 42, got 43\n\ncompleted progress\n";
         let out = summarize(Mode::Errors, raw, 7);
@@ -708,7 +735,7 @@ mod tests {
         );
     }
     #[test]
-    fn failed_test_verdict_uses_process_exit_code_without_extra_line() {
+    fn failed_test_verdict_includes_process_exit_code() {
         for raw in [
             "Pytest: 0 passed, 1 failed\nFailures:\n1. [FAIL] invoice\n",
             "test result: FAILED. 0 passed; 1 failed; 0 ignored\n",
@@ -716,7 +743,10 @@ mod tests {
             "sh: 1: hereby: not found\n",
         ] {
             assert!(failure_verdict(raw));
-            assert_eq!(summarize(Mode::Tests, raw, 1), raw);
+            assert_eq!(
+                summarize(Mode::Tests, raw, 1),
+                format!("[FAIL] Command failed (exit code: 1)\n{raw}")
+            );
         }
         assert!(!failure_verdict("Tests: 0 failed, 2 passed\n"));
         assert!(summarize(Mode::Tests, "all tests passed\n", 3)
@@ -1089,8 +1119,9 @@ mod tests {
     #[test]
     fn generic_error_blocks_keep_indented_continuations_until_second_blank() {
         let raw = format!(
-            "error: invalid value\n{}\n  help: inspect it\n\n\n  unrelated tail\n",
-            "  context without a keyword\n".repeat(8)
+            "error: invalid value\n{}\n  help: inspect it\n\n\n{}",
+            "  context without a keyword\n".repeat(8),
+            "  unrelated tail\n".repeat(20)
         );
         let out = summarize(Mode::Errors, &raw, 1);
         assert!(out.contains("  help: inspect it"));
