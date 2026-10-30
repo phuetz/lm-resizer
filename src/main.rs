@@ -4850,21 +4850,7 @@ impl SecureConfigTarget {
         }
     }
 
-    fn remove(&self) -> std::io::Result<()> {
-        #[cfg(unix)]
-        {
-            rustix::fs::unlinkat(
-                &self.dir,
-                self.name.as_os_str(),
-                rustix::fs::AtFlags::empty(),
-            )
-            .map_err(Into::into)
-        }
-        #[cfg(not(unix))]
-        {
-            std::fs::remove_file(&self.path)
-        }
-    }
+
 }
 
 fn load_trusted_filter_records() -> Result<Vec<TrustedFilterRecord>> {
@@ -9916,11 +9902,8 @@ fn uninstall_json_mcp(scope: &str, client: ClientConfig, project_dir: &Path) -> 
             map.remove(root_key);
         }
     }
-    if config.as_object().is_some_and(serde_json::Map::is_empty) {
-        target.remove()?;
-    } else {
-        target.write(serde_json::to_string_pretty(&config)?.as_bytes())?;
-    }
+    // Origin is unknown: retain even an empty config rather than delete a user's file.
+    target.write(serde_json::to_string_pretty(&config)?.as_bytes())?;
     println!(
         "Removed {} MCP server from {}",
         client.name(),

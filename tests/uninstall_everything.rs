@@ -117,7 +117,10 @@ fn uninstall_all_removes_every_native_hook_and_every_mcp_entry() {
 
     // Seuls restent le fichier d'autrui, réduit à son contenu d'origine, et la config Codex sans
     // la table lm-resizer.
-    assert_eq!(files(project), vec![".mcp.json".to_string()]);
+    assert_eq!(
+        files(project),
+        vec![".cursor/mcp.json", ".mcp.json", ".vscode/mcp.json"]
+    );
     let mcp: Value =
         serde_json::from_str(&std::fs::read_to_string(project.join(".mcp.json")).unwrap()).unwrap();
     assert_eq!(
@@ -146,7 +149,10 @@ fn uninstall_all_removes_every_native_hook_and_every_mcp_entry() {
         ],
     );
     assert!(again.status.success(), "{again:?}");
-    assert_eq!(files(project), vec![".mcp.json".to_string()]);
+    assert_eq!(
+        files(project),
+        vec![".cursor/mcp.json", ".mcp.json", ".vscode/mcp.json"]
+    );
 }
 
 /// Une configuration de crochet modifiée à la main n'est pas retirée (la règle d'origine reste).
@@ -280,7 +286,17 @@ fn uninstall_with_scope_all_removes_project_and_global_entries() {
             .filter(|path| !path.starts_with("state"))
             .map(|path| format!("~/{path}")),
     );
-    assert_eq!(left, vec!["~/.codex/config.toml"]);
+    assert_eq!(
+        left,
+        vec![
+            ".cursor/mcp.json",
+            ".mcp.json",
+            ".vscode/mcp.json",
+            "~/.codex/config.toml",
+            "~/.cursor/mcp.json",
+            "~/.mcp.json"
+        ]
+    );
     assert_eq!(
         std::fs::read_to_string(home.join(".codex/config.toml")).unwrap(),
         ""
@@ -497,7 +513,16 @@ fn cycle_all_project_ne_touche_pas_codex_global() {
                 );
             }
         }
-        assert!(files(project.path()).is_empty());
+        assert_eq!(
+            files(project.path()),
+            vec![".cursor/mcp.json", ".mcp.json", ".vscode/mcp.json"]
+        );
+        for path in files(project.path()) {
+            let value: Value =
+                serde_json::from_str(&std::fs::read_to_string(project.path().join(path)).unwrap())
+                    .unwrap();
+            assert_eq!(value, json!({}));
+        }
     }
 }
 
@@ -519,4 +544,30 @@ fn cycle_all_global_installe_codex_sans_toucher_au_projet() {
             action == "install"
         );
     }
+}
+
+#[test]
+fn uninstall_preserves_preexisting_mcp_file_after_removing_our_server() {
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let path = project.path().join(".mcp.json");
+    std::fs::write(
+        &path,
+        r#"{"mcpServers":{"lm-resizer":{"command":"lm-resizer"}}}"#,
+    )
+    .unwrap();
+    let result = cli(
+        home.path(),
+        project.path(),
+        &["uninstall", "--client", "claude", "--scope", "project"],
+    );
+    assert!(result.status.success(), "{result:?}");
+    let value: Value = serde_json::from_str(
+        &std::fs::read_to_string(&path).expect("fichier utilisateur supprimé"),
+    )
+    .unwrap();
+    assert!(value
+        .get("mcpServers")
+        .and_then(Value::as_object)
+        .is_none_or(|servers| !servers.contains_key("lm-resizer")));
 }
