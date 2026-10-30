@@ -34,6 +34,11 @@ fn files(dir: &Path) -> Vec<String> {
     out
 }
 
+fn assert_empty_json_config(path: &Path) {
+    let value: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(value, json!({}), "{}", path.display());
+}
+
 #[test]
 fn uninstall_preserves_user_owned_empty_mcp_file() {
     let home = tempfile::tempdir().unwrap();
@@ -325,6 +330,15 @@ fn uninstall_with_scope_all_removes_project_and_global_entries() {
         std::fs::read_to_string(home.join(".codex/config.toml")).unwrap(),
         ""
     );
+    for path in [
+        project.join(".mcp.json"),
+        project.join(".cursor/mcp.json"),
+        project.join(".vscode/mcp.json"),
+        home.join(".mcp.json"),
+        home.join(".cursor/mcp.json"),
+    ] {
+        assert_empty_json_config(&path);
+    }
 }
 
 /// Revue DeepSeek du 10 octobre : `uninstall-hooks` annonçait « Removed 0 lm-resizer hook
@@ -541,6 +555,9 @@ fn cycle_all_project_ne_touche_pas_codex_global() {
             files(project.path()),
             vec![".cursor/mcp.json", ".mcp.json", ".vscode/mcp.json"]
         );
+        for path in [".mcp.json", ".cursor/mcp.json", ".vscode/mcp.json"] {
+            assert_empty_json_config(&project.path().join(path));
+        }
     }
 }
 

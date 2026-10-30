@@ -1,11 +1,20 @@
 import subprocess, sys, tempfile, os, re
 rev = sys.argv[1] if len(sys.argv) > 1 else "WORKTREE"
-files = ["SECURITY.md","docs/index.html","docs/CLAUDE_CODEX.md","docs/FAQ.md","docs/FAQ.fr.md","docs/SOCIAL_POSTS.md"]
+files = ["SECURITY.md","docs/index.html","docs/CLAUDE_CODEX.md","docs/FAQ.md","docs/FAQ.fr.md","docs/SOCIAL_POSTS.md", "README.fr.md"]
 base = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 def get(f):
     return open(os.path.join(base,f), encoding="utf-8").read() if rev == "WORKTREE" else subprocess.run(["git","-C",base,"show",f"{rev}:{f}"],capture_output=True,text=True,check=True).stdout
 texts = {f:get(f) for f in files}
 errs=[]
+# La désinstallation et les intégrations françaises doivent décrire la réalité.
+fr = texts["README.fr.md"]
+for phrase in ["un fichier devenu vide est supprimé", "Codex est global même avec `project`", "Les crochets d'agent (`lm-resizer init-native-hooks`, `lm-resizer install-hooks`) réécrivent"]:
+    if phrase in fr: errs.append("README.fr.md: affirmation périmée : " + phrase)
+for f in ["README.fr.md", "docs/FAQ.fr.md"]:
+    text = texts[f]
+    if "CCR (Compress-Cache-Retrieve)" not in text or text.find("CCR") != text.find("CCR (Compress-Cache-Retrieve)"):
+        errs.append(f + ": CCR non défini dès sa première mention")
+if "contenu préexistant" not in fr: errs.append("README.fr.md: restauration du contenu préexistant absente")
 # 1. SECURITY.md ne dit plus que l'echec garde la vue reduite, et dit le brut succes+echec
 s=texts["SECURITY.md"]
 if "A failing run keeps the reduced view" in s: errs.append("SECURITY.md: ancienne phrase 'failing run keeps the reduced view'")

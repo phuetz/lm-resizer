@@ -187,9 +187,11 @@ lm-resizer install --client all --scope project
 
 Cette commande écrit les fichiers du projet ; la configuration Codex est globale et reste intacte avec cette portée. Gemini CLI n'est pas couvert par `install` : utilisez `lm-resizer init --client gemini --project-dir .` ([guide des hooks d'agents](docs/AGENT_HOOKS.md)).
 
+MCP expose des outils à un client compatible. `install-hooks` ajoute des consignes dans AGENTS.md ou CLAUDE.md et des scripts que l’agent peut suivre ; `init-native-hooks` installe des crochets natifs automatiques pour les clients pris en charge. Les deux approches sont facultatives.
+
 ### Crochets et permissions
 
-Les crochets d'agent (`lm-resizer init-native-hooks`, `lm-resizer install-hooks`) réécrivent une commande Bash prise en charge en `lm-resizer exec -- <command>`. Pour Claude Code le crochet ne fait que réécrire : il n'accorde aucune permission, donc Claude Code demande l'accord pour la commande réécrite comme pour toute autre (vérifié sur Claude Code 2.1.294). Seul Codex exige que le crochet réponde `permissionDecision: allow`. Pour Cursor le crochet répond `permission: "ask"`, jamais `allow` ; Cursor documente `ask` comme non appliqué pour `preToolUse`, son effet n'y est donc pas vérifié. La commande réécrite ne correspond plus à une règle de permission écrite pour l'original : **une règle `deny` comme `Bash(cargo build)` n'arrête pas `lm-resizer exec -- cargo build`**. Ajoutez aussi une règle deny pour la forme enveloppée, par exemple `Bash(*exec -- cargo build*)`, ou n'installez pas le crochet. Seule une commande qu'une vue réduit vraiment est réécrite, et jamais une commande qui peut poser une question ou ne pas se terminer (`git push|pull|fetch`, `git credential`, `npm test`, `npm run server`, `make run-server`, `docker run`, `docker compose exec -T`, `ssh`, `sudo`, Terraform sans `-input=false`…) : `exec` retiendrait son invite ou son journal jusqu'à la fin ([liste](docs/KNOWN-MISSES.md)). Voir [SECURITY.md](SECURITY.md).
+Les crochets natifs (`lm-resizer init-native-hooks`) peuvent réécrire une commande Bash prise en charge en `lm-resizer exec -- <command>` ; `install-hooks` fournit des consignes et des scripts à l’agent. Pour Claude Code le crochet ne fait que réécrire : il n'accorde aucune permission, donc Claude Code demande l'accord pour la commande réécrite comme pour toute autre (vérifié sur Claude Code 2.1.294). Seul Codex exige que le crochet réponde `permissionDecision: allow`. Pour Cursor le crochet répond `permission: "ask"`, jamais `allow` ; Cursor documente `ask` comme non appliqué pour `preToolUse`, son effet n'y est donc pas vérifié. La commande réécrite ne correspond plus à une règle de permission écrite pour l'original : **une règle `deny` comme `Bash(cargo build)` n'arrête pas `lm-resizer exec -- cargo build`**. Ajoutez aussi une règle deny pour la forme enveloppée, par exemple `Bash(*exec -- cargo build*)`, ou n'installez pas le crochet. Seule une commande qu'une vue réduit vraiment est réécrite, et jamais une commande qui peut poser une question ou ne pas se terminer (`git push|pull|fetch`, `git credential`, `npm test`, `npm run server`, `make run-server`, `docker run`, `docker compose exec -T`, `ssh`, `sudo`, Terraform sans `-input=false`…) : `exec` retiendrait son invite ou son journal jusqu'à la fin ([liste](docs/KNOWN-MISSES.md)). Voir [SECURITY.md](SECURITY.md).
 
 Le crochet ne réécrit une commande que si c'est une commande simple. Avec `cd <dir> && …`, un tube comme `| tail`, une redirection ou `&&`, il laisse la ligne brute : rien n'est raccourci et rien ne casse. Les agents écrivent souvent `cd <dir> && cargo test 2>&1 | tail` ; pour profiter du crochet, demandez-leur de lancer une commande prise en charge, comme `cargo build` seul, depuis le dossier du projet.
 
@@ -287,7 +289,7 @@ Défaites ce que vous avez installé, dans cet ordre.
 lm-resizer uninstall-hooks --client all --project-dir .
 ~~~
 
-   Cette commande retire les blocs de consignes, les scripts générés et les fichiers de crochets natifs des cinq clients (Codex, Claude, Gemini, Copilot, Cursor) s'ils sont encore exactement ceux qui ont été générés, pour le binaire courant ou pour le chemin de binaire écrit dans le fichier ; un fichier modifié à la main est laissé en place.
+   Cette commande retire les blocs de consignes, les scripts générés et les fichiers de crochets natifs des cinq clients (Codex, Claude, Gemini, Copilot, Cursor) s'ils sont encore exactement ceux qui ont été générés, pour le binaire courant ou pour le chemin de binaire écrit dans le fichier ; un fichier de crochet natif modifié à la main est laissé en place. Le contenu préexistant des fichiers de consignes est restauré ; les fichiers créés par une installation actuelle sont supprimés s’ils restent vides après retrait du bloc.
 
 2. Les serveurs MCP, avec le même client et la même portée qu'`install` :
 
@@ -295,9 +297,9 @@ lm-resizer uninstall-hooks --client all --project-dir .
 lm-resizer uninstall --client all --scope all --project-dir .
 ~~~
 
-   `--scope all` couvre les configurations du projet et les globales (`project` ou `global` seules fonctionnent aussi). Cette commande retire seulement l'entrée `lm-resizer` de `.mcp.json` et `.cursor/mcp.json` (clé `mcpServers`), de `.vscode/mcp.json` (clé `servers`) et la table `[mcp_servers.lm_resizer]` de `~/.codex/config.toml` (Codex est global même avec `project`) ; les autres serveurs restent, un fichier devenu vide est supprimé.
+   `--scope all` couvre les configurations du projet et les globales (`project` ou `global` seules fonctionnent aussi). Cette commande retire seulement l'entrée `lm-resizer` de `.mcp.json` et `.cursor/mcp.json` (clé `mcpServers`), de `.vscode/mcp.json` (clé `servers`) et la table `[mcp_servers.lm_resizer]` de `~/.codex/config.toml` (Codex est inclus avec `all` ou `global`, pas avec tous les clients en portée projet) ; les autres serveurs restent et les fichiers JSON sont conservés même vides.
 
-3. Les données enregistrées. Les archives de sortie brute, l'historique des commandes et la base CCR sont dans le dossier d'état : `~/lm-resizer` par défaut, ou `XDG_STATE_HOME`, `LOCALAPPDATA` ou `LM_RESIZER_STATE_DIR` s'ils sont définis. Supprimez les archives, puis le dossier :
+3. Les données enregistrées. Les archives de sortie brute, l'historique des commandes et la base CCR (Compress-Cache-Retrieve) sont dans le dossier d'état : `~/lm-resizer` par défaut, ou `XDG_STATE_HOME`, `LOCALAPPDATA` ou `LM_RESIZER_STATE_DIR` s'ils sont définis. Supprimez les archives, puis le dossier :
 
 ~~~bash
 lm-resizer tee purge --all

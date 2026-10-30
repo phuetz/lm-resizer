@@ -34,7 +34,16 @@ static LABELLED: LazyLock<Regex> = LazyLock::new(|| {
 static SGR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\x1b\[[0-9;]*m").expect("valid SGR regex"));
 
+fn is_grep_binary_notice(line: &str) -> bool {
+    let clean = SGR.replace_all(line, "");
+    let clean = clean.trim();
+    clean.starts_with("grep: ") && clean.ends_with(": binary file matches")
+}
+
 fn is_failure_signal(line: &str) -> bool {
+    if is_grep_binary_notice(line) {
+        return false;
+    }
     if line.contains('\u{1b}') {
         FAILURE_SIGNAL.is_match(&SGR.replace_all(line, ""))
     } else {
@@ -129,6 +138,7 @@ pub fn lost_failure_lines(before: &str, after: &str) -> Vec<String> {
             // discarded merely because Rust prints them on the next line.
             let t = next.trim_start();
             if !usable(next)
+                || is_grep_binary_notice(next)
                 || failure(next)
                 || t.starts_with(['✓', '✔', '√'])
                 || t.starts_with("PASS ")
@@ -198,6 +208,29 @@ pub fn reinject_lost_failure_lines(original: &str, compressed: &str) -> (String,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn grep_binary_failure_names_are_not_reinjected() {
+        for name in [
+            "exceptions",
+            "failures",
+            "failed",
+            "panic",
+            "AssertionError",
+        ] {
+            let notice = format!("grep: pkg/{name}.pyc: binary file matches");
+            assert_eq!(
+                reinject_lost_failure_lines(&notice, "summary"),
+                ("summary".into(), 0),
+                "{name}"
+            );
+            let original = format!("ERROR: real failure\n{notice}\n");
+            let (view, count) = reinject_lost_failure_lines(&original, "summary");
+            assert_eq!(count, 1, "{view}");
+            assert!(view.contains("ERROR: real failure"));
+            assert!(!view.contains("binary file matches"));
+        }
+    }
 
     #[test]
     fn grep_binary_exception_path_is_not_a_failure() {
