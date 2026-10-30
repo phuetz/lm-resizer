@@ -2949,8 +2949,14 @@ fn bare_ccr_key(shown: &str) -> Result<String> {
             "ambiguous CCR reference: the input holds {markers} keys; pass exactly one hash"
         );
     }
-    anyhow::bail!("CCR entry not found: {shown} (not a recognised CCR key form); run lm-resizer retrieve --list (entries expire after 30 minutes by default)")
+    anyhow::bail!(
+        "CCR entry not found: {shown} (not a recognised CCR key form); {CCR_NOT_FOUND_ADVICE}"
+    )
 }
+
+/// Conseil joint à une clé CCR introuvable. Aucune commande ne liste les clés CCR :
+/// `retrieve --list` montre les archives `tee`, que ce conseil nomme pour ce qu'elles sont.
+const CCR_NOT_FOUND_ADVICE: &str = "CCR entries expire after 30 minutes by default; rerun the call that printed this key to get a fresh one (outputs archived by exec are listed by lm-resizer tee list)";
 
 /// Cherche d'abord la cle telle que saisie, puis sa forme nue stricte.
 fn get_ccr_entry(store: &dyn CcrStore, shown: &str) -> Result<(String, String)> {
@@ -2960,7 +2966,7 @@ fn get_ccr_entry(store: &dyn CcrStore, shown: &str) -> Result<(String, String)> 
     let bare = bare_ccr_key(shown)?;
     match store.get(&bare) {
         Some(payload) => Ok((bare, payload)),
-        None => anyhow::bail!("CCR entry not found: {shown}; run lm-resizer retrieve --list (entries expire after 30 minutes by default)"),
+        None => anyhow::bail!("CCR entry not found: {shown}; {CCR_NOT_FOUND_ADVICE}"),
     }
 }
 

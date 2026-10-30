@@ -46,15 +46,25 @@ fn missing_tee_suggests_list() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("lm-resizer tee list"));
 }
 
+/// `retrieve --list` montre les archives `tee`, pas les clés CCR : le conseil donne la cause
+/// (expiration) et l'action utile, sans renvoyer vers une liste qui ne contient pas la clé.
 #[test]
-fn missing_ccr_suggests_list() {
+fn missing_ccr_explains_expiry_without_pointing_to_tee_as_ccr_list() {
     let dir = tempfile::tempdir().unwrap();
-    let out = command(dir.path())
-        .args(["retrieve", "000000000000"])
-        .output()
-        .unwrap();
-    assert!(!out.status.success());
-    assert!(String::from_utf8_lossy(&out.stderr).contains("lm-resizer retrieve --list"));
+    for key in ["000000000000", "not a key"] {
+        let out = command(dir.path())
+            .args(["retrieve", key])
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        let error = String::from_utf8_lossy(&out.stderr);
+        assert!(
+            error.contains("expire after 30 minutes")
+                && error.contains("rerun the call")
+                && !error.contains("retrieve --list"),
+            "{error}"
+        );
+    }
 }
 
 #[test]
