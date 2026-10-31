@@ -176,3 +176,93 @@ fn omitted_lines_always_come_with_their_recovery_id() {
     let reduced = views.iter().find(|v| v.0 == 6).unwrap();
     assert!(reduced.1 && reduced.2 * 10 > reduced.3 * 7, "{views:?}");
 }
+
+#[cfg(unix)]
+fn inspect_json(state: &std::path::Path, mode: &str, script: &str) -> serde_json::Value {
+    let out = command(state)
+        .args([mode, "--json", "--", "sh", "-c", script])
+        .output()
+        .unwrap();
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+/// Revue Argon du 31/10, bogue 1A : la bannière `[non-UTF-8 capture: …]` est une note de
+/// décodage, pas un diagnostic. Elle ne doit pas « retenir » la première ligne et cacher le reste
+/// d'un échec sans mot-clé reconnu derrière `[+N lines omitted]`.
+#[cfg(unix)]
+#[test]
+fn non_utf8_failure_without_diagnostic_is_shown_complete() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = "printf '\\377ordinary line 1\\n'; i=1; while [ $i -lt 40 ]; do i=$((i+1)); \
+                  echo \"ordinary line $i without any keyword\"; done; exit 2";
+    for mode in ["err", "test"] {
+        let out = inspect(dir.path(), mode, script);
+        assert_eq!(out.status.code(), Some(2));
+        let view = String::from_utf8(out.stdout).unwrap();
+        assert!(!view.contains(" lines omitted]"), "{mode}: {view}");
+        assert!(
+            view.starts_with("[FAIL] Command failed (exit code: 2)\n[non-UTF-8 capture: "),
+            "{mode}: {view}"
+        );
+        assert!(view.contains("\n\\xFFordinary line 1\n"), "{mode}: {view}");
+        for i in 2..=40 {
+            assert!(
+                view.contains(&format!("\nordinary line {i} without any keyword\n")),
+                "{mode}: line {i} missing: {view}"
+            );
+        }
+        // Les octets affichés ne sont pas les octets réels : le rappel reste obligatoire.
+        let last = view.lines().last().unwrap();
+        assert!(
+            last.starts_with("[tee:") && last.contains("lm-resizer tee read "),
+            "{mode}: {view}"
+        );
+    }
+}
+
+/// Revue Argon du 31/10, bogue 1B : sur une capture non UTF-8, le rappel obligatoire ne doit pas
+/// court-circuiter la règle des omissions (une vue qui omet des lignes coûte moins que le brut,
+/// sinon la sortie complète revient).
+#[cfg(unix)]
+#[test]
+fn non_utf8_omissions_never_cost_more_than_the_original() {
+    let dir = tempfile::tempdir().unwrap();
+    let script = "printf '\\377\\nunrelated line 1\\nunrelated line 2\\nerror: boom\\n'; exit 1";
+    for mode in ["err", "test", "summary"] {
+        let report = inspect_json(dir.path(), mode, script);
+        let view = report["output"].as_str().unwrap();
+        let original = report["original_tokens"].as_i64().unwrap();
+        let shown = report["compressed_tokens"].as_i64().unwrap();
+        if view.contains(" lines omitted]") {
+            assert!(shown < original, "{mode}: {shown} >= {original}: {view}");
+        } else {
+            for line in [
+                "\\xFF",
+                "unrelated line 1",
+                "unrelated line 2",
+                "error: boom",
+            ] {
+                assert!(view.contains(&format!("\n{line}\n")), "{mode}: {view}");
+            }
+        }
+        let last = view.lines().last().unwrap();
+        assert!(last.starts_with("[tee:"), "{mode}: {view}");
+        assert_eq!(view.matches("[tee:").count(), 1, "{mode}: {view}");
+    }
+}
+
+/// Revue Argon du 31/10, cas 1C : un texte UTF-8 valide qui commence par les mots de la bannière
+/// n'est pas une capture non UTF-8. Il sort inchangé, sans rappel payant.
+#[test]
+fn utf8_text_resembling_the_non_utf8_banner_is_left_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "[non-UTF-8 capture: literal ascii text]\nhello\n";
+    let script = format!("printf '{}'", text.replace('\n', "\\n"));
+    let out = command(dir.path())
+        .args(["exec", "--json", "--", "sh", "-c", &script])
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["output"].as_str().unwrap(), text);
+    assert_eq!(report["tokens_saved"].as_i64().unwrap(), 0);
+}
