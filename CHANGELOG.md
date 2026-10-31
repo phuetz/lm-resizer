@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.2.7] - préparation du 2026-10-19
+## [0.2.7] - préparation du 2026-10-31
 
 La 0.2.6 est publiée (tag `v0.2.6`, 12 octobre). Cette version change le rendu des lanceurs de tests, qui sortent bruts même en échec, ajoute une vue JSON compacte et réversible, et garde exact le texte d'un fichier lu par `git show <rév>:<chemin>`, `head` ou `tail`.
 
@@ -12,14 +12,14 @@ La 0.2.6 est publiée (tag `v0.2.6`, 12 octobre). Cette version change le rendu 
 - Coût mesuré : 61 captures, médiane **0 %**, moyenne **20,81 %**, 61/61 bruts et codes conservés, 34/61 vues égales à la référence. Les seuils actuels sont **0,00 % / 23,09 %** et cette mesure ne les atteint pas. Avant : 4,87 % / 27,61 % ; valeurs annoncées à `6bdc633` : 30,43 % / 35,14 %. [Mesures détaillées](bench/native/test-output-raw-20261015.md).
 
 ### Sorties JSON
-- **Vue JSON compacte et réversible, `lossless:json-columns`.** Un document JSON, ou au moins trois lignes NDJSON, devient des lignes indentées. Un tableau d'objets y est une table : `# columns` (ordre des clés), valeurs communes (`# every row`) et majoritaires (`# default`) factorisées, écarts en `clé=valeur`, `~` pour une clé absente ; objets de même forme en table à clés (`*`), objets imbriqués aplatis (`# objects`, `a.b`), longue base d'URL ou de chemin factorisée (`# prefix`), élément hors table gardé tel quel (`= valeur`). L'en-tête dit que la vue est compacte et donne la commande `lm-resizer tee read <id>` de l'original ; sans archive, la sortie redevient le brut. `encode` décode sa propre vue et la compare à la valeur (ordre des clés compris), sinon pas de vue. Le moins coûteux en jetons de `json-columns`, `json-table` et `json-compact` l'emporte, seulement s'il est plus court. Banc de la veille du 19/10 (`bench/headroom-2026-10-19/` (non inclus dans cet export public)) : 47 477 → 29 709 jetons (−37,42 %, 38/38 marqueurs), contre 38 951 (−17,96 %) avant.
+- **Vue JSON compacte et réversible, `lossless:json-columns`.** Un document JSON, ou au moins trois lignes NDJSON, devient des lignes indentées. Un tableau d'objets y est une table : `# columns` (ordre des clés), valeurs communes (`# every row`) et majoritaires (`# default`) factorisées, écarts en `clé=valeur`, `~` pour une clé absente ; objets de même forme en table à clés (`*`), objets imbriqués aplatis (`# objects`, `a.b`), longue base d'URL ou de chemin factorisée (`# prefix`), élément hors table gardé tel quel (`= valeur`). L'en-tête dit que la vue est compacte et donne la commande `lm-resizer tee read <id>` de l'original ; sans archive, la sortie redevient le brut. `encode` décode sa propre vue et la compare à la valeur (ordre des clés compris), sinon pas de vue. Le moins coûteux en jetons de `json-columns`, `json-table` et `json-compact` l'emporte, seulement s'il est plus court. Banc de la veille du 19/10 (`bench/headroom-2026-10-19/`, non inclus dans cet export public) : 47 477 → 29 709 jetons (−37,42 %, 38/38 marqueurs), contre 38 951 (−17,96 %) avant.
 - **Routage.** Une vue native qui rend le brut tel quel (`rg --json`) et un producteur connu sans vue native pour un document JSON (`cargo metadata`, `docker inspect`) passent par ces codecs.
 - **`json-table` ne cache plus une clé dupliquée ni un nombre réécrit.** `serde_json` relit `-0` en `0` et `1E3` en `1e+3`, même avec `arbitrary_precision`, et garde la dernière de deux clés égales : `json-table` et `json-columns` refusent alors ce document, et `json-compact` (retrait des blancs) garde le texte.
 - **Le texte d'un fichier reste exact, JSON compris.** Une commande qui rend le texte d'un fichier le garde octet pour octet : `cat`, `head`, `tail`, `bat`, `less`, `more`, `nl`, `tac`, `sed -n`, `git show <rév>:<chemin>`, `git cat-file`. Relecture du 19/10 : `git show RÉV:fichier.json`, `head` et `tail` rendaient une vue compacte ou du JSON minifié au lieu du fichier (`head` et `tail` minifiaient déjà en 0.2.6).
 
 ### Banc
-- **Banc de la veille du 19/10 rejoué avec le binaire 0.2.7** (`bench/headroom-2026-10-19/` (non inclus dans cet export public), 10 cas figés, 47 477 jetons `o200k_base`, 38 marqueurs ; résultats `resultats/apres-b8b8b63/`) : LM Resizer 29 709 jetons (−37,42 %, 38/38), Headroom 0.41.0 en mode agent 32 685 (−31,16 %, 38/38), Headroom en mode historique sans ML 21 545 (−54,62 %, **36/38** : `logs-incident` passe de 12 626 à 184 jetons et perd `14:43 UTC` et `B-615`). Toute l'avance de LM Resizer vient des deux cas JSON (`json-jobs` 12 735 → 1 340, `json-search` 8 105 → 1 912), dont `tee read` rend l'original à l'octet. Aucun gain sur cinq cas (journaux, échec vitest, CSV, texte, `git log`) ; `build-failure` coûte 12 jetons de plus (en-tête `[FAIL]`) ; le mode historique de Headroom fait mieux sur `real-structural-search` (1 130 contre 1 318). Sept cas sur dix sont synthétiques. Une venv Headroom neuve, construite depuis `python-lock.txt`, redonne les mêmes chiffres cas par cas.
-- **61 captures rejouées avec le binaire 0.2.7** (`bench/real/rejouer.sh --sans-headroom` (non inclus dans cet export public), 19/10) : médiane **0 %**, moyenne **20,81 %** (20,806264519834684 %), 34/61 vues égales à la référence, 61/61 bruts récupérés et codes conservés, comme le 15/10. Cette mesure reste sous la moyenne minimale actuelle de 23,09 % (seuils 0,00 % / 23,09 %).
+- **Banc de la veille du 19/10 rejoué avec le binaire 0.2.7** (`bench/headroom-2026-10-19/`, non inclus dans cet export public ; 10 cas figés, 47 477 jetons `o200k_base`, 38 marqueurs ; résultats `resultats/apres-b8b8b63/`) : LM Resizer 29 709 jetons (−37,42 %, 38/38), Headroom 0.41.0 en mode agent 32 685 (−31,16 %, 38/38), Headroom en mode historique sans ML 21 545 (−54,62 %, **36/38** : `logs-incident` passe de 12 626 à 184 jetons et perd `14:43 UTC` et `B-615`). Toute l'avance de LM Resizer vient des deux cas JSON (`json-jobs` 12 735 → 1 340, `json-search` 8 105 → 1 912), dont `tee read` rend l'original à l'octet. Aucun gain sur cinq cas (journaux, échec vitest, CSV, texte, `git log`) ; `build-failure` coûte 12 jetons de plus (en-tête `[FAIL]`) ; le mode historique de Headroom fait mieux sur `real-structural-search` (1 130 contre 1 318). Sept cas sur dix sont synthétiques. Une venv Headroom neuve, construite depuis `python-lock.txt`, redonne les mêmes chiffres cas par cas.
+- **61 captures rejouées avec le binaire 0.2.7** (`bench/real/rejouer.sh --sans-headroom`, non inclus dans cet export public, 19/10) : médiane **0 %**, moyenne **20,81 %** (20,806264519834684 %), 34/61 vues égales à la référence, 61/61 bruts récupérés et codes conservés, comme le 15/10. Cette mesure reste sous la moyenne minimale actuelle de 23,09 % (seuils 0,00 % / 23,09 %).
 - `tests/readme_example.rs` rejoue l'exemple de « See it work » et chaque ligne de son tableau, en anglais et en français : le tableau publié avec la 0.2.6 (`cargo_ok` 24, `cargo_fail` 80, `pytest_ok` 17 jetons) ne correspondait plus au binaire et rien ne le détectait.
 
 ### Sécurité (audit du 21 octobre 2026)
@@ -28,6 +28,57 @@ La 0.2.6 est publiée (tag `v0.2.6`, 12 octobre). Cette version change le rendu 
 - **Les remises nommées ouvrent la base avec les contrôles de la 0.2.6** (C3, faible) : `share`, `shared-get` et `shared-list` ouvraient `ccr.sqlite3` par `Connection::open` ; un lien posé à sa place était suivi (remise plantée rendue, base visée passée en WAL), `share` rouvrait la base par son chemin après le contrôle (course gagnée pendant la compression), et un dossier d'état neuf était créé selon le umask, la base en 0644. Mêmes contrôles qu'`open_store` (`check_private_store`), ouverture SQLite `NOFOLLOW`, puis vérification que le fichier ouvert est celui qui a passé les contrôles, avant toute écriture. Tests : `tests/state_files_nofollow.rs`.
 - **`learn --write` n'écrit plus de commandes de l'historique dans le projet** (C4, faible) : `recommendations.json` recopiait `by_command` (deux premiers mots de chaque commande, tous projets confondus ; un `env DB_URL=postgres://u:secret@…` y apparaissait) dans un fichier 0644. Il ne garde que les agrégats lus par le Markdown ; les deux fichiers sont écrits en 0600 sans suivre de lien. Test : `tests/learn_private_history.rs`.
 - **Le texte d'une commande ne supprime plus le rappel `[tee:<id>]`** (C5, faible) : une ligne gardée par la vue et contenant `lm-resizer tee read ` empêchait d'ajouter le vrai pointeur ; l'agent ne voyait que le pointeur forgé. Test : `tests/forged_tee_trailer.rs`.
+
+### Sécurité (audit du 25 octobre 2026)
+- **Proxy.** Les corps HTTP amont sont lus avec une borne, avant comme après décompression (S-03). `Origin` est restreint : pour un proxy lié à `127.0.0.1`, une page servie par `http://localhost` est une autre origine. Un chemin de requête ne peut plus sortir du préfixe amont configuré (S-06). Tests : `tests/proxy_security.rs`.
+- **Fichiers de configuration.** Une configuration TOML modifiée garde ses commentaires et ses valeurs multilignes ; les configurations privées sont écrites de façon atomique (S-04). `trust-filters` crée un état privé et refuse les liens symboliques. Les configurations MCP et le registre de confiance refusent un lien symbolique, resserrent les droits des fichiers et restent ancrés au répertoire contrôlé. Tests : `tests/audit_config.rs`, `tests/uninstall_everything.rs`.
+- **Tokeniseurs HuggingFace en option** (S-02). La compilation par défaut n'inclut plus `tokenizers` ni `hf-hub`, ni les avis de maintenance qui les accompagnent ; ils reviennent avec `--features hf-tokenizer`. Un téléchargement depuis le Hub exige un dépôt, un commit et un SHA-256 (`from_pretrained_verified`) : un téléchargement non épinglé est refusé.
+- **ABI native et WASM** (S-05). Une panique native est contenue. Une allocation de longueur nulle ou excessive est refusée sans arrêter le processus. Une allocation JS échouée est libérée, et un texte UTF-8 invalide rend une chaîne d'erreur. Signatures publiées dans `docs/ABI.md`.
+- **Installeurs sans clé.** Une copie d'`install.sh` ou d'`install.ps1` sans clé de signature écrite le dit explicitement (`RELEASE_KEY_NOT_CONFIGURED`) au lieu d'échouer sans explication.
+
+### Corrections (25 au 30 octobre 2026)
+- **Proxy OpenAI.** Les routes Chat Completions et Responses compressent de façon réversible (CCR) : une prose répétitive se récupère sur les deux. Les politiques et la compression de prose y sont branchées (P-02). Les prompts de l'API Responses et les arguments d'outils (`arguments`) ne sont jamais compressés, y compris dans le repli générique.
+- **Recherches et diagnostics.**
+  - Un horodatage ISO n'est plus pris pour un résultat de recherche ; les recherches groupées sont compressées avec un rappel de récupération (R-04).
+  - Les sorties de `rg -n` et `grep -n`, leurs lignes de contexte et leurs séparateurs ne sont plus des diagnostics. Une vraie erreur de compilateur survit dans la même sortie.
+  - Une recherche mixte ne réinjecte que le vrai diagnostic. `exec rg` garde les diagnostics dans un long résultat. Les petites recherches gardent leur groupement.
+  - L'avis `binary file matches` de grep n'est plus un échec ; une vraie exception l'est toujours.
+- **Comptes de jetons.**
+  - Le coût BPE est borné : un long texte sans coupure passe par une estimation déclarée comme telle (R-02).
+  - Dans le proxy, une sortie d'outil d'une seule ligne de plus de 4 096 octets garde des comptes exacts et reste compressée.
+  - Dans `stats`, l'historique estimé est séparé des mesures exactes et des sorties non mesurées. `stats` précise que les octets économisés ne sont pas un gain net.
+  - Le JSON de `smart --ast` donne des jetons exacts et n'a plus besoin de la base (P-05).
+- **Images.** Un PNG corrompu est refusé sans dimensions inventées (R-03).
+- **Arguments.** `compress` et `trust-filters` acceptent le chemin en argument positionnel comme en option nommée (U-03).
+- **Installation et désinstallation.**
+  - `uninstall --scope project` ne touche plus la configuration Codex globale, et une configuration Codex vide est conservée.
+  - Une installation groupée (`--client all`) respecte la portée MCP demandée.
+  - Un fichier MCP qui existait avant l'installation est conservé après le retrait de notre serveur.
+  - `uninstall-hooks` retire seulement les fichiers de consignes créés pour les crochets.
+  - Les consignes générées pour les crochets n'enveloppent plus les lanceurs de tests.
+- **Vues `err`, `test` et `summary`.**
+  - Chaque omission est marquée `[+N lines omitted]`, et le verdict d'un test en échec donne le code de sortie du processus.
+  - Une vue qui ne retient aucune ligne rend la sortie complète.
+  - Une vue qui omet des lignes se termine par `[tee:<id>] lm-resizer tee read <id>`, même sous le seuil de 30 %. Si cette ligne coûte plus que les lignes omises, la sortie complète est rendue à la place.
+  - Une capture non UTF-8 affiche son rappel de récupération.
+- **Récupération.**
+  - `tee list` trie les archives de la plus récente à la plus ancienne et affiche leur date.
+  - Un identifiant tee introuvable renvoie à `tee list`, et `compress` d'un fichier binaire explique les autres options.
+  - Une clé CCR introuvable donne sa cause probable (expiration au bout de 30 minutes par défaut) et l'action utile : relancer l'appel qui l'a imprimée.
+- **Banc.** Les seuils de la 0.2.7 (0,00 % / 23,09 %) sont adoptés : le rejeu des 61 captures reste sous la moyenne minimale et le dit. Le contrôle des captures publiques vérifie aussi une archive source sans métadonnées Git (R-01).
+- **Documentation.**
+  - Les exemples sont alignés sur la sortie intégrale des tests (P-03), ainsi que la politique des tests et les exemples du crochet.
+  - Les brouillons et les entrées de produits non publiés sont retirés (P-04).
+  - Sont précisés : les intégrations, la portée des installations, les premiers usages, la désinstallation, le dossier d'état personnalisé, la compression HTTP, la récupération et le tutoriel `git log`.
+
+### Préparation de la publication (31 octobre 2026)
+- **Arbre public.** `bench/real/` et `bench/headroom-2026-10-19/` ne sont pas publiés ; les contrôles hors ligne de la release sont dans `bench/public-checks/`. Les documents qui citent ces bancs le signalent, et `docs/RELEASE-NOTES-0.2.7.md` ne renvoie plus à des chemins absents du tag.
+- **Captures non UTF-8 dans `err`, `test` et `summary`.**
+  - La bannière `[non-UTF-8 capture: …]` comptait comme une ligne de diagnostic : un échec sans diagnostic était réduit à cette bannière, à la première ligne et au rappel. L'omission pouvait aussi coûter plus que la sortie d'origine.
+  - Une sortie UTF-8 valide qui commençait par les mots de la bannière recevait un rappel `[tee:]`.
+  - Le caractère non UTF-8 est maintenant lu dans les octets capturés. La bannière reste visible juste après `[FAIL]`, mais ne décide plus des lignes gardées. Tests : `tests/first_hour_recovery.rs`.
+- **Désinstallation.** Le README (anglais et français) donne la règle réelle du dossier d'état : `LM_RESIZER_STATE_DIR`, sinon le sous-dossier `lm-resizer` de `LOCALAPPDATA`, `XDG_STATE_HOME`, `HOME` ou `USERPROFILE`, tel qu'affiché par `lm-resizer config`. Il signale aussi `LM_RESIZER_STORE`. Les deux README ont de nouveau la même liste de nombres, liens et blocs.
+- **Garde de similarité.** `should_compress_json_string` lit une liste nommée de clés au lieu d'un `matches!`. Le retrait de `arguments`, le 29/10, lui avait donné par hasard la forme exacte de deux petites fonctions de RTK, sans aucune chaîne commune avec elles. Le comportement est inchangé et maintenant testé clé par clé.
 
 ### Distribution
 - La dépendance `lm-resizer-core` de la crate `lm-resizer` porte aussi sa version (`version = "0.2.7"` à côté de `path`) : sans elle, `cargo package -p lm-resizer` refusait le manifeste (« all dependencies must have a version requirement specified when packaging »). `cargo package -p lm-resizer-core -p lm-resizer --no-verify` passe ; aucune des deux crates n'est publiée sur crates.io.
