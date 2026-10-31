@@ -56,8 +56,9 @@ Six tests couvrent notamment les helpers renommés/réordonnés, la conservation
 
 ```sh
 node scripts/build-release-artifact.cjs native
-python3 bench/real/test_source_similarity.py
-python3 bench/real/check_source_similarity.py
+python3 bench/public-checks/test_source_similarity.py
+python3 bench/public-checks/check_source_similarity.py
+# bench/real/benchmark_patch.py : non inclus dans cet export public.
 # Préserver le binaire avant dans target/patch-revision/lm-before pour cette comparaison.
 target/rtk-parity/venv/bin/python bench/real/benchmark_patch.py \
   --binary target/release/lm-resizer --before target/patch-revision/lm-before \

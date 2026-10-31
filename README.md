@@ -81,7 +81,7 @@ LM Resizer’s median (0%) and mean (20.81%) are below the reference’s 15.81% 
 
 ### JSON and mixed outputs: the 19 October benchmark with Headroom 0.41
 
-A second, smaller corpus measures the JSON view: 10 frozen cases, 47477 `o200k_base` tokens and 38 facts ("markers", such as an identifier, a time or an error code) that must still be in the output. Seven cases are synthetic (two JSON API responses, `rg --json`, container logs, a vitest failure, a build failure, a CSV file, a short prose file); three are real outputs from another project (dependencies, `git log`, `rg`). Headroom 0.41.0 (`headroom-ai`, versions pinned in `python-lock.txt`) is only executed, in two modes. This is a different Headroom version (0.41.0, here) from the 61-capture table above (0.39.1). Replayed on 19 October 2026 with the 0.2.7 binary (`bench/headroom-2026-10-19/resultats/apres-b8b8b63/`):
+A second, smaller corpus measures the JSON view: 10 frozen cases, 47477 `o200k_base` tokens and 38 facts ("markers", such as an identifier, a time or an error code) that must still be in the output. Seven cases are synthetic (two JSON API responses, `rg --json`, container logs, a vitest failure, a build failure, a CSV file, a short prose file); three are real outputs from another project (dependencies, `git log`, `rg`). Headroom 0.41.0 (`headroom-ai`, versions pinned in `python-lock.txt`) is only executed, in two modes. This is a different Headroom version (0.41.0, here) from the 61-capture table above (0.39.1). Replayed on 19 October 2026 with the 0.2.7 binary (results not included in this public export):
 
 | 10 cases, 47477 tokens | Output tokens | Saved | Markers kept |
 |---|---:|---:|---:|

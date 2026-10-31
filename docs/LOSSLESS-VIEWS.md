@@ -43,7 +43,7 @@ identifiants originaux sont reconstruits, sans troncature.
 
 ## Contrôles actuels
 
-`bench/real/run.py` contrôle les faits dans la vue **sans appeler son décodeur**.
+`bench/real/run.py` (non inclus dans cet export public) contrôle les faits dans la vue **sans appeler son décodeur**.
 Le décodeur indépendant reste pour les tests des archives et les quatre
 mutations de `test_oracle.py`. `check_views.py` exige l’égalité littérale pour
 les fixtures et les 80 cas adverses. `capture_visible.py` ajoute des exécutions

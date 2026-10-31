@@ -16056,9 +16056,6 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
             // The native CLI remains Rust-only. The optional Claude Code adapter
             // explicitly documents Python, independently of the CLI runtime.
             // Keep these exceptions exact: adapters and offline release checks are not runtime dependencies.
-            if path.starts_with(root.join("bench/real")) {
-                continue;
-            }
             if [
                 "plugins/claude-code/scripts/hook.py",
                 "plugins/claude-code/tests/test_hook.py",

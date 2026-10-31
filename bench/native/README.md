@@ -92,9 +92,10 @@ L’oracle 0.50.0 est construit séparément depuis l’archive épinglée. `bui
 ## Reproduction et limites
 
 ```sh
+# build_oracle.py et parity_rtk.py (bench/real/) : non inclus dans cet export public.
 python3 bench/real/build_oracle.py
 node scripts/build-release-artifact.cjs native
-python3 bench/real/check_native_surface.py target/release/lm-resizer
+python3 bench/public-checks/check_native_surface.py target/release/lm-resizer
 python3 bench/real/parity_rtk.py --binary target/release/lm-resizer \
   --rtk target/rtk-parity/oracle-build/release/rtk \
   --built-oracle target/rtk-parity/oracle-build/receipt.json \

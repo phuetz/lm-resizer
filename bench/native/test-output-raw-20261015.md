@@ -10,7 +10,7 @@ La réduction automatique des lanceurs de tests est supprimée, succès comme é
 
 Baisse par rapport à la dernière revue : −4,87483530961792 points de médiane et −6,802192000505713 points de moyenne. Par rapport aux chiffres annoncés à `6bdc633` : −30,43 et −14,333735480165316 points. À cette date les seuils étaient **4,87 % et 27,60 %**. Les seuils actuels sont **0,00 % / 23,09 %** ; cette mesure reste inférieure à la moyenne requise. C’est un coût de conservation accepté pour le correctif, pas une validation de l’objectif de compression ou une décision de publication.
 
-Commande :
+Commande (`bench/real/rejouer.sh`, non inclus dans cet export public) :
 
 ```sh
 LM_RESIZER_BIN="$PWD/target/release/lm-resizer" bash bench/real/rejouer.sh --sans-headroom --repetitions 3 --work "$PWD/_qa/renfort-final-banc"

@@ -3,6 +3,7 @@
 Préparer un binaire optimisé, puis lancer depuis la racine :
 
 ```sh
+# bench/real/build.py : non inclus dans cet export public.
 binary=$(python3 bench/real/build.py)
 cargo run --release --example perf -- --binary "$binary" --build-proof "${binary}.build.json" --output /tmp/lmr-perf-resultats
 ```
@@ -67,14 +68,14 @@ par défaut. Comparer les performances hors compilation/tests concurrents.
 
 La comparaison `--before` impose une sortie identique; elle est pertinente pour
 un correctif de performance seul. Les vues réversibles modifient volontairement
-le format : utiliser `bench/real/run.py` pour leur oracle de conservation, et le
+le format : utiliser `bench/real/run.py` (non inclus dans cet export public) pour leur oracle de conservation, et le
 banc présent sans `--before` pour les seuils temporels. Le relevé intégré publié
-est dans `bench/real/performance.json` (cinq essais par gros volume).
+est dans `bench/real/performance.json` (non inclus dans cet export public) (cinq essais par gros volume).
 
 ## Reprise après relecture indépendante
 
 Les cinq campagnes complètes sont publiées dans
-`bench/real/reprise1/performance-1.json` à `performance-5.json` : 25 mesures
+`bench/real/reprise1/performance-1.json` à `performance-5.json` (non inclus dans cet export public) : 25 mesures
 par gros volume. `performance.json` contient la première campagne, sans
 sélection du meilleur résultat. Le champ `threshold_enforced` distingue les
 listings (barrière de 2 s) de cat (repère indicatif de 0,3 s).
@@ -84,6 +85,7 @@ un coût, détaillé dans le rapport de reprise.
 Pour mesurer séparément le parcours disque réel et son enveloppe :
 
 ```sh
+# bench/real/time_listing.py : non inclus dans cet export public.
 python3 bench/real/time_listing.py --repo /tmp/lmr-repos/TypeScript \
   --binary target/release/lm-resizer --output /tmp/lmr-listing-reel
 ```
@@ -96,7 +98,7 @@ les cinq paires, sans confondre ces temps avec les temps de rejeu.
 
 Le binaire candidat est obligatoire (`--binary`), avec son manifeste
 `--build-proof`. Aucun `target/release/lm-resizer` n’est choisi implicitement.
-`bench/real/build.py` lit le message `compiler-artifact` de Cargo et ouvre
+`bench/real/build.py` (non inclus dans cet export public) lit le message `compiler-artifact` de Cargo et ouvre
 l’exécutable indiqué; il respecte les cibles/configurations Cargo sans supposer
 leur disposition sur disque. Les tests construisent un projet réel avec une
 cible donnée par l’environnement puis par la configuration, en laissant un faux
