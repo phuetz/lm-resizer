@@ -46,12 +46,6 @@ jobs:
           cargo --version
           cargo fmt --all --check
           cargo test ${{ matrix.packages }} --release --locked
-      - name: Benchmark script tests
-        if: matrix.python
-        run: |
-          python3 -m unittest discover -s bench/real -p test_build.py
-          python3 -m unittest discover -s bench/real -p test_regression_script.py
-
   release-check-linux:
     name: release check (ubuntu-latest)
     runs-on: ubuntu-latest

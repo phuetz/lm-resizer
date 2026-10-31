@@ -48,4 +48,4 @@ Le décodeur indépendant reste pour les tests des archives et les quatre
 mutations de `test_oracle.py`. `check_views.py` exige l’égalité littérale pour
 les fixtures et les 80 cas adverses. `capture_visible.py` ajoute des exécutions
 réelles de Docker, tsc, ESLint, Jest, pytest et Cargo, avec leurs échecs attendus.
-Voir [les résultats et limites](../bench/real/visible/RESULTATS.md).
+Voir les résultats et limites (non inclus dans cet export public).

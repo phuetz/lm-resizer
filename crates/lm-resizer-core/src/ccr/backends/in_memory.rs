@@ -87,6 +87,40 @@ impl InMemoryCcrStore {
     }
 }
 
+impl InMemoryCcrStore {
+    // The predicate and hook make the expired-read / refresh interleaving
+    // deterministic in tests while production uses the monotonic clock.
+    fn get_with_expiry(
+        &self,
+        hash: &str,
+        is_expired: impl Fn(&Entry) -> bool,
+        before_remove: impl FnOnce(),
+    ) -> Option<String> {
+        if let Some(entry) = self.map.get(hash) {
+            if !is_expired(&entry) {
+                return Some(entry.payload.clone());
+            }
+        } else {
+            return None;
+        }
+        // Out-of-band path: the entry exists and looks expired. Re-check
+        // under the shard write lock; if it's still expired, evict.
+        // Otherwise (a concurrent `put` refreshed it) leave it alone
+        // and re-fetch its payload.
+        before_remove();
+        let was_removed = self
+            .map
+            .remove_if(hash, |_, entry| is_expired(entry))
+            .is_some();
+        if was_removed {
+            None
+        } else {
+            // Concurrent refresh — return the fresh payload.
+            self.map.get(hash).map(|e| e.payload.clone())
+        }
+    }
+}
+
 impl Default for InMemoryCcrStore {
     fn default() -> Self {
         Self::new()
@@ -137,40 +171,7 @@ impl CcrStore for InMemoryCcrStore {
     }
 
     fn get(&self, hash: &str) -> Option<String> {
-        // Read path: shard read-lock, check TTL, clone payload out.
-        // No global lock involvement at all — distinct hashes hash to
-        // distinct shards and never contend.
-        //
-        // Lazy expiry uses DashMap's `remove_if` so the check-and-remove
-        // is atomic on the shard. An earlier 2-step (drop read lock,
-        // then `remove`) had a TOCTOU race: between dropping the read
-        // lock and calling `remove`, a concurrent `put()` of the same
-        // hash with a fresh timestamp could land — and our `remove`
-        // would then wipe that fresh entry. Under multi-worker proxy
-        // load this manifested as "I just stored it; why is it gone?"
-        // `remove_if` closes the window because the shard write lock
-        // is held across both the predicate evaluation and the removal.
-        if let Some(entry) = self.map.get(hash) {
-            if entry.inserted.elapsed() <= self.ttl {
-                return Some(entry.payload.clone());
-            }
-        } else {
-            return None;
-        }
-        // Out-of-band path: the entry exists and looks expired. Re-check
-        // under the shard write lock; if it's still expired, evict.
-        // Otherwise (a concurrent `put` refreshed it) leave it alone
-        // and re-fetch its payload.
-        let was_removed = self
-            .map
-            .remove_if(hash, |_, entry| entry.inserted.elapsed() > self.ttl)
-            .is_some();
-        if was_removed {
-            None
-        } else {
-            // Concurrent refresh — return the fresh payload.
-            self.map.get(hash).map(|e| e.payload.clone())
-        }
+        self.get_with_expiry(hash, |entry| entry.inserted.elapsed() > self.ttl, || {})
     }
 
     fn len(&self) -> usize {
@@ -291,63 +292,32 @@ mod tests {
 
     #[test]
     fn expired_get_does_not_wipe_concurrent_refresh() {
-        // Regression for the TOCTOU race fixed in the audit-cleanup PR.
-        // Two threads contend on the SAME key:
-        //   - Thread A: stores fresh value, then `get` it many times.
-        //   - Thread B: keeps re-storing the same key with FRESH
-        //     timestamps in a tight loop (simulating a second worker
-        //     touching the same payload).
-        // With the old 2-step check-then-remove, A's `get` could see
-        // an "expired" entry, drop the read lock, and remove B's
-        // freshly-inserted entry between drop and remove. With
-        // `remove_if`, the predicate runs under the shard write lock,
-        // so the race window is closed.
-        use std::sync::Arc;
+        use std::sync::{Arc, Barrier};
         use std::thread;
 
-        let store = Arc::new(InMemoryCcrStore::with_capacity_and_ttl(
-            64,
-            Duration::from_millis(20),
-        ));
-        let key = "shared_key";
-        let payload = "fresh";
-
-        // Seed.
-        store.put(key, payload);
-
-        let writer = {
-            let s = store.clone();
-            thread::spawn(move || {
-                // 200 fresh re-stores, racing the reader.
-                for _ in 0..200 {
-                    s.put(key, payload);
-                }
-            })
-        };
-
+        let store = Arc::new(InMemoryCcrStore::new());
+        store.put("shared_key", "expired");
+        let observed = Arc::new(Barrier::new(2));
+        let refreshed = Arc::new(Barrier::new(2));
         let reader = {
-            let s = store.clone();
+            let store = Arc::clone(&store);
+            let observed = Arc::clone(&observed);
+            let refreshed = Arc::clone(&refreshed);
             thread::spawn(move || {
-                let mut hits = 0;
-                for _ in 0..200 {
-                    if s.get(key).as_deref() == Some(payload) {
-                        hits += 1;
-                    }
-                }
-                hits
+                store.get_with_expiry(
+                    "shared_key",
+                    |entry| entry.payload == "expired",
+                    || {
+                        observed.wait();
+                        refreshed.wait();
+                    },
+                )
             })
         };
-
-        writer.join().unwrap();
-        let hits = reader.join().unwrap();
-        // The entry must be live at the end (writer's last put won).
-        assert_eq!(store.get(key).as_deref(), Some(payload));
-        // Reader should have observed the live entry the vast majority
-        // of the time. Allow some misses on first iterations / TTL
-        // transitions but require strong majority.
-        assert!(
-            hits > 100,
-            "reader should mostly observe live entry, hits={hits}"
-        );
+        observed.wait();
+        store.put("shared_key", "fresh");
+        refreshed.wait();
+        assert_eq!(reader.join().unwrap().as_deref(), Some("fresh"));
+        assert_eq!(store.map.get("shared_key").unwrap().payload, "fresh");
     }
 }

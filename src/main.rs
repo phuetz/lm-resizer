@@ -16007,7 +16007,7 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
             let path = entry.path();
             // The native CLI remains Rust-only. The optional Claude Code adapter
             // explicitly documents Python, independently of the CLI runtime.
-            // Keep this exception exact rather than admitting Python across plugins.
+            // Keep these exceptions exact: adapters and offline release checks are not runtime dependencies.
             if path.starts_with(root.join("bench/real")) {
                 continue;
             }
@@ -16015,6 +16015,14 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
                 "plugins/claude-code/scripts/hook.py",
                 "plugins/claude-code/tests/test_hook.py",
                 "plugins/claude-code/tests/test_execution.py",
+                "scripts/check-doc-links.py",
+                "bench/public-checks/check_public_captures.py",
+                "bench/public-checks/check_windows_contract.py",
+                "bench/public-checks/check_native_surface.py",
+                "bench/public-checks/check_source_similarity.py",
+                "bench/public-checks/test_source_similarity.py",
+                "bench/public-checks/ensure_oracle_source.py",
+                "bench/public-checks/test_check_public_captures.py",
             ]
             .iter()
             .any(|relative| path == root.join(relative))
