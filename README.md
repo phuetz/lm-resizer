@@ -292,14 +292,15 @@ lm-resizer uninstall --client all --scope all --project-dir .
 
    `--scope all` covers the project and the global configurations (`project` or `global` alone also work). This removes only the `lm-resizer` entry from `.mcp.json` and `.cursor/mcp.json` (key `mcpServers`), from `.vscode/mcp.json` (key `servers`) and the `[mcp_servers.lm_resizer]` table of `~/.codex/config.toml` (Codex uses the global scope); other servers stay, and JSON files and `~/.codex/config.toml` remain even when empty because their origin is unknown. Codex global configuration is untouched by `--scope project`.
 
-3. Recorded data. Raw-output archives, command history and the CCR database live in the state directory: `~/lm-resizer` by default, or `XDG_STATE_HOME`, `LOCALAPPDATA` or `LM_RESIZER_STATE_DIR` when set. Delete the archives, then the directory:
+3. Recorded data. Raw-output archives, command history and the CCR database live in the state directory, printed as `state_directory` by `lm-resizer config`. It is `LM_RESIZER_STATE_DIR` when that variable is set; otherwise it is a `lm-resizer` subdirectory of the first variable set among `LOCALAPPDATA`, `XDG_STATE_HOME`, `HOME` and `USERPROFILE`: `~/lm-resizer` on Linux and macOS without `XDG_STATE_HOME`, `$XDG_STATE_HOME/lm-resizer` with it, `%LOCALAPPDATA%\lm-resizer` on Windows. Delete the archives, check the directory, then remove it:
 
 ~~~bash
 lm-resizer tee purge --all
-rm -rf "$HOME/lm-resizer"  # default state directory only
+lm-resizer config
+rm -rf "$HOME/lm-resizer"
 ~~~
 
-If a different state directory is configured, remove that directory instead of `"$HOME/lm-resizer"`.
+The last line removes the default directory only. If `lm-resizer config` prints another `state_directory`, remove exactly that path, never its parent (`XDG_STATE_HOME` or `LOCALAPPDATA` hold other programs' data). If `LM_RESIZER_STORE` is set, the CCR database is that file: remove it too.
 
 4. The binary: `cargo uninstall` as shown in "Install from source", or delete `~/.local/bin/lm-resizer`.
 

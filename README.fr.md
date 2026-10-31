@@ -77,7 +77,7 @@ Deux autres outils servent souvent à réduire les sorties de commande : un filt
 | Code de sortie du producteur conservé | 61/61 | 52/61 | non mesuré |
 | Brut exact récupérable | 61/61 | partiel ou absent | non |
 
-La médiane (0 %) et la moyenne (20,81 %) de LM Resizer sont inférieures à celles de la référence (15,81 % / 32,61 %). `git log` n’est réduit qu’en appel direct simple et au format par défaut prouvé ; scripts, wrappers, captures Git et lanceurs de tests restent bruts. Les 61 bruts et codes de sortie sont conservés ; 34/61 vues sont égales à la référence. Le passage au brut des tests abaisse les résultats précédents (4,87 % / 27,61 %). **Les seuils du rejeu suivent la politique 0.2.7 : 0,00 % / 23,09 %.** Voir les [mesures et limites](bench/native/test-output-raw-20261015.md). Le script de rejeu, non inclus dans cet export, avait produit ces chiffres : rejoué le 19 octobre 2026 avec le binaire 0.2.7, il donne la même médiane, la même moyenne, 34/61 vues égales et 61/61 bruts et codes conservés que le 15 octobre, et sortait en code 1 sur les anciens seuils de 4,87 % / 27,60 %. Le rejeu du 30 octobre, comprenant la correction des diagnostics de recherche mixte, donne toujours 0,00 % / 20,81 % et sort avec le code 1 face aux seuils actuels de 0,00 % / 23,09 %. La colonne Headroom (0.39.1) n’a pas été rejouée pour la 0.2.7.
+La médiane (0 %) et la moyenne (20,81 %) de LM Resizer sont inférieures à celles de la référence (15,81 % / 32,61 %). `git log` n’est réduit qu’en appel direct simple et au format par défaut prouvé ; scripts, wrappers, captures Git et lanceurs de tests restent bruts. Les 61 bruts et codes de sortie sont conservés ; 34/61 vues sont égales à la référence. Le passage au brut des tests abaisse les résultats précédents (4,87 % / 27,61 %). **Les seuils du rejeu suivent désormais la politique 0.2.7 demandée : 0,00 % / 23,09 %. La moyenne mesurée de 20,81 % reste sous ce plancher : le rejeu sort donc toujours en code 1.** Voir les [mesures et limites](bench/native/test-output-raw-20261015.md). Le script de rejeu, non inclus dans cet export, avait produit ces chiffres : rejoué le 19 octobre 2026 avec le binaire 0.2.7, il donne la même médiane, la même moyenne, 34/61 vues égales et 61/61 bruts et codes conservés que le 15 octobre, et sortait en code 1 sur les anciens seuils de 4,87 % / 27,60 %. Le rejeu du 30 octobre, comprenant la correction des diagnostics de recherche mixte, donne toujours 0,00 % / 20,81 % et sort avec le code 1 face aux seuils actuels de 0,00 % / 23,09 %. La colonne Headroom (0.39.1) n’a pas été rejouée pour la 0.2.7.
 
 ### Sorties JSON et mixtes : le banc du 19 octobre avec Headroom 0.41
 
@@ -292,16 +292,17 @@ lm-resizer uninstall-hooks --client all --project-dir .
 lm-resizer uninstall --client all --scope all --project-dir .
 ~~~
 
-   `--scope all` couvre les configurations du projet et les globales (`project` ou `global` seules fonctionnent aussi). Cette commande retire seulement l'entrée `lm-resizer` de `.mcp.json` et `.cursor/mcp.json` (clé `mcpServers`), de `.vscode/mcp.json` (clé `servers`) et la table `[mcp_servers.lm_resizer]` de `~/.codex/config.toml` (Codex utilise la portée globale) ; les autres serveurs, les fichiers JSON et `~/.codex/config.toml` restent même vides, leur origine étant inconnue. La portée `project` ne modifie pas la configuration globale Codex.
+   `--scope all` couvre les configurations du projet et les globales (`project` ou `global` seules fonctionnent aussi). Cette commande retire seulement l'entrée `lm-resizer` de `.mcp.json` et `.cursor/mcp.json` (clé `mcpServers`), de `.vscode/mcp.json` (clé `servers`) et la table `[mcp_servers.lm_resizer]` de `~/.codex/config.toml` (Codex utilise la portée globale) ; les autres serveurs, les fichiers JSON et `~/.codex/config.toml` restent même vides, leur origine étant inconnue. `--scope project` ne modifie pas la configuration globale Codex.
 
-3. Les données enregistrées. Les archives de sortie brute, l'historique des commandes et la base CCR sont dans le dossier d'état : `~/lm-resizer` par défaut, ou `XDG_STATE_HOME`, `LOCALAPPDATA` ou `LM_RESIZER_STATE_DIR` s'ils sont définis. Supprimez les archives, puis le dossier :
+3. Les données enregistrées. Les archives de sortie brute, l'historique des commandes et la base CCR sont dans le dossier d'état, affiché comme `state_directory` par `lm-resizer config`. C'est `LM_RESIZER_STATE_DIR` si cette variable est définie ; sinon, c'est un sous-dossier `lm-resizer` de la première variable définie parmi `LOCALAPPDATA`, `XDG_STATE_HOME`, `HOME` et `USERPROFILE` : `~/lm-resizer` sous Linux et macOS sans `XDG_STATE_HOME`, `$XDG_STATE_HOME/lm-resizer` avec, `%LOCALAPPDATA%\lm-resizer` sous Windows. Supprimez les archives, vérifiez le dossier, puis retirez-le :
 
 ~~~bash
 lm-resizer tee purge --all
-rm -rf "$HOME/lm-resizer"  # dossier d’état par défaut uniquement
+lm-resizer config
+rm -rf "$HOME/lm-resizer"
 ~~~
 
-Si un autre dossier d’état est configuré, supprimez ce dossier à la place de `"$HOME/lm-resizer"`.
+La dernière ligne ne retire que le dossier par défaut. Si `lm-resizer config` affiche un autre `state_directory`, supprimez exactement ce chemin, jamais son parent (`XDG_STATE_HOME` ou `LOCALAPPDATA` contiennent les données d'autres programmes). Si `LM_RESIZER_STORE` est défini, la base CCR est ce fichier : supprimez-le aussi.
 
 4. Le binaire : `cargo uninstall` comme indiqué dans « Compiler depuis les sources », ou supprimez `~/.local/bin/lm-resizer`.
 
