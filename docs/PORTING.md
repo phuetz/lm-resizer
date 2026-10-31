@@ -5,9 +5,11 @@ memory use, and parallel processing.
 
 Non-goal: shipping any Python runtime surface. The product is Cargo-only:
 no Python package manifest (`pyproject.toml`, `requirements.txt`, `setup.py`,
-`Pipfile`, `poetry.lock`) and no `.py` file outside `bench/real/`. That
-directory holds benchmark and contract scripts; they are not part of the
-runtime.
+`Pipfile`, `poetry.lock`) and no `.py` file outside three exceptions: the
+offline release checks in `bench/public-checks/`, `scripts/check-doc-links.py`
+and the optional Claude Code adapter in `plugins/claude-code/`. None of them is
+part of the CLI runtime; the test `repository_has_no_python_runtime_surface`
+lists them by name.
 
 ## Ported Now
 

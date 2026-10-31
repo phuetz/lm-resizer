@@ -30,6 +30,7 @@ mesurés à un autre moment sous une charge différente. Le protocole ci-dessus
 compare les deux versions pendant la même exécution.
 
 ```sh
+# bench/real/benchmark_startup.py : non inclus dans cet export public.
 python3 bench/real/benchmark_startup.py \
   --before /path/to/lm-before --after target/release/lm-resizer \
   --rtk target/rtk-parity/bin/rtk --work target/new-performance --repetitions 7

@@ -3,14 +3,6 @@ use std::process::Command;
 
 #[test]
 fn parity_corpus_is_anonymized() {
-    assert!(Command::new("python3")
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/bench/real/check_public_captures.py"
-        ))
-        .status()
-        .unwrap()
-        .success());
     let bytes = include_bytes!("../rtk-parity/corpus.json.gz");
     let mut text = String::new();
     flate2::read::GzDecoder::new(&bytes[..])
@@ -51,17 +43,13 @@ fn assert_anonymous(value: &serde_json::Value) {
         std::sync::LazyLock::new(|| regex::Regex::new(r"/(?:home|Users)/([^/\s]+)").unwrap());
     match value {
         serde_json::Value::String(text) => {
-            for forbidden in [
-                concat!("/home/", "pa", "trice"),
-                concat!("/data/", "pa", "trice"),
-                "phuetz",
-                concat!("Pa", "trice"),
-            ] {
-                assert!(
-                    !text.contains(forbidden),
-                    "personal identifier: {forbidden}"
-                );
-            }
+            static PRIVATE_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+                regex::Regex::new(r#"(?i)/data/[^/\s"\\]+/|192[.]168[.]"#).unwrap()
+            });
+            assert!(
+                !PRIVATE_RE.is_match(text),
+                "private identifier in public corpus"
+            );
             for found in HOME_PATH_RE.captures_iter(text) {
                 assert_eq!(&found[1], "user", "non-anonymous home directory");
             }

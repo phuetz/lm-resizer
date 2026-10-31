@@ -1619,7 +1619,7 @@ async fn run(cli: Cli) -> Result<()> {
             let hint = archive_raw_bytes(raw.as_bytes())?;
             let mut view = view;
             if let Some(hint) = hint {
-                append_recovery_instruction(&mut view, &hint, &raw);
+                append_recovery_instruction(&mut view, &hint, &raw, false);
             }
             print!("{view}");
         }
@@ -1628,20 +1628,20 @@ async fn run(cli: Cli) -> Result<()> {
             let store = open_store(None)?;
             let mut view = outline_view::outline(&input, &raw, store.as_ref());
             if let Some(hint) = archive_raw_bytes(raw.as_bytes())? {
-                append_recovery_instruction(&mut view, &hint, &raw);
+                append_recovery_instruction(&mut view, &hint, &raw, false);
             }
             print!("{view}");
         }
         Commands::Read { input, head_lines } => {
             let raw = std::fs::read(&input)?;
-            let text = display_captured_bytes(&raw);
+            let (text, non_utf8) = decode_captured_bytes(&raw);
             let mut view = if let Some(n) = head_lines {
                 text.split_inclusive('\n').take(n).collect::<String>()
             } else {
                 text.clone()
             };
             if let Some(hint) = archive_raw_bytes(&raw)? {
-                append_recovery_instruction(&mut view, &hint, &text);
+                append_recovery_instruction(&mut view, &hint, &text, non_utf8);
             }
             print!("{view}");
         }
@@ -3236,7 +3236,7 @@ fn run_inspected_command(
 ) -> Result<ExecReport> {
     let started = Instant::now();
     let captured = command_capture::run(command)?;
-    let raw = display_captured_bytes(&captured.raw);
+    let (raw, non_utf8) = decode_captured_bytes(&captured.raw);
     let mut omitted_lines = 0;
     let (filter, mut output) = if let Some(error) = captured.launch_error {
         let view = if matches!(mode, Some(inspection_views::Mode::Raw)) {
@@ -3250,7 +3250,17 @@ fn run_inspected_command(
         ("native:launch-error".to_string(), view)
     } else {
         if let Some(mode) = mode {
-            let (view, omitted) = inspection_views::summarize_view(mode, &raw, captured.code);
+            // The non-UTF-8 banner is a decoding notice, not a diagnostic: it stays visible
+            // but never decides which lines are kept.
+            let (view, omitted) = match raw.strip_prefix(NON_UTF8_BANNER).filter(|_| non_utf8) {
+                Some(body) => inspection_views::summarize_view_with_notice(
+                    mode,
+                    NON_UTF8_BANNER,
+                    body,
+                    captured.code,
+                ),
+                None => inspection_views::summarize_view(mode, &raw, captured.code),
+            };
             omitted_lines = omitted;
             ("native:observe".into(), view)
         } else {
@@ -3295,9 +3305,9 @@ fn run_inspected_command(
     }
     let tee_hint = archive_raw_bytes(&captured.raw)?;
     if let Some(hint) = &tee_hint {
-        append_recovery_instruction(&mut output, hint, &raw);
+        append_recovery_instruction(&mut output, hint, &raw, non_utf8);
         if omitted_lines > 0 {
-            show_recovery_for_omissions(&mut output, hint, &raw, captured.code);
+            show_recovery_for_omissions(&mut output, hint, &raw, captured.code, non_utf8);
         }
     } else {
         drop_unrecoverable_json_view(&mut output, &raw, captured.code);
@@ -3346,7 +3356,10 @@ fn run_exec_command(
         .map(|streams| CapturedStreams::new(&streams.stdout, &streams.stderr));
     let launch_error = captured.launch_error;
     let failed_to_launch = launch_error.is_some();
-    let raw = launch_error.unwrap_or_else(|| display_captured_bytes(&view_bytes));
+    let (raw, non_utf8) = match launch_error {
+        Some(error) => (error, false),
+        None => decode_captured_bytes(&view_bytes),
+    };
     perf_stage("capture", started.elapsed());
     let phase = Instant::now();
     let (filter, mut filtered) = if failed_to_launch {
@@ -3450,7 +3463,7 @@ fn run_exec_command(
         final_output.push_str("[capture: stdout and stderr captured separately; displayed order is not chronological]\n");
     }
     if let Some(hint) = &tee_hint {
-        append_recovery_instruction(&mut final_output, hint, &raw);
+        append_recovery_instruction(&mut final_output, hint, &raw, non_utf8);
     } else {
         drop_unrecoverable_json_view(&mut final_output, &raw, exit_code);
     }
@@ -3618,7 +3631,14 @@ fn combine_command_bytes(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     bytes
 }
 
-fn display_captured_bytes(bytes: &[u8]) -> String {
+/// First line of a capture whose invalid UTF-8 bytes are shown escaped as `\xNN`.
+const NON_UTF8_BANNER: &str =
+    "[non-UTF-8 capture: invalid bytes shown as \\xNN, not literal text; exact bytes in tee]\n";
+
+/// The text shown for captured bytes, and whether invalid UTF-8 was escaped behind
+/// [`NON_UTF8_BANNER`]. The flag comes from the bytes, never from the text: a valid UTF-8
+/// output that merely starts with the banner's words is not a non-UTF-8 capture.
+fn decode_captured_bytes(bytes: &[u8]) -> (String, bool) {
     // Decode only a complete, valid BOM-tagged UTF-16 capture. The tee always
     // retains the original bytes, including the BOM and Windows line endings.
     let utf16_le = bytes.starts_with(&[0xff, 0xfe]);
@@ -3635,15 +3655,13 @@ fn display_captured_bytes(bytes: &[u8]) -> String {
             })
             .collect();
         if let Ok(text) = String::from_utf16(&units) {
-            return text;
+            return (text, false);
         }
     }
     if let Ok(text) = std::str::from_utf8(bytes) {
-        return text.to_string();
+        return (text.to_string(), false);
     }
-    let mut text = String::from(
-        "[non-UTF-8 capture: invalid bytes shown as \\xNN, not literal text; exact bytes in tee]\n",
-    );
+    let mut text = String::from(NON_UTF8_BANNER);
     let mut remaining = bytes;
     while !remaining.is_empty() {
         match std::str::from_utf8(remaining) {
@@ -3663,7 +3681,7 @@ fn display_captured_bytes(bytes: &[u8]) -> String {
             }
         }
     }
-    text
+    (text, true)
 }
 
 fn rewrite_command_report(command: &[String]) -> RewriteReport {
@@ -5924,7 +5942,7 @@ fn attach_report_recovery(raw: &str, report: &mut ExecReport) -> Result<()> {
         // commande contenant `lm-resizer tee read ` supprimait le vrai pointeur (audit du
         // 21/10/2026, C5). La vue JSON qui porte son propre rappel est traitée dans
         // `append_recovery_instruction`.
-        append_recovery_instruction(&mut report.output, hint, raw);
+        append_recovery_instruction(&mut report.output, hint, raw, false);
     } else if json_columns::is_own_view(&report.output, raw) {
         drop_unrecoverable_json_view(&mut report.output, raw, report.exit_code);
         report.cache_keys.clear();
@@ -5946,7 +5964,7 @@ fn drop_unrecoverable_json_view(output: &mut String, raw: &str, exit_code: i32) 
     }
 }
 
-fn append_recovery_instruction(output: &mut String, hint: &str, raw: &str) {
+fn append_recovery_instruction(output: &mut String, hint: &str, raw: &str, non_utf8: bool) {
     // Une vue JSON compacte porte la commande de récupération dans son en-tête : elle y
     // désigne l'identifiant réellement archivé, sans ligne finale en double. Seule la vue
     // écrite pour ce brut est concernée, jamais un texte qui en contient une copie.
@@ -5961,7 +5979,6 @@ fn append_recovery_instruction(output: &mut String, hint: &str, raw: &str) {
     }
     // Unchanged output cannot pay for a trailer. Avoid tokenizing a candidate
     // which the contract would always reject; final metrics still count raw.
-    let non_utf8 = raw.starts_with("[non-UTF-8 capture:");
     if raw == output && !non_utf8 {
         return;
     }
@@ -5993,7 +6010,15 @@ fn append_recovery_instruction(output: &mut String, hint: &str, raw: &str) {
 /// Une vue `err`, `test` ou `summary` qui omet des lignes (`[+N lines omitted]`) dit aussi où les
 /// retrouver, même sous le seuil de 30 % de [`append_recovery_instruction`]. Si cette ligne coûte
 /// plus que les lignes omises, la sortie complète est rendue à la place, sans omission.
-fn show_recovery_for_omissions(output: &mut String, hint: &str, raw: &str, exit_code: i32) {
+/// Une capture non UTF-8 porte déjà son rappel obligatoire : la règle s'applique quand même à la
+/// vue, et la sortie complète garde ce rappel.
+fn show_recovery_for_omissions(
+    output: &mut String,
+    hint: &str,
+    raw: &str,
+    exit_code: i32,
+    non_utf8: bool,
+) {
     let Some(id) = hint
         .strip_prefix("[raw: ")
         .and_then(|s| s.strip_suffix(']'))
@@ -6001,10 +6026,10 @@ fn show_recovery_for_omissions(output: &mut String, hint: &str, raw: &str, exit_
         return;
     };
     let trailer = format!("[tee:{id}] lm-resizer tee read {id}\n");
-    if output.ends_with(&trailer) {
-        return;
-    }
-    let mut candidate = output.clone();
+    let mut candidate = output
+        .strip_suffix(trailer.as_str())
+        .unwrap_or(output)
+        .to_string();
     if !candidate.is_empty() && !candidate.ends_with('\n') {
         candidate.push('\n');
     }
@@ -6020,6 +6045,12 @@ fn show_recovery_for_omissions(output: &mut String, hint: &str, raw: &str, exit_
     };
     if complete != raw && !complete.ends_with('\n') {
         complete.push('\n');
+    }
+    if non_utf8 {
+        if !complete.ends_with('\n') {
+            complete.push('\n');
+        }
+        complete.push_str(&trailer);
     }
     *output = complete;
 }
@@ -12205,8 +12236,13 @@ fn extract_ccr_keys(body: &str) -> Vec<String> {
     keys
 }
 
+/// JSON string fields whose text the generic proxy fallback may compress.
+/// `arguments` is deliberately absent: tool arguments are executable data.
+const COMPRESSIBLE_JSON_STRING_KEYS: [&str; 5] =
+    ["content", "text", "input", "output", "tool_output"];
+
 fn should_compress_json_string(key: &str) -> bool {
-    matches!(key, "content" | "text" | "input" | "output" | "tool_output")
+    COMPRESSIBLE_JSON_STRING_KEYS.contains(&key)
 }
 
 struct HttpError(anyhow::Error);
@@ -12503,6 +12539,18 @@ command = "node"
         });
         let stats = proxy_integrity_compress("/model/test/invoke", &mut body);
         assert!(!should_compress_json_string("arguments"));
+        for key in ["content", "text", "input", "output", "tool_output"] {
+            assert!(
+                should_compress_json_string(key),
+                "{key} must stay compressible"
+            );
+        }
+        for key in ["Content", "tool_outputs", "", "name", "function"] {
+            assert!(
+                !should_compress_json_string(key),
+                "{key} must not be compressed"
+            );
+        }
         assert!(
             body["tool_calls"][0]["function"]["arguments"]
                 .as_str()
@@ -15932,7 +15980,7 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
     fn non_utf8_capture_exposes_its_recovery_id() {
         let raw = "[non-UTF-8 capture: invalid bytes shown as \\xNN, not literal text; exact bytes in tee]\n\\FF\n";
         let mut output = raw.to_string();
-        append_recovery_instruction(&mut output, "[raw: 012345abcdef]", raw);
+        append_recovery_instruction(&mut output, "[raw: 012345abcdef]", raw, true);
         assert!(output.contains("[tee:012345abcdef] lm-resizer tee read 012345abcdef"));
     }
 
@@ -15946,22 +15994,22 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
         );
         let mut reduced =
             "[FAIL] Command failed (exit code: 1)\n[+40 lines omitted]\nerror: boom\n".to_string();
-        show_recovery_for_omissions(&mut reduced, hint, &raw, 1);
+        show_recovery_for_omissions(&mut reduced, hint, &raw, 1, false);
         assert!(reduced.ends_with(trailer), "{reduced}");
         let again = reduced.clone();
-        show_recovery_for_omissions(&mut reduced, hint, &raw, 1);
+        show_recovery_for_omissions(&mut reduced, hint, &raw, 1, false);
         assert_eq!(reduced, again);
 
         let raw = "alpha\nerror: boom\n";
         let mut tight =
             "[FAIL] Command failed (exit code: 1)\n[+1 lines omitted]\nerror: boom\n".to_string();
-        show_recovery_for_omissions(&mut tight, hint, raw, 1);
+        show_recovery_for_omissions(&mut tight, hint, raw, 1, false);
         assert_eq!(
             tight,
             format!("[FAIL] Command failed (exit code: 1)\n{raw}")
         );
         let mut tight = "[+1 lines omitted]\nerror: boom\n".to_string();
-        show_recovery_for_omissions(&mut tight, hint, raw, 0);
+        show_recovery_for_omissions(&mut tight, hint, raw, 0, false);
         assert_eq!(tight, raw);
     }
 
@@ -15971,15 +16019,15 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
         let raw = "word ".repeat(100);
         let mut small_gain = "word ".repeat(90);
         let before = small_gain.clone();
-        append_recovery_instruction(&mut small_gain, hint, &raw);
+        append_recovery_instruction(&mut small_gain, hint, &raw, false);
         assert_eq!(small_gain, before);
         let mut large_gain = "summary\n".to_string();
-        append_recovery_instruction(&mut large_gain, hint, &raw);
+        append_recovery_instruction(&mut large_gain, hint, &raw, false);
         assert!(large_gain.ends_with("[tee:012345abcdef] lm-resizer tee read 012345abcdef\n"));
         assert!(TokenCounts::measure(&raw, &large_gain).tokens_saved > 0);
         let mut expansion = "word ".repeat(120);
         let before = expansion.clone();
-        append_recovery_instruction(&mut expansion, hint, &raw);
+        append_recovery_instruction(&mut expansion, hint, &raw, false);
         assert_eq!(expansion, before);
     }
 
@@ -16007,14 +16055,19 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
             let path = entry.path();
             // The native CLI remains Rust-only. The optional Claude Code adapter
             // explicitly documents Python, independently of the CLI runtime.
-            // Keep this exception exact rather than admitting Python across plugins.
-            if path.starts_with(root.join("bench/real")) {
-                continue;
-            }
+            // Keep these exceptions exact: adapters and offline release checks are not runtime dependencies.
             if [
                 "plugins/claude-code/scripts/hook.py",
                 "plugins/claude-code/tests/test_hook.py",
                 "plugins/claude-code/tests/test_execution.py",
+                "scripts/check-doc-links.py",
+                "bench/public-checks/check_public_captures.py",
+                "bench/public-checks/check_windows_contract.py",
+                "bench/public-checks/check_native_surface.py",
+                "bench/public-checks/check_source_similarity.py",
+                "bench/public-checks/test_source_similarity.py",
+                "bench/public-checks/ensure_oracle_source.py",
+                "bench/public-checks/test_check_public_captures.py",
             ]
             .iter()
             .any(|relative| path == root.join(relative))

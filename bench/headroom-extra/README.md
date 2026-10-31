@@ -36,6 +36,7 @@ Tout ajout est rejeté s’il augmente les octets ou ne réduit pas les jetons. 
 Après `bench/rtk-parity/replay.sh` (l’écart strict TSC reste publié), avec le Python installé par ce script :
 
 ```sh
+# bench/real/benchmark_headroom_extra.py : non inclus dans cet export public.
 target/rtk-parity/venv/bin/python bench/real/benchmark_headroom_extra.py \
   --work target/controle-headroom-neuf
 ```

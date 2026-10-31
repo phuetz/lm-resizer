@@ -1,5 +1,0 @@
-binaire: lm-resizer
-version: lm-resizer 0.2.6
-sha256: 4c9337ac917717b7f9f2050909d551af805d75a78e59df4789bdc60dc5ee8210
-revision: 4ff607c27ab7b3444f695440fca6eb386141e4be
-arbre_modifie: 0

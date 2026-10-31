@@ -4,7 +4,7 @@
 
 **Shorten noisy command output before it reaches your coding agent — and never lose a failure.** LM Resizer is a fast, local Rust CLI for developers who drive tests, builds, Git, containers and other tools through an AI coding agent such as Claude Code, Codex, Cursor, Gemini CLI, an MCP client or a custom pipeline. It runs a command, keeps a compact result for the agent, and stores the original for instant recall: the bytes and the order of each stream are exact, while the order between stdout and stderr is guaranteed only in the default mode (see [Recover the exact output](#recover-the-exact-output)).
 
-On a benchmark of 61 command captures it saves a mean of **20.81%** of tokens (median **0.00%**) with the raw recovery included, keeps the producer's exit code in **61/61** cases and starts in about **5 ms** (`lm-resizer --version`; an `exec` run also launches the wrapped command and takes about **20 ms**). On a second corpus of 10 JSON and mixed outputs it saves **37.42%** and keeps all 38 checked facts ([benchmark with Headroom 0.41](bench/headroom-2026-10-19/README.md)). Zero telemetry, 100% local, deterministic.
+On a benchmark of 61 command captures it saves a mean of **20.81%** of tokens (median **0.00%**) with the raw recovery included, keeps the producer's exit code in **61/61** cases and starts in about **5 ms** (`lm-resizer --version`; an `exec` run also launches the wrapped command and takes about **20 ms**). On a second corpus of 10 JSON and mixed outputs it saves **37.42%** and keeps all 38 checked facts (benchmark with Headroom 0.41 (not included in this public export)). Zero telemetry, 100% local, deterministic.
 
 ![Example of LM Resizer processing command output](docs/lm-resizer-hero.png)
 
@@ -77,11 +77,11 @@ Two other tools are commonly used to shrink command output: a command-output fil
 | Producer exit code preserved | 61/61 | 52/61 | not measured |
 | Byte-exact raw recoverable | 61/61 | partial or none | no |
 
-LM Resizer’s median (0%) and mean (20.81%) are below the reference’s 15.81% / 32.61%. `git log` is shortened only in a simple direct call with a proven default format; scripts, wrappers, Git captures and test runners remain raw. All 61 originals and exit codes are preserved; 34/61 views equal the reference. Keeping test output raw lowers the previous figures (4.87% / 27.61%). **The default replay floors now follow the requested 0.2.7 policy: 0.00% / 23.09%. The measured 20.81% mean remains below that floor, so the replay still exits 1.** See the [measurements and limits](bench/native/test-output-raw-20261015.md). `bench/real/rejouer.sh --sans-headroom` reproduces these figures: replayed on 19 October 2026 with the 0.2.7 binary, it gives the same median, mean, 34/61 equal views and 61/61 recoveries and exit codes as on 15 October, and exited 1 on the former 4.87% / 27.60% floors. The 30 October replay, including the mixed-search diagnostic fix, still gives 0.00% / 20.81% and exits 1 against the current 0.00% / 23.09% floors. The Headroom column (0.39.1) was not replayed for 0.2.7.
+LM Resizer’s median (0%) and mean (20.81%) are below the reference’s 15.81% / 32.61%. `git log` is shortened only in a simple direct call with a proven default format; scripts, wrappers, Git captures and test runners remain raw. All 61 originals and exit codes are preserved; 34/61 views equal the reference. Keeping test output raw lowers the previous figures (4.87% / 27.61%). **The default replay floors now follow the requested 0.2.7 policy: 0.00% / 23.09%. The measured 20.81% mean remains below that floor, so the replay still exits 1.** See the [measurements and limits](bench/native/test-output-raw-20261015.md). The now-unavailable replay script produced these figures: replayed on 19 October 2026 with the 0.2.7 binary, it gives the same median, mean, 34/61 equal views and 61/61 recoveries and exit codes as on 15 October, and exited 1 on the former 4.87% / 27.60% floors. The 30 October replay, including the mixed-search diagnostic fix, still gives 0.00% / 20.81% and exits 1 against the current 0.00% / 23.09% floors. The Headroom column (0.39.1) was not replayed for 0.2.7.
 
 ### JSON and mixed outputs: the 19 October benchmark with Headroom 0.41
 
-A second, smaller corpus measures the JSON view: 10 frozen cases, 47477 `o200k_base` tokens and 38 facts ("markers", such as an identifier, a time or an error code) that must still be in the output. Seven cases are synthetic (two JSON API responses, `rg --json`, container logs, a vitest failure, a build failure, a CSV file, a short prose file); three are real outputs from another project (dependencies, `git log`, `rg`). Headroom 0.41.0 (`headroom-ai`, versions pinned in `python-lock.txt`) is only executed, in two modes. This is a different Headroom version (0.41.0, here) from the 61-capture table above (0.39.1). Replayed on 19 October 2026 with the 0.2.7 binary (`bench/headroom-2026-10-19/resultats/apres-b8b8b63/`):
+A second, smaller corpus measures the JSON view: 10 frozen cases, 47477 `o200k_base` tokens and 38 facts ("markers", such as an identifier, a time or an error code) that must still be in the output. Seven cases are synthetic (two JSON API responses, `rg --json`, container logs, a vitest failure, a build failure, a CSV file, a short prose file); three are real outputs from another project (dependencies, `git log`, `rg`). Headroom 0.41.0 (`headroom-ai`, versions pinned in `python-lock.txt`) is only executed, in two modes. This is a different Headroom version (0.41.0, here) from the 61-capture table above (0.39.1). Replayed on 19 October 2026 with the 0.2.7 binary (results not included in this public export):
 
 | 10 cases, 47477 tokens | Output tokens | Saved | Markers kept |
 |---|---:|---:|---:|
@@ -104,14 +104,7 @@ A second, smaller corpus measures the JSON view: 10 frozen cases, 47477 `o200k_b
 
 All of LM Resizer's lead comes from the two JSON cases, whose views are reversible: `tee read` returned both originals byte for byte (`tee-recovery.json`). It saves nothing on five cases (logs, test failure, CSV, prose, `git log`): the output comes back unchanged. On `build-failure` it costs 12 tokens more than the original, the `[FAIL] Command failed (exit code: 2)` header. Headroom's history mode compresses more overall (54.62%) and more on `real-structural-search` (1130 tokens against 1318), but it turns the 12626 tokens of logs into 184 and loses 2 of the 38 markers there (`14:43 UTC`, `B-615`). These results hold for this corpus only.
 
-Replay (Headroom installed in a virtual environment from `python-lock.txt`, for example `uv venv --python 3.11 hr && uv pip install --python hr/bin/python -r bench/headroom-2026-10-19/python-lock.txt`):
-
-~~~bash
-cargo build --release
-HEADROOM_PY=$PWD/hr/bin/python LM_RESIZER_BIN=target/release/lm-resizer bench/headroom-2026-10-19/rejouer.sh replay-1
-~~~
-
-The script copies the corpus (`bench/headroom-2026-10-19/corpus/`, SHA-256 per case in `manifest.json`) to `_qa/`, runs the three tools with isolated `HOME` and `TMPDIR`, prints the three totals and per-case results, and writes nothing into the checkout without `--publier`. Details: [`bench/headroom-2026-10-19/README.md`](bench/headroom-2026-10-19/README.md).
+The original benchmark corpora and replay scripts are not included in this public export; the historical results above cannot be replayed from this tree.
 
 ## Try it on your project
 
@@ -299,14 +292,15 @@ lm-resizer uninstall --client all --scope all --project-dir .
 
    `--scope all` covers the project and the global configurations (`project` or `global` alone also work). This removes only the `lm-resizer` entry from `.mcp.json` and `.cursor/mcp.json` (key `mcpServers`), from `.vscode/mcp.json` (key `servers`) and the `[mcp_servers.lm_resizer]` table of `~/.codex/config.toml` (Codex uses the global scope); other servers stay, and JSON files and `~/.codex/config.toml` remain even when empty because their origin is unknown. Codex global configuration is untouched by `--scope project`.
 
-3. Recorded data. Raw-output archives, command history and the CCR database live in the state directory: `~/lm-resizer` by default, or `XDG_STATE_HOME`, `LOCALAPPDATA` or `LM_RESIZER_STATE_DIR` when set. Delete the archives, then the directory:
+3. Recorded data. Raw-output archives, command history and the CCR database live in the state directory, printed as `state_directory` by `lm-resizer config`. It is `LM_RESIZER_STATE_DIR` when that variable is set; otherwise it is a `lm-resizer` subdirectory of the first variable set among `LOCALAPPDATA`, `XDG_STATE_HOME`, `HOME` and `USERPROFILE`: `~/lm-resizer` on Linux and macOS without `XDG_STATE_HOME`, `$XDG_STATE_HOME/lm-resizer` with it, `%LOCALAPPDATA%\lm-resizer` on Windows. Delete the archives, check the directory, then remove it:
 
 ~~~bash
 lm-resizer tee purge --all
-rm -rf "$HOME/lm-resizer"  # default state directory only
+lm-resizer config
+rm -rf "$HOME/lm-resizer"
 ~~~
 
-If a different state directory is configured, remove that directory instead of `"$HOME/lm-resizer"`.
+The last line removes the default directory only. If `lm-resizer config` prints another `state_directory`, remove exactly that path, never its parent (`XDG_STATE_HOME` or `LOCALAPPDATA` hold other programs' data). If `LM_RESIZER_STORE` is set, the CCR database is that file: remove it too.
 
 4. The binary: `cargo uninstall` as shown in "Install from source", or delete `~/.local/bin/lm-resizer`.
 

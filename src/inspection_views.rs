@@ -28,6 +28,27 @@ pub fn summarize(mode: Mode, raw: &str, exit: i32) -> String {
     summarize_view(mode, raw, exit).0
 }
 
+/// [`summarize_view`] for a capture whose first line is a decoding `notice` (non-UTF-8 bytes
+/// shown escaped): the notice is always shown, right after the failure status, and never
+/// counts as a retained diagnostic. Line selection and the token rule apply to `body` alone.
+pub fn summarize_view_with_notice(
+    mode: Mode,
+    notice: &str,
+    body: &str,
+    exit: i32,
+) -> (String, usize) {
+    if matches!(mode, Mode::Raw) {
+        return (format!("{notice}{body}"), 0);
+    }
+    let (view, omitted) = summarize_view(mode, body, exit);
+    let status = format!("[FAIL] Command failed (exit code: {exit})\n");
+    let view = match view.strip_prefix(status.as_str()) {
+        Some(rest) if exit != 0 => format!("{status}{notice}{rest}"),
+        _ => format!("{notice}{view}"),
+    };
+    (view, omitted)
+}
+
 /// The `err`, `test` or `summary` view of `raw`, and the number of raw lines it
 /// omits behind `[+N lines omitted]` markers (zero when the complete output is returned).
 pub fn summarize_view(mode: Mode, raw: &str, exit: i32) -> (String, usize) {
@@ -91,7 +112,6 @@ pub fn summarize_view(mode: Mode, raw: &str, exit: i32) -> (String, usize) {
             || diagnostic_marker(line)
             || file_location(line)
             || structured_fact(line)
-            || line.starts_with("[non-UTF-8 capture:")
             || line.trim_start().starts_with('^');
         let test_signal = diagnostic
             || [

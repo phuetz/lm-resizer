@@ -8,7 +8,7 @@
 
 ## Reprise de conception
 
-Le [contre-audit de similarité et les corrections](source-independence.md) documentent la suppression des routes mortes, les nouveaux modèles de patch et de regroupement, et la barrière contre les clones normalisés. Le [rejeu après réécriture](independence-family.json.gz) conserve les 61 vues et leurs coûts de la livraison précédente ; `git log -p`, absent de ce corpus, est désormais testé de bout en bout.
+Le [contre-audit de similarité et les corrections](source-independence.md) documentent la suppression des routes mortes, les nouveaux modèles de patch et de regroupement, et la barrière contre les clones normalisés. Le rejeu après réécriture (non inclus dans cet export public) conserve les 61 vues et leurs coûts de la livraison précédente ; `git log -p`, absent de ce corpus, est désormais testé de bout en bout.
 
 ## Corpus principal : 61 captures inchangées
 
@@ -32,18 +32,18 @@ Le banc strict retourne **1** à cause des cinq différences suivantes. Ni norma
 | fresh-tsc | 437 | 437 | 437 | Même coût ; ordre déterministe des groupes ex æquo, contre ordre variable de la référence. |
 | fresh-jest | 33 | 24 | 35 | Résumé natif : nombre, nom, Expected/Received ; la référence affiche une erreur de parseur et son rappel. |
 
-[Résultats et diagnostics d’échecs par outil](results.json.gz), [vues exactes comparées](views.json.gz), [oracle](oracle.json). Le champ `failures` est une sélection lexicale, pas une preuve exhaustive de sémantique. Le tee garde tous les échecs ; les tests vérifient les noms et comptes des formats reconnus. Sorties inconnues conservées littéralement.
+Résultats et diagnostics d’échecs par outil (non inclus dans cet export public), vues exactes comparées (non inclus dans cet export public), [oracle](oracle.json). Le champ `failures` est une sélection lexicale, pas une preuve exhaustive de sémantique. Le tee garde tous les échecs ; les tests vérifient les noms et comptes des formats reconnus. Sorties inconnues conservées littéralement.
 
 ## Jalons par famille
 
 | Jalon | Parités strictes | Médiane tee compris | Preuve |
 |---|---:|---:|---|
 | Départ | 46/61 | 2,17 % | Revue de la livraison précédente |
-| Tests | 51/61 | 5,56 % | [tests](tests-family.json.gz) |
-| Paquets | 51/61 | 5,56 % | [paquets](packages-family.json.gz) |
-| Conteneurs | 53/61 | 5,56 % | [conteneurs](containers-family.json.gz) |
-| Diagnostics | 54/61 | 15,81 % | [diagnostics](diagnostics-family.json.gz) |
-| Résumé console des tests et finitions | 56/61 | 21,74 % | [tests console](tests-console.json.gz) |
+| Tests | 51/61 | 5,56 % | tests (non inclus dans cet export public) |
+| Paquets | 51/61 | 5,56 % | paquets (non inclus dans cet export public) |
+| Conteneurs | 53/61 | 5,56 % | conteneurs (non inclus dans cet export public) |
+| Diagnostics | 54/61 | 15,81 % | diagnostics (non inclus dans cet export public) |
+| Résumé console des tests et finitions | 56/61 | 21,74 % | tests console (non inclus dans cet export public) |
 
 ## Ajouts structurels
 
@@ -77,11 +77,11 @@ Cas construits, distincts du corpus réel : deux blocs identiques donnent 6 207 
 
 ## Temps et provenance
 
-L’optimisation isolée du runtime conserve **61/61 comptes de vues** : médiane **12,43 → 11,42 ms**, RTK **2,96 ms**, trois répétitions entrelacées sur la même machine. [Échantillons et empreintes](runtime.json.gz). Les commandes courtes utilisent un runtime courant ; les services gardent leur runtime habituel. La [sonde Linux](runtime-observed.json) observe deux fils pendant exec (principal + CLI), avant comme après, sans travailleurs par CPU sur cette route. Le tokeniseur indexé est conservé (initialisation de l’ordre de 10 µs). Les chiffres varient avec la charge de la machine ; aucune promesse de latence absolue.
+L’optimisation isolée du runtime conserve **61/61 comptes de vues** : médiane **12,43 → 11,42 ms**, RTK **2,96 ms**, trois répétitions entrelacées sur la même machine. Échantillons et empreintes (non inclus dans cet export public). Les commandes courtes utilisent un runtime courant ; les services gardent leur runtime habituel. La [sonde Linux](runtime-observed.json) observe deux fils pendant exec (principal + CLI), avant comme après, sans travailleurs par CPU sur cette route. Le tokeniseur indexé est conservé (initialisation de l’ordre de 10 µs). Les chiffres varient avec la charge de la machine ; aucune promesse de latence absolue.
 
-Comparaison de la reprise précédente, **sept répétitions par cas**, avant/après sur les binaires de début et de fin : **11,64 → 9,07 ms** (−22,05 %), oracle **3,24 ms** ; moyennes **20,41 → 13,75 ms**, oracle **8,41 ms**. [Échantillons précédents](performance-before-independence.json.gz). Les comptes sont inchangés sur **61/61** cas, sans option autorisant des différences. L’ancienne mesure 48,65 → 29,32 ms est [conservée séparément](performance-previous.json.gz) ; elle n’est pas une base temporelle comparable à la nouvelle session.
+Comparaison de la reprise précédente, **sept répétitions par cas**, avant/après sur les binaires de début et de fin : **11,64 → 9,07 ms** (−22,05 %), oracle **3,24 ms** ; moyennes **20,41 → 13,75 ms**, oracle **8,41 ms**. Échantillons précédents (non inclus dans cet export public). Les comptes sont inchangés sur **61/61** cas, sans option autorisant des différences. L’ancienne mesure 48,65 → 29,32 ms est conservée séparément (non inclus dans cet export public) ; elle n’est pas une base temporelle comparable à la nouvelle session.
 
-Après la reprise de conception : **18,39 → 17,54 ms** de médiane (−4,64 %), oracle **7,06 ms** ; moyennes **28,37 → 27,07 ms**, oracle **14,51 ms**. Sept répétitions entrelacées, mêmes captures et machine, tous les comptes inchangés. [Échantillons et empreintes actuels](performance.json.gz). Le binaire avant est exactement celui de la fin précédente ; les 9,07 ms historiques et la cible absolue de 13 ms ne sont pas reproduits dans cette passe. L'initialisation de l'index reste à 20 µs dans la sonde après ; le premier comptage y coûte 2,73 ms. Ce rejeu établit une absence de régression relative, pas une nouvelle optimisation isolée du tokeniseur.
+Après la reprise de conception : **18,39 → 17,54 ms** de médiane (−4,64 %), oracle **7,06 ms** ; moyennes **28,37 → 27,07 ms**, oracle **14,51 ms**. Sept répétitions entrelacées, mêmes captures et machine, tous les comptes inchangés. Échantillons et empreintes actuels (non inclus dans cet export public). Le binaire avant est exactement celui de la fin précédente ; les 9,07 ms historiques et la cible absolue de 13 ms ne sont pas reproduits dans cette passe. L'initialisation de l'index reste à 20 µs dans la sonde après ; le premier comptage y coûte 2,73 ms. Ce rejeu établit une absence de régression relative, pas une nouvelle optimisation isolée du tokeniseur.
 
 Le [profilage en processus frais](token-profile.json) situe le gain dans le premier comptage ASCII : **4,15 → 1,28 ms** (commande entière **8,69 → 5,80 ms**, neuf répétitions entrelacées). Le motif de découpage est spécialisé aux classes ASCII seulement lorsque tout le texte est ASCII, puis utilise les mêmes rangs BPE. Le Unicode garde son chemin : **9,02 / 9,18 ms** pour la commande témoin. Tests différentiels contre tiktoken-rs, graine aléatoire de régression conservée et contrôle indépendant tiktoken Python. Le cache conserve brut/vue/vue avec rappel sous 16 Mio ; une vue inchangée ne construit plus de candidat de rappel forcément rejeté.
 
@@ -92,9 +92,10 @@ L’oracle 0.50.0 est construit séparément depuis l’archive épinglée. `bui
 ## Reproduction et limites
 
 ```sh
+# build_oracle.py et parity_rtk.py (bench/real/) : non inclus dans cet export public.
 python3 bench/real/build_oracle.py
 node scripts/build-release-artifact.cjs native
-python3 bench/real/check_native_surface.py target/release/lm-resizer
+python3 bench/public-checks/check_native_surface.py target/release/lm-resizer
 python3 bench/real/parity_rtk.py --binary target/release/lm-resizer \
   --rtk target/rtk-parity/oracle-build/release/rtk \
   --built-oracle target/rtk-parity/oracle-build/receipt.json \
@@ -112,10 +113,10 @@ Linux x86_64 seulement. Pas de cluster, de déploiement, ni d’agents authentif
 
 Les sept capacités structurelles et les fonctions prioritaires de la matrice étaient déjà disponibles. Elles sont rejouées, pas comptées une deuxième fois comme nouveautés. La fenêtre de conversation contenant un objet utilisateur `same_as_message` reste maintenant littérale, sans confusion avec le codec. Le test du diff compare la vue complète et couvre l’absence de métadonnée, sans dépendre d’un panic `unwrap`. Les noms `PASS`, `DB_PASS` et toute variante contenant `PASSPHRASE`, notamment `PASSPHRASE_FILE`, sont masqués. La règle par composant PASS masque aussi `PASS_COUNT` : faux positif conservateur documenté et testé. La règle KEY reste volontairement prudente.
 
-[Rejeu après correction structurelle](followup-structural.json.gz) et [rejeu après inspections](followup-inspections.json.gz) : 21,74 %, 56/61 vues, 61/61 bruts et statuts à chaque commit. Les tests CLI ajoutent JSON et récupération exacte, environnement, configuration, arguments du formateur et sortie en échec.
+Rejeu après correction structurelle (non inclus dans cet export public) et rejeu après inspections (non inclus dans cet export public) : 21,74 %, 56/61 vues, 61/61 bruts et statuts à chaque commit. Les tests CLI ajoutent JSON et récupération exacte, environnement, configuration, arguments du formateur et sortie en échec.
 
 Un `cargo build --release` sans les flags de publication n’est pas la même recette que le script de construction : il peut embarquer les chemins source. Utiliser `node scripts/build-release-artifact.cjs native` pour l’artefact contrôlé ; ses remappages sont testés par `test-release-paths.cjs`. Le SHA de chaque mesure identifie le binaire effectivement exécuté.
 
-La reprise de conception ne compte pas de nouveau gain structurel : les quatre captures spécialisées, les plis, la déduplication et les contours syntaxiques ont été rejoués sur le binaire final. Les coûts publiés ci-dessus restent identiques. Le [rejeu de cette reprise](results.json.gz) garde les cinq écarts stricts et 61/61 statuts du producteur ; la réserve de confidentialité est couverte de bout en bout par `inspection_commands`.
+La reprise de conception ne compte pas de nouveau gain structurel : les quatre captures spécialisées, les plis, la déduplication et les contours syntaxiques ont été rejoués sur le binaire final. Les coûts publiés ci-dessus restent identiques. Le rejeu de cette reprise (non inclus dans cet export public) garde les cinq écarts stricts et 61/61 statuts du producteur ; la réserve de confidentialité est couverte de bout en bout par `inspection_commands`.
 
 Le [test de grande capture](large-capture.json) exécute un shim Git alternant stdout et stderr, puis relit `tee read` : **11 059 229 octets** identiques, y compris la sentinelle au-delà de 10 Mio, et code producteur 7 conservé. Le contrôle est intégré à la barrière de publication.

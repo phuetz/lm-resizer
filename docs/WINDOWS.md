@@ -67,7 +67,7 @@ par `compress` désignent maintenant l’entrée avant les transformations.
 ## Recette reproductible
 
 ```text
-python bench/real/check_windows_contract.py --binary target/release/lm-resizer.exe --output target/windows-contract.json
+python bench/public-checks/check_windows_contract.py --binary target/release/lm-resizer.exe --output target/windows-contract.json
 powershell -NoProfile -File scripts/test-install-binary.ps1 -ArchiveDir target/release-assets
 pwsh -NoProfile -File scripts/test-install-binary.ps1 -ArchiveDir target/release-assets
 ```
