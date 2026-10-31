@@ -12205,8 +12205,13 @@ fn extract_ccr_keys(body: &str) -> Vec<String> {
     keys
 }
 
+/// JSON string fields whose text the generic proxy fallback may compress.
+/// `arguments` is deliberately absent: tool arguments are executable data.
+const COMPRESSIBLE_JSON_STRING_KEYS: [&str; 5] =
+    ["content", "text", "input", "output", "tool_output"];
+
 fn should_compress_json_string(key: &str) -> bool {
-    matches!(key, "content" | "text" | "input" | "output" | "tool_output")
+    COMPRESSIBLE_JSON_STRING_KEYS.contains(&key)
 }
 
 struct HttpError(anyhow::Error);
@@ -12503,6 +12508,18 @@ command = "node"
         });
         let stats = proxy_integrity_compress("/model/test/invoke", &mut body);
         assert!(!should_compress_json_string("arguments"));
+        for key in ["content", "text", "input", "output", "tool_output"] {
+            assert!(
+                should_compress_json_string(key),
+                "{key} must stay compressible"
+            );
+        }
+        for key in ["Content", "tool_outputs", "", "name", "function"] {
+            assert!(
+                !should_compress_json_string(key),
+                "{key} must not be compressed"
+            );
+        }
         assert!(
             body["tool_calls"][0]["function"]["arguments"]
                 .as_str()
