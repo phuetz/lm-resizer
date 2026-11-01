@@ -456,7 +456,7 @@ enum Commands {
         #[arg(long)]
         store: Option<PathBuf>,
     },
-    /// Show CCR store statistics.
+    /// Show CCR store and recorded activity statistics.
     #[command(visible_alias = "gain")]
     Stats {
         /// Emit machine-readable JSON (the default for stats).
@@ -2044,13 +2044,8 @@ async fn run(cli: Cli) -> Result<()> {
             }
             let retrieval_feedback = summarize_retrieval_feedback().unwrap_or_default();
             let proxy_history = summarize_proxy_history().unwrap_or_default();
-            let mut report = json!({
-                "entries": store.len(),
-                "empty": store.is_empty(),
-                "exec_history": exec_history,
-                "retrieval_feedback": retrieval_feedback,
-                "proxy_history": proxy_history,
-            });
+            let mut report =
+                build_stats_report(store.len(), exec_history, retrieval_feedback, proxy_history);
             if let Some(rows) = recent {
                 report["history"] = json!(rows);
             }
@@ -6820,6 +6815,28 @@ fn find_string_by_key(value: &Value, keys: &[&str]) -> Option<String> {
     }
 }
 
+/// `empty` covers the whole report; CCR occupancy remains available separately.
+/// Use the selected execution summary so --project has the same scope as its counts.
+fn build_stats_report(
+    entries: usize,
+    exec_history: Value,
+    retrieval_feedback: Value,
+    proxy_history: Value,
+) -> Value {
+    let empty = entries == 0
+        && exec_history["commands"].as_u64().unwrap_or(0) == 0
+        && retrieval_feedback["retrievals"].as_u64().unwrap_or(0) == 0
+        && proxy_history["requests"].as_u64().unwrap_or(0) == 0;
+    json!({
+        "entries": entries,
+        "empty": empty,
+        "ccr_empty": entries == 0,
+        "exec_history": exec_history,
+        "retrieval_feedback": retrieval_feedback,
+        "proxy_history": proxy_history,
+    })
+}
+
 fn summarize_exec_history() -> Result<Value> {
     let path = default_state_dir()?.join("exec-history.jsonl");
     let content = if path.exists() {
@@ -9556,12 +9573,12 @@ fn handle_mcp_tool_call(id: Value, params: Value, store_path: &Path) -> Value {
         }
         "lm_resizer_stats" => {
             let store = open_store(Some(store_path.to_path_buf()))?;
-            Ok(json!({
-                "entries": store.len(), "empty": store.is_empty(),
-                "exec_history": summarize_exec_history()?,
-                "retrieval_feedback": summarize_retrieval_feedback()?,
-                "proxy_history": summarize_proxy_history()?,
-            }))
+            Ok(build_stats_report(
+                store.len(),
+                summarize_exec_history()?,
+                summarize_retrieval_feedback()?,
+                summarize_proxy_history()?,
+            ))
         }
         _ => Err(anyhow::anyhow!("unknown tool: {name}")),
     })();
@@ -10390,12 +10407,12 @@ async fn http_retrieve(
 
 async fn http_stats(State(state): State<Arc<AppState>>) -> Result<Json<Value>, HttpError> {
     let store = open_store(Some(state.store_path.clone()))?;
-    Ok(Json(json!({
-        "entries": store.len(), "empty": store.is_empty(),
-        "exec_history": summarize_exec_history()?,
-        "retrieval_feedback": summarize_retrieval_feedback()?,
-        "proxy_history": summarize_proxy_history()?,
-    })))
+    Ok(Json(build_stats_report(
+        store.len(),
+        summarize_exec_history()?,
+        summarize_retrieval_feedback()?,
+        summarize_proxy_history()?,
+    )))
 }
 
 async fn http_dashboard(State(state): State<Arc<AppState>>) -> Result<Response, HttpError> {
@@ -14593,6 +14610,27 @@ Successfully tagged localhost/app:latest\n";
         assert!(content.contains("Keep stats visible"));
         assert!(!content.contains("Route noisy commands"));
         assert!(!content.contains(HOOK_BLOCK_START));
+    }
+
+    #[test]
+    fn stats_empty_covers_each_source_of_activity() {
+        for (entries, commands, retrievals, requests, empty) in [
+            (0, 0, 0, 0, true),
+            (1, 0, 0, 0, false),
+            (0, 17, 0, 0, false),
+            (0, 0, 1, 0, false),
+            (0, 0, 0, 1, false),
+        ] {
+            let report = build_stats_report(
+                entries,
+                json!({"commands": commands}),
+                json!({"retrievals": retrievals}),
+                json!({"requests": requests}),
+            );
+            assert_eq!(report["empty"], empty, "{report}");
+            assert_eq!(report["entries"], entries);
+            assert_eq!(report["ccr_empty"], entries == 0);
+        }
     }
 
     #[test]
