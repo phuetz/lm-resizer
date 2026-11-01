@@ -287,6 +287,8 @@ fait que le décrire.
 
 `lm-resizer gain` displays the total number of commands, original and output tokens, signed savings and percent saved. `lm-resizer gain --json` and `lm-resizer stats --json` expose the underlying counts in `exec_history`; `stats` also defaults to JSON. Its top-level `entries` and `empty` describe only the CCR store, not `exec_history`. `--history` prints recent executions and `--project` restricts them to the current directory, whose path is displayed even for a zero count. Token counts use tiktoken-rs `o200k_base` on the final output including visible recovery hints. Legacy records lacking exact counts remain separate as estimates and do not inflate the measured total.
 
+In stats reports, `entries` and `empty` describe only the CCR store, identified by `entries_scope: "ccr_store"`. `has_activity` is true when the CCR store, the selected execution history, retrieval feedback or proxy history has activity. A command that needs no CCR entry still makes `has_activity` true while `empty` stays true. With `--project`, only the selected project's commands contribute to activity; CCR, retrieval and proxy statistics remain global. The same fields are returned by the CLI, MCP and HTTP stats endpoints.
+
 ## Local HTTP proxy
 
 Start `lm-resizer serve --bind 127.0.0.1:8787` for a local preview, or use `lm-resizer wrap <agent> -- <arguments>` to start the proxy and launch an agent through it. Configure an upstream explicitly to forward provider requests; without one the provider routes return a preview. The proxy has no client authentication.

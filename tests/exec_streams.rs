@@ -24,13 +24,13 @@ fn mixed_streams_keep_execution_order_and_exit_code_survives() {
         assert_eq!(report["original_bytes"], 14);
         let text = report["output"].as_str().unwrap();
         assert!(text.contains("ok\n"));
-        if code == 0 {
-            assert_eq!(text, "ok\ndiagnostic\n");
-        } else {
-            assert_eq!(
-                text,
-                "[FAIL] Command failed (exit code: 37)\nok\ndiagnostic\n"
-            );
+        assert_eq!(text, "ok\ndiagnostic\n");
+        if code != 0 {
+            assert!(report["compression_steps"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|step| step == "passthrough_larger"));
         }
     }
 }
@@ -40,7 +40,7 @@ fn raw_failure_keeps_whitespace_and_stderr_only_is_labeled() {
     for (script, expected) in [
         (
             "printf '  \\n'; printf 'err\\n' >&2; exit 8",
-            "  \n\n[stderr]\nerr\n[capture: stdout and stderr captured separately; displayed order is not chronological]\n",
+            "  \n\n[stderr]\nerr\n",
         ),
         ("printf 'err\\n' >&2; exit 8", "[stderr]\nerr\n"),
     ] {
@@ -60,10 +60,8 @@ fn raw_failure_keeps_whitespace_and_stderr_only_is_labeled() {
             .unwrap();
         let report: Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(out.status.code(), Some(8));
-        assert_eq!(
-            report["output"],
-            format!("[FAIL] Command failed (exit code: 8)\n{expected}")
-        );
+        assert_eq!(report["output"], expected);
+        assert_eq!(report["bytes_saved"], 0);
     }
 }
 
@@ -166,8 +164,10 @@ fn non_utf8_bytes_survive_tee_in_captured_and_streamed_execution() {
             .unwrap()
             .strip_suffix(']')
             .unwrap();
-        // Non-UTF-8 captures must expose the exact archived key even without savings.
-        assert!(view.contains(&format!("[tee:{hash}] lm-resizer tee read {hash}")));
+        // Pilot decision (2026-11-01): keep the target's non-growth contract.
+        // Small exec views keep the decoding notice and JSON key, without a paid trailer.
+        assert!(view.contains("exact bytes in tee]"));
+        assert!(!view.contains("[tee:"));
         let recovered = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
             .env("LM_RESIZER_STATE_DIR", state.path())
             .args(["tee", "read", hash])

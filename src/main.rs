@@ -458,7 +458,7 @@ enum Commands {
         #[arg(long)]
         store: Option<PathBuf>,
     },
-    /// Show CCR store statistics.
+    /// Show CCR store and recorded activity statistics.
     #[command(visible_alias = "gain")]
     Stats {
         /// Emit machine-readable JSON (the default for stats).
@@ -1018,7 +1018,7 @@ struct ExecReport {
     original_bytes: usize,
     filtered_bytes: usize,
     compressed_bytes: usize,
-    bytes_saved: usize,
+    bytes_saved: i64,
     compression_steps: Vec<String>,
     cache_keys: Vec<String>,
     tee_hint: Option<String>,
@@ -1061,7 +1061,8 @@ struct ExecHistoryRecord {
     original_bytes: usize,
     filtered_bytes: usize,
     compressed_bytes: usize,
-    bytes_saved: usize,
+    bytes_saved: i64,
+    passthrough_larger: bool,
     duration_ms: u128,
 }
 
@@ -1920,7 +1921,12 @@ async fn run(cli: Cli) -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else if !stream {
                 print!("{}", report.output);
-            } else if !report.output.is_empty() {
+            } else if !report.output.is_empty()
+                && !report
+                    .compression_steps
+                    .iter()
+                    .any(|step| step == "passthrough_larger")
+            {
                 eprintln!("\n[lm-resizer filtered output]\n{}", report.output);
             }
             if exit_code != 0 {
@@ -2059,14 +2065,8 @@ async fn run(cli: Cli) -> Result<()> {
             }
             let retrieval_feedback = summarize_retrieval_feedback().unwrap_or_default();
             let proxy_history = summarize_proxy_history().unwrap_or_default();
-            let mut report = json!({
-                "entries": store.len(),
-                "empty": store.is_empty(),
-                "bytes_saved_note": "bytes_saved sums per-command savings clamped at zero; it is not net. Subtract compressed_bytes from original_bytes for the signed net.",
-                "exec_history": exec_history,
-                "retrieval_feedback": retrieval_feedback,
-                "proxy_history": proxy_history,
-            });
+            let mut report =
+                build_stats_report(store.len(), exec_history, retrieval_feedback, proxy_history);
             if let Some(rows) = recent {
                 report["history"] = json!(rows);
             }
@@ -3238,6 +3238,7 @@ fn run_inspected_command(
     let captured = command_capture::run(command)?;
     let (raw, non_utf8) = decode_captured_bytes(&captured.raw);
     let mut omitted_lines = 0;
+    let has_launch_error = captured.launch_error.is_some();
     let (filter, mut output) = if let Some(error) = captured.launch_error {
         let view = if matches!(mode, Some(inspection_views::Mode::Raw)) {
             error
@@ -3312,6 +3313,11 @@ fn run_inspected_command(
     } else {
         drop_unrecoverable_json_view(&mut output, &raw, captured.code);
     }
+    if mode.is_none() && !has_launch_error && output != raw && output.len() >= raw.len() {
+        output = raw.clone();
+        compression_steps = vec!["passthrough_larger".to_string()];
+        cache_keys.clear();
+    }
     let report = ExecReport {
         streams: None,
         tokens: TokenCounts::measure(&raw, &output),
@@ -3321,7 +3327,7 @@ fn run_inspected_command(
         original_bytes: captured.raw.len(),
         filtered_bytes,
         compressed_bytes: output.len(),
-        bytes_saved: captured.raw.len().saturating_sub(output.len()),
+        bytes_saved: signed_byte_savings(captured.raw.len(), output.len()),
         compression_steps,
         cache_keys,
         tee_hint,
@@ -3469,6 +3475,11 @@ fn run_exec_command(
     }
     prepend_failure_status(&mut final_output, exit_code);
 
+    if !failed_to_launch && final_output != raw && final_output.len() >= raw.len() {
+        final_output = raw.clone();
+        compressed.steps_applied = vec!["passthrough_larger".to_string()];
+        compressed.cache_keys.clear();
+    }
     perf_stage("tee", phase.elapsed());
     let phase = Instant::now();
     let report = ExecReport {
@@ -3480,7 +3491,7 @@ fn run_exec_command(
         original_bytes: view_bytes.len(),
         filtered_bytes: filtered.len(),
         compressed_bytes: final_output.len(),
-        bytes_saved: view_bytes.len().saturating_sub(final_output.len()),
+        bytes_saved: signed_byte_savings(view_bytes.len(), final_output.len()),
         compression_steps: compressed.steps_applied,
         cache_keys: compressed.cache_keys,
         tee_hint,
@@ -3575,7 +3586,7 @@ fn process_captured_output(
         original_bytes: raw.len(),
         filtered_bytes: filtered.len(),
         compressed_bytes: output.len(),
-        bytes_saved: raw.len().saturating_sub(output.len()),
+        bytes_saved: signed_byte_savings(raw.len(), output.len()),
         compression_steps: steps,
         cache_keys: keys,
         tee_hint: None,
@@ -3594,6 +3605,10 @@ fn process_exit_code(code: i32) -> i32 {
         0 => 1,
         low => low,
     }
+}
+
+fn signed_byte_savings(original: usize, compressed: usize) -> i64 {
+    (original as i128 - compressed as i128).clamp(i64::MIN as i128, i64::MAX as i128) as i64
 }
 
 fn prepend_failure_status(output: &mut String, exit_code: i32) {
@@ -5951,7 +5966,7 @@ fn attach_report_recovery(raw: &str, report: &mut ExecReport) -> Result<()> {
     }
     report.tokens = TokenCounts::measure(raw, &report.output);
     report.compressed_bytes = report.output.len();
-    report.bytes_saved = raw.len().saturating_sub(report.output.len());
+    report.bytes_saved = signed_byte_savings(raw.len(), report.output.len());
     Ok(())
 }
 
@@ -6317,6 +6332,10 @@ fn write_exec_history(report: &ExecReport, elapsed: Duration) -> Result<()> {
         filtered_bytes: report.filtered_bytes,
         compressed_bytes: report.compressed_bytes,
         bytes_saved: report.bytes_saved,
+        passthrough_larger: report
+            .compression_steps
+            .iter()
+            .any(|step| step == "passthrough_larger"),
         duration_ms: elapsed.as_millis(),
     };
     let mut file = open_private_append(&path)?;
@@ -6937,7 +6956,7 @@ fn run_native_hook(client: &str, event: &str) -> NativeHookRunReport {
                 original_bytes: output.len(),
                 filtered_bytes: filtered.len(),
                 compressed_bytes: compressed.compressed_bytes,
-                bytes_saved: output.len().saturating_sub(compressed.compressed_bytes),
+                bytes_saved: signed_byte_savings(output.len(), compressed.compressed_bytes),
                 compression_steps: compressed.steps_applied,
                 cache_keys: compressed.cache_keys,
                 tee_hint: None,
@@ -6950,7 +6969,7 @@ fn run_native_hook(client: &str, event: &str) -> NativeHookRunReport {
         Ok(exec_report) => {
             report.recorded = true;
             report.filter = Some(exec_report.filter);
-            report.bytes_saved = exec_report.bytes_saved;
+            report.bytes_saved = exec_report.bytes_saved.max(0) as usize;
         }
         Err(err) => {
             report.error = Some(err.to_string());
@@ -7086,6 +7105,30 @@ fn find_string_by_key(value: &Value, keys: &[&str]) -> Option<String> {
     }
 }
 
+/// CCR occupancy and recorded activity have distinct, compatible scopes.
+/// Use the selected execution summary so --project has the same scope as its counts.
+fn build_stats_report(
+    entries: usize,
+    exec_history: Value,
+    retrieval_feedback: Value,
+    proxy_history: Value,
+) -> Value {
+    let has_activity = entries > 0
+        || exec_history["commands"].as_u64().unwrap_or(0) > 0
+        || retrieval_feedback["retrievals"].as_u64().unwrap_or(0) > 0
+        || proxy_history["requests"].as_u64().unwrap_or(0) > 0;
+    json!({
+        "entries": entries,
+        "empty": entries == 0,
+        "entries_scope": "ccr_store",
+        "has_activity": has_activity,
+        "bytes_saved_note": "bytes_saved is signed net for records with byte counts. Legacy per-command bytes_saved values were clamped and were not net; totals are recomputed from original_bytes - compressed_bytes.",
+        "exec_history": exec_history,
+        "retrieval_feedback": retrieval_feedback,
+        "proxy_history": proxy_history,
+    })
+}
+
 fn summarize_exec_history() -> Result<Value> {
     let path = default_state_dir()?.join("exec-history.jsonl");
     let content = if path.exists() {
@@ -7169,7 +7212,7 @@ fn format_stats_markdown(report: &Value) -> String {
     let retrieval_feedback = report.get("retrieval_feedback").unwrap_or(&Value::Null);
     let mut out = String::new();
     out.push_str("# lm-resizer Stats\n\n");
-    out.push_str("`bytes_saved` sums per-command savings clamped at zero; it is not net. Subtract compressed bytes from original bytes for the signed net.\n\n");
+    out.push_str("`bytes_saved` is signed net for records with byte counts. Legacy per-command values were clamped and were not net; totals are recomputed from original_bytes - compressed_bytes.\n\n");
     out.push_str(&format!(
         "- CCR entries: {}\n",
         report.get("entries").and_then(Value::as_u64).unwrap_or(0)
@@ -7182,7 +7225,14 @@ fn format_stats_markdown(report: &Value) -> String {
         "- Bytes saved: {}\n",
         history
             .get("bytes_saved")
-            .and_then(Value::as_u64)
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+    ));
+    out.push_str(&format!(
+        "- Net bytes saved (signed, records with byte counts): {}\n",
+        history
+            .get("net_bytes_saved")
+            .and_then(Value::as_i64)
             .unwrap_or(0)
     ));
     out.push_str(&format!(
@@ -7237,7 +7287,7 @@ fn format_stats_markdown(report: &Value) -> String {
                 "| `{}` | {} | {} | {} | {} |\n",
                 markdown_escape(row.get("name").and_then(Value::as_str).unwrap_or("")),
                 row.get("commands").and_then(Value::as_u64).unwrap_or(0),
-                row.get("bytes_saved").and_then(Value::as_u64).unwrap_or(0),
+                row.get("bytes_saved").and_then(Value::as_i64).unwrap_or(0),
                 row.get("estimated_tokens_saved")
                     .and_then(Value::as_u64)
                     .unwrap_or(0),
@@ -7913,7 +7963,7 @@ fn learn_history_evidence(exec_history: &Value) -> Vec<String> {
                 "{}: {} commands, {} bytes saved",
                 row.get("name").and_then(Value::as_str).unwrap_or("unknown"),
                 row.get("commands").and_then(Value::as_u64).unwrap_or(0),
-                row.get("bytes_saved").and_then(Value::as_u64).unwrap_or(0)
+                row.get("bytes_saved").and_then(Value::as_i64).unwrap_or(0)
             )
         })
         .collect()
@@ -8326,6 +8376,8 @@ interactive. `rewrite-shell` leaves those lines unchanged.
 const HOOK_BLOCK_START: &str = "<!-- LM-RESIZER:HOOKS:START -->";
 const HOOK_BLOCK_END: &str = "<!-- LM-RESIZER:HOOKS:END -->";
 const HOOK_CREATED_FILE: &str = "<!-- LM-RESIZER:HOOKS:CREATED-FILE -->";
+const HOOK_CREATED: &str = "<!-- LM-RESIZER:HOOKS:CREATED -->";
+const HOOK_EXISTING: &str = "<!-- LM-RESIZER:HOOKS:EXISTING -->";
 const LEARN_BLOCK_START: &str = "<!-- LM-RESIZER:LEARN:START -->";
 const LEARN_BLOCK_END: &str = "<!-- LM-RESIZER:LEARN:END -->";
 
@@ -8348,17 +8400,6 @@ fn install_agent_hooks(
     let block = hook_instruction_block();
     let mut updated = Vec::new();
     for path in targets {
-        let created = !path.exists()
-            || std::fs::read_to_string(&path).is_ok_and(|text| text.contains(HOOK_CREATED_FILE));
-        let block = if created {
-            block.replacen(
-                HOOK_BLOCK_START,
-                &format!("{HOOK_BLOCK_START}\n{HOOK_CREATED_FILE}"),
-                1,
-            )
-        } else {
-            block.clone()
-        };
         upsert_marked_block(&path, &block)?;
         updated.push(path.display().to_string());
     }
@@ -8612,7 +8653,8 @@ fn upsert_marked_block(path: &Path, block: &str) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let existing = if path.exists() {
+    let existed = path.exists();
+    let existing = if existed {
         std::fs::read_to_string(path)?
     } else {
         String::new()
@@ -8621,16 +8663,37 @@ fn upsert_marked_block(path: &Path, block: &str) -> Result<()> {
     if let Some(start) = existing.find(HOOK_BLOCK_START) {
         if let Some(end) = existing[start..].find(HOOK_BLOCK_END) {
             let end = start + end + HOOK_BLOCK_END.len();
-            next.replace_range(start..end, block.trim());
+            let old = &existing[start..end];
+            let marker = if old.contains(HOOK_CREATED) || old.contains(HOOK_CREATED_FILE) {
+                Some(HOOK_CREATED)
+            } else if old.contains(HOOK_EXISTING) {
+                Some(HOOK_EXISTING)
+            } else {
+                None
+            };
+            let replacement = if let Some(marker) = marker {
+                block.trim().replacen(
+                    HOOK_BLOCK_START,
+                    &format!("{HOOK_BLOCK_START}\n{marker}"),
+                    1,
+                )
+            } else {
+                block.trim().to_string()
+            };
+            next.replace_range(start..end, &replacement);
             std::fs::write(path, next)?;
             return Ok(());
         }
     }
-    next = next.trim_end().to_string();
-    if !next.is_empty() {
+    if existed {
         next.push_str("\n\n");
     }
-    next.push_str(block.trim());
+    let marker = if existed { HOOK_EXISTING } else { HOOK_CREATED };
+    next.push_str(&block.trim().replacen(
+        HOOK_BLOCK_START,
+        &format!("{HOOK_BLOCK_START}\n{marker}"),
+        1,
+    ));
     next.push('\n');
     std::fs::write(path, next)?;
     Ok(())
@@ -8641,13 +8704,44 @@ fn remove_marked_block(path: &Path) -> Result<bool> {
         return Ok(false);
     }
     let existing = std::fs::read_to_string(path)?;
+    if let Some(start) = existing.find(HOOK_BLOCK_START) {
+        if let Some(end_rel) = existing[start..].find(HOOK_BLOCK_END) {
+            let end = start + end_rel + HOOK_BLOCK_END.len();
+            let block = &existing[start..end];
+            if block.contains(HOOK_CREATED) || block.contains(HOOK_EXISTING) {
+                let prefix_end =
+                    if block.contains(HOOK_EXISTING) && existing[..start].ends_with("\n\n") {
+                        start - 2
+                    } else {
+                        start
+                    };
+                let suffix_start = if existing[end..].starts_with('\n') {
+                    end + 1
+                } else {
+                    end
+                };
+                let restored = format!("{}{}", &existing[..prefix_end], &existing[suffix_start..]);
+                if block.contains(HOOK_CREATED) && restored.is_empty() {
+                    std::fs::remove_file(path)?;
+                } else {
+                    std::fs::write(path, restored)?;
+                }
+                return Ok(true);
+            }
+        }
+    }
     let stripped = strip_marked_block(&existing);
     let removed = stripped != existing;
     if removed {
         if stripped.trim().is_empty() && existing.contains(HOOK_CREATED_FILE) {
             std::fs::remove_file(path)?;
         } else {
-            std::fs::write(path, stripped.trim_end().to_string() + "\n")?;
+            let restored = if stripped.is_empty() {
+                String::new()
+            } else {
+                stripped.trim_end().to_string() + "\n"
+            };
+            std::fs::write(path, restored)?;
         }
     }
     Ok(removed)
@@ -9787,7 +9881,7 @@ fn mcp_tools() -> Value {
         },
         {
             "name": "lm_resizer_stats",
-            "description": "Return CCR store statistics.",
+            "description": "Return CCR store statistics and recorded activity (execution, retrieval and proxy history).",
             "inputSchema": { "type": "object", "properties": {} }
         }
     ])
@@ -9852,12 +9946,12 @@ fn handle_mcp_tool_call(id: Value, params: Value, store_path: &Path) -> Value {
         }
         "lm_resizer_stats" => {
             let store = open_store(Some(store_path.to_path_buf()))?;
-            Ok(json!({
-                "entries": store.len(), "empty": store.is_empty(),
-                "exec_history": summarize_exec_history()?,
-                "retrieval_feedback": summarize_retrieval_feedback()?,
-                "proxy_history": summarize_proxy_history()?,
-            }))
+            Ok(build_stats_report(
+                store.len(),
+                summarize_exec_history()?,
+                summarize_retrieval_feedback()?,
+                summarize_proxy_history()?,
+            ))
         }
         _ => Err(anyhow::anyhow!("unknown tool: {name}")),
     })();
@@ -9940,7 +10034,7 @@ fn install_mcp(
 }
 
 /// Inverse d'[`install_mcp`] : retire la seule entrée `lm-resizer` (table `mcp_servers.lm_resizer`
-/// pour Codex) et garde le reste du fichier ; un fichier qui ne contient plus rien est supprimé.
+/// pour Codex) et garde le reste du fichier, même lorsque le JSON devient vide.
 fn uninstall_mcp(client: &str, scope: &str, project_dir: Option<PathBuf>) -> Result<()> {
     let project_dir = project_dir.unwrap_or(std::env::current_dir()?);
     // `all` : les deux portées. Codex n'a que la portée globale, VS Code que la portée projet.
@@ -10018,7 +10112,8 @@ fn uninstall_json_mcp(scope: &str, client: ClientConfig, project_dir: &Path) -> 
             map.remove(root_key);
         }
     }
-    // Origin is unknown: retain even an empty config rather than delete a user's file.
+    // Ownership is unknown, even when install originally created the file.
+    // Preserve it: it may be tracked or have been created by the user.
     target.write(serde_json::to_string_pretty(&config)?.as_bytes())?;
     println!(
         "Removed {} MCP server from {}",
@@ -10681,12 +10776,12 @@ async fn http_retrieve(
 
 async fn http_stats(State(state): State<Arc<AppState>>) -> Result<Json<Value>, HttpError> {
     let store = open_store(Some(state.store_path.clone()))?;
-    Ok(Json(json!({
-        "entries": store.len(), "empty": store.is_empty(),
-        "exec_history": summarize_exec_history()?,
-        "retrieval_feedback": summarize_retrieval_feedback()?,
-        "proxy_history": summarize_proxy_history()?,
-    })))
+    Ok(Json(build_stats_report(
+        store.len(),
+        summarize_exec_history()?,
+        summarize_retrieval_feedback()?,
+        summarize_proxy_history()?,
+    )))
 }
 
 async fn http_dashboard(State(state): State<Arc<AppState>>) -> Result<Response, HttpError> {
@@ -10713,7 +10808,7 @@ fn dashboard_html(entries: usize, empty: bool, exec_history: &Value) -> String {
         .unwrap_or(0);
     let bytes_saved = exec_history
         .get("bytes_saved")
-        .and_then(Value::as_u64)
+        .and_then(Value::as_i64)
         .unwrap_or(0);
     let tokens_saved = exec_history
         .get("tokens_saved")
@@ -15117,6 +15212,28 @@ Successfully tagged localhost/app:latest\n";
     }
 
     #[test]
+    fn stats_activity_covers_each_source_without_changing_ccr_scope() {
+        for (entries, commands, retrievals, requests, has_activity) in [
+            (0, 0, 0, 0, false),
+            (1, 0, 0, 0, true),
+            (0, 17, 0, 0, true),
+            (0, 0, 1, 0, true),
+            (0, 0, 0, 1, true),
+        ] {
+            let report = build_stats_report(
+                entries,
+                json!({"commands": commands}),
+                json!({"retrievals": retrievals}),
+                json!({"requests": requests}),
+            );
+            assert_eq!(report["has_activity"], has_activity, "{report}");
+            assert_eq!(report["empty"], entries == 0);
+            assert_eq!(report["entries"], entries);
+            assert_eq!(report["entries_scope"], "ccr_store");
+        }
+    }
+
+    #[test]
     fn approximate_history_is_labelled_separately_in_stats_views() {
         let content = json!({"command":"cargo test", "tokenizer":"bytes/4",
             "token_count_method":"approximate", "original_tokens":100,
@@ -15296,6 +15413,29 @@ Successfully tagged localhost/app:latest\n";
     }
 
     #[test]
+    fn legacy_created_hook_file_keeps_ownership_after_reinstallation() {
+        for reinstall in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("AGENTS.md");
+            let legacy = hook_instruction_block().replacen(
+                HOOK_BLOCK_START,
+                &format!("{HOOK_BLOCK_START}\n{HOOK_CREATED_FILE}"),
+                1,
+            );
+            std::fs::write(&path, legacy).unwrap();
+            if reinstall {
+                upsert_marked_block(&path, &hook_instruction_block()).unwrap();
+                upsert_marked_block(&path, &hook_instruction_block()).unwrap();
+            }
+            assert!(remove_marked_block(&path).unwrap());
+            assert!(
+                !path.exists(),
+                "legacy generated file remains, reinstall={reinstall}"
+            );
+        }
+    }
+
+    #[test]
     fn marked_hook_block_is_reversible() {
         let original = "# Project\n\nKeep this.\n";
         let block = hook_instruction_block();
@@ -15304,6 +15444,41 @@ Successfully tagged localhost/app:latest\n";
         assert!(content.contains(HOOK_BLOCK_START));
         let stripped = strip_marked_block(&content);
         assert_eq!(stripped, original.trim());
+    }
+
+    #[test]
+    fn hook_install_uninstall_restores_existing_bytes_or_removes_created_file() {
+        let dir = tempfile::tempdir().unwrap();
+        for original in [
+            None,
+            Some(""),
+            Some("text without newline"),
+            Some("text\n\n  \n"),
+        ] {
+            let path = dir.path().join("AGENTS.md");
+            if let Some(text) = original {
+                std::fs::write(&path, text).unwrap();
+            }
+            upsert_marked_block(&path, &hook_instruction_block()).unwrap();
+            upsert_marked_block(&path, &hook_instruction_block()).unwrap();
+            assert!(remove_marked_block(&path).unwrap());
+            match original {
+                Some(text) => assert_eq!(std::fs::read_to_string(&path).unwrap(), text),
+                None => assert!(!path.exists()),
+            }
+            if path.exists() {
+                std::fs::remove_file(path).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn legacy_hook_without_ownership_marker_does_not_leave_one_byte() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("AGENTS.md");
+        std::fs::write(&path, hook_instruction_block()).unwrap();
+        assert!(remove_marked_block(&path).unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), b"");
     }
 
     #[test]
@@ -15977,8 +16152,10 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
     }
 
     #[test]
-    fn non_utf8_capture_exposes_its_recovery_id() {
-        let raw = "[non-UTF-8 capture: invalid bytes shown as \\xNN, not literal text; exact bytes in tee]\n\\FF\n";
+    fn non_utf8_recovery_helper_appends_id_before_exec_size_guard() {
+        // This tests the helper only. exec can remove the trailer in its final size guard;
+        // tests/exec_streams.rs covers that complete path and JSON recovery.
+        let raw = "[non-UTF-8 capture: invalid bytes shown as \\xNN, not literal text; exact bytes in tee]\n\\xFF\n";
         let mut output = raw.to_string();
         append_recovery_instruction(&mut output, "[raw: 012345abcdef]", raw, true);
         assert!(output.contains("[tee:012345abcdef] lm-resizer tee read 012345abcdef"));
@@ -16062,6 +16239,7 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
                 "plugins/claude-code/tests/test_execution.py",
                 "scripts/check-doc-links.py",
                 "bench/public-checks/check_public_captures.py",
+                "bench/public-checks/reprise-doc-test.py",
                 "bench/public-checks/check_windows_contract.py",
                 "bench/public-checks/check_native_surface.py",
                 "bench/public-checks/check_source_similarity.py",

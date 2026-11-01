@@ -142,11 +142,7 @@ fn direct_mixed_streams_preserve_write_order_and_binary_bytes_beyond_ten_mib() {
         assert_eq!(out.status.code(), Some(3), "{:?}", out.stderr);
         let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(report["filter"], "lossless:test-output");
-        let body = report["output"]
-            .as_str()
-            .unwrap()
-            .strip_prefix("[FAIL] Command failed (exit code: 3)\n")
-            .unwrap();
+        let body = report["output"].as_str().unwrap();
         assert_eq!(body.as_bytes(), expected);
         assert_eq!(report["original_bytes"], expected.len());
         let key = report["tee_hint"]
@@ -353,10 +349,7 @@ fn direct_mixed_view_and_tee_retains_producer_order() {
     let (report, raw, code) = run_capture_shim(script, &["pytest"], &["pytest"]);
     let expected_raw: String = (0..8).map(|i| format!("OUT{i:04}\nERR{i:04}\n")).collect();
     assert_eq!(raw, expected_raw.as_bytes());
-    assert_eq!(
-        report["output"],
-        format!("[FAIL] Command failed (exit code: 3)\n{expected_raw}")
-    );
+    assert_eq!(report["output"], expected_raw);
     assert_eq!(code, 3);
 }
 

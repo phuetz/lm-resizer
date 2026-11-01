@@ -121,7 +121,9 @@ struct HistoryTotals {
     commands: usize,
     original_bytes: u64,
     compressed_bytes: u64,
-    bytes_saved: u64,
+    bytes_saved: i64,
+    net_bytes_saved: i64,
+    passthrough_larger: usize,
     #[serde(flatten)]
     tokens: TokenCounts,
     measured_commands: usize,
@@ -141,9 +143,19 @@ struct HistoryTotals {
 impl HistoryTotals {
     fn add_record(&mut self, record: &Value) {
         self.commands += 1;
-        self.original_bytes += number(record, "original_bytes");
-        self.compressed_bytes += number(record, "compressed_bytes");
-        self.bytes_saved += number(record, "bytes_saved");
+        self.passthrough_larger +=
+            usize::from(record["passthrough_larger"].as_bool().unwrap_or(false));
+        if let (Some(original), Some(compressed)) = (
+            record.get("original_bytes").and_then(Value::as_u64),
+            record.get("compressed_bytes").and_then(Value::as_u64),
+        ) {
+            self.original_bytes += original;
+            self.compressed_bytes += compressed;
+            let delta = (original as i128 - compressed as i128)
+                .clamp(i64::MIN as i128, i64::MAX as i128) as i64;
+            self.net_bytes_saved = self.net_bytes_saved.saturating_add(delta);
+            self.bytes_saved = self.bytes_saved.saturating_add(delta);
+        }
         self.estimation_method = "legacy bytes_saved / 4; unmeasured records only";
         match (
             record.get("original_tokens").and_then(Value::as_u64),
@@ -184,7 +196,7 @@ fn buckets_json(buckets: BTreeMap<String, HistoryTotals>) -> Vec<Value> {
             row
         })
         .collect();
-    rows.sort_by_key(|row| std::cmp::Reverse(number(row, "bytes_saved")));
+    rows.sort_by_key(|row| std::cmp::Reverse(row["bytes_saved"].as_i64().unwrap_or(0)));
     rows.truncate(20);
     rows
 }

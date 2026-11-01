@@ -34,6 +34,35 @@ fn files(dir: &Path) -> Vec<String> {
     out
 }
 
+fn assert_empty_json_config(path: &Path) {
+    let value: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(value, json!({}), "{}", path.display());
+}
+
+#[test]
+fn uninstall_preserves_user_owned_empty_mcp_file() {
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let path = project.path().join(".mcp.json");
+    std::fs::write(
+        &path,
+        json!({"mcpServers": {"lm-resizer": {"command": "lm-resizer"}}}).to_string(),
+    )
+    .unwrap();
+    let out = cli(
+        home.path(),
+        project.path(),
+        &["uninstall", "--client", "claude", "--scope", "project"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let value: Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("user file preserved")).unwrap();
+    assert!(value
+        .get("mcpServers")
+        .and_then(Value::as_object)
+        .is_none_or(|servers| !servers.contains_key("lm-resizer")));
+}
+
 /// Audit du 9 octobre 2026 : `uninstall-hooks --client all` laissait `.cursor/hooks.json` (le
 /// crochet qui répondait `allow`), et rien ne retirait l'entrée MCP.
 #[test]
@@ -301,6 +330,15 @@ fn uninstall_with_scope_all_removes_project_and_global_entries() {
         std::fs::read_to_string(home.join(".codex/config.toml")).unwrap(),
         ""
     );
+    for path in [
+        project.join(".mcp.json"),
+        project.join(".cursor/mcp.json"),
+        project.join(".vscode/mcp.json"),
+        home.join(".mcp.json"),
+        home.join(".cursor/mcp.json"),
+    ] {
+        assert_empty_json_config(&path);
+    }
 }
 
 /// Revue DeepSeek du 10 octobre : `uninstall-hooks` annonçait « Removed 0 lm-resizer hook
@@ -517,11 +555,8 @@ fn cycle_all_project_ne_touche_pas_codex_global() {
             files(project.path()),
             vec![".cursor/mcp.json", ".mcp.json", ".vscode/mcp.json"]
         );
-        for path in files(project.path()) {
-            let value: Value =
-                serde_json::from_str(&std::fs::read_to_string(project.path().join(path)).unwrap())
-                    .unwrap();
-            assert_eq!(value, json!({}));
+        for path in [".mcp.json", ".cursor/mcp.json", ".vscode/mcp.json"] {
+            assert_empty_json_config(&project.path().join(path));
         }
     }
 }
