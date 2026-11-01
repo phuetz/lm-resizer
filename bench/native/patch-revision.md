@@ -10,7 +10,7 @@ Le candidat n’est utilisé que s’il réduit octets ET jetons. Un texte non c
 
 ## Mesures finales
 
-[61 captures](patch-results.json.gz), o200k_base, trois répétitions (64 pour TSC), même archive et mêmes entrées. Le séparateur historique `[stderr]` du dénominateur reste celui du banc précédent.
+61 captures (non inclus dans cet export public), o200k_base, trois répétitions (64 pour TSC), même archive et mêmes entrées. Le séparateur historique `[stderr]` du dénominateur reste celui du banc précédent.
 
 | Outil/révision | Médiane, tee compris | Moyenne |
 |---|---:|---:|
@@ -40,13 +40,13 @@ Le banc strict termine avec le code **1**, à cause des écarts ci-dessous : il 
 
 [Historiques Git réels générés](patch-log.json) : répétitions **6 642 → 266** jetons ; lignes distinctes **7 605 → 7 586**, contre zéro gain avant dans les deux cas. Deux commits par dépôt, sorties réellement produites par Git ; pas des captures inventées par un shim. Chaque cas vérifie `expand` et `tee read` octet pour octet. Ces deux cas contrôlés ne sont pas ajoutés aux 61 du corpus.
 
-[Mesure temporelle](patch-performance.json.gz) : sept répétitions entrelacées avant/après/oracle, même machine ; médianes **13,16 → 12,30 ms**, oracle **5,70 ms** ; moyennes **18,92 → 18,81 ms**, oracle **11,52 ms**. Les vues changent : `--allow-view-changes` est explicite. Ce n’est pas une optimisation isolée du démarrage, ni une promesse de latence absolue.
+Mesure temporelle (non inclus dans cet export public) : sept répétitions entrelacées avant/après/oracle, même machine ; médianes **13,16 → 12,30 ms**, oracle **5,70 ms** ; moyennes **18,92 → 18,81 ms**, oracle **11,52 ms**. Les vues changent : `--allow-view-changes` est explicite. Ce n’est pas une optimisation isolée du démarrage, ni une promesse de latence absolue.
 
 ## Preuve de rejet de la paraphrase
 
 Le contrôle conserve ses fenêtres lexicales de 32 jetons et son seuil de rejet de 72. Il ajoute une signature de politique répartie entre fonctions : au moins deux limites numériques communes réellement employées pour sélectionner (comparaisons, take/skip/min/max, résolution des affectations littérales), omissions à deux niveaux (local et global), et au moins un message d’omission commun. Pas d’exception par nom de fichier.
 
-[Avant](patch-similarity-before.json.gz) : snapshot exact de `src/` au commit `1d9b48d`, **code 1**, une alerte sur `patch_view.rs` contre `git_cmd.rs` : limites **3 et 100**, omissions locales/globales et message global commun. Le contrôle lexical seul trouvait zéro violation. [Après](patch-similarity-after.json.gz) : **code 0**, zéro violation lexicale ou de politique, 84 rapprochements courts conservés pour audit. Les fichiers locaux et l’archive sont identifiés par SHA-256.
+Avant (non inclus dans cet export public) : snapshot exact de `src/` au commit `1d9b48d`, **code 1**, une alerte sur `patch_view.rs` contre `git_cmd.rs` : limites **3 et 100**, omissions locales/globales et message global commun. Le contrôle lexical seul trouvait zéro violation. Après (non inclus dans cet export public) : **code 0**, zéro violation lexicale ou de politique, 84 rapprochements courts conservés pour audit. Les fichiers locaux et l’archive sont identifiés par SHA-256.
 
 Six tests couvrent notamment les helpers renommés/réordonnés, la conservation de la détection après un module de tests, les exclusions, les limites différentes et le refus d’une archive altérée. La barrière de publication appelle ce contrôle. Il s’agit d’une alarme ciblée, pas d’un détecteur général de toute équivalence sémantique ni d’une preuve juridique d’originalité.
 
@@ -56,8 +56,9 @@ Six tests couvrent notamment les helpers renommés/réordonnés, la conservation
 
 ```sh
 node scripts/build-release-artifact.cjs native
-python3 bench/real/test_source_similarity.py
-python3 bench/real/check_source_similarity.py
+python3 bench/public-checks/test_source_similarity.py
+python3 bench/public-checks/check_source_similarity.py
+# bench/real/benchmark_patch.py : non inclus dans cet export public.
 # Préserver le binaire avant dans target/patch-revision/lm-before pour cette comparaison.
 target/rtk-parity/venv/bin/python bench/real/benchmark_patch.py \
   --binary target/release/lm-resizer --before target/patch-revision/lm-before \

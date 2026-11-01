@@ -5,9 +5,11 @@ memory use, and parallel processing.
 
 Non-goal: shipping any Python runtime surface. The product is Cargo-only:
 no Python package manifest (`pyproject.toml`, `requirements.txt`, `setup.py`,
-`Pipfile`, `poetry.lock`) and no `.py` file outside `bench/real/`. That
-directory holds benchmark and contract scripts; they are not part of the
-runtime.
+`Pipfile`, `poetry.lock`) and no `.py` file outside three exceptions: the
+offline release checks in `bench/public-checks/`, `scripts/check-doc-links.py`
+and the optional Claude Code adapter in `plugins/claude-code/`. None of them is
+part of the CLI runtime; the test `repository_has_no_python_runtime_surface`
+lists them by name.
 
 ## Ported Now
 
@@ -61,9 +63,17 @@ runtime.
   are archived and the JSON field `tee_hint` is `[raw: <id>]` even when the
   printed text is not reduced: `echo hello` exiting 4 prints `hello` with no
   `[tee:<id>]` line and still sets `tee_hint`. The visible `[tee:<id>]` line is
-  added only when the reduction still saves at least a quarter of the tokens
-  once the trailer is included. `--raw-on-failure` on a non-zero exit returns
-  the raw text and archives nothing (`tee_hint` null). `LM_RESIZER_TEE=0`
+  added only when the reduction still saves at least 30% of the tokens
+  once the trailer is included. For archived non-UTF-8 captures, `err`, `test`, `summary`
+  and `observe` display the reminder. `exec` then applies its final non-growth check:
+  if the modified view is at least as large in bytes as the displayed original, it returns
+  that original without the visible reminder. The `[non-UTF-8 capture: … exact bytes in tee]`
+  notice stays visible; the JSON `tee_hint` field and `tee list` keep the identifier.
+  `err`, `test` and `summary` views that omit lines also display the reminder (when the line
+  would cost more than the omitted lines, those views return the complete output instead).
+  On a non-zero exit, `--raw-on-failure` keeps the raw body, archives it and sets `tee_hint`;
+  the final non-growth check can omit the `[FAIL]` header and the visible reminder while
+  preserving the exit code. `LM_RESIZER_TEE=0`
   disables the archive. The `[full output: <<ccr:...>>]` hint belongs to
   `mcp-proxy`.
 - Lightweight `exec` savings history in JSONL, summarized by `lm-resizer stats`.

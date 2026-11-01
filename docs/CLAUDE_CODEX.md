@@ -13,6 +13,8 @@ practical ways:
    that teaches the agent when to wrap, how to recover raw output, and how to
    report savings — copy the folder into your repo or your home skills dir
 
+Choose MCP for explicit tool calls, `install-hooks` for project instructions that guide an agent, and `init-native-hooks` for native event hooks where the client supports them. Native hook behavior depends on the client version.
+
 ## Install
 
 Follow the [README](../README.md) for the exact clone command, official Rustup setup and native build prerequisites. Its prebuilt installer is usable only after v0.2.7 is published. Once the repository is cloned and Rustup is on PATH, build and
@@ -45,14 +47,13 @@ lm-resizer install --client claude --scope project
 lm-resizer install --client codex --scope global
 ```
 
-For several clients at once (Claude, Cursor and VS Code use project config;
-Codex always uses user config, including with `--scope project`):
+For several project clients at once (Claude, Cursor and VS Code; this does not change Codex global configuration):
 
 ```bash
 lm-resizer install --client all --scope project --project-dir .
 ```
 
-Run the project commands from your repository directory (`.`), or replace `.` with its actual path. The Codex installer replaces an existing `[mcp_servers.lm_resizer]` table without a backup. Save your user configuration first. `--scope project` with `--client all` does not isolate Codex configuration to the repository.
+Run the project commands from your repository directory (`.`), or replace `.` with its actual path. The Codex installer replaces an existing `[mcp_servers.lm_resizer]` table without a backup. Save your user configuration first. `--scope project` with `--client all` does not change Codex global configuration.
 
 Check the environment:
 
@@ -77,18 +78,14 @@ the normal compression pipeline.
 
 ## Add Project Instructions
 
-Generate helper docs and scripts:
-
-```bash
-lm-resizer init-hooks --project-dir . --force
-```
-
-Install reversible agent instructions:
+Install reversible agent instructions and generate the helper docs and scripts:
 
 ```bash
 lm-resizer install-hooks --client codex --project-dir . --force
 lm-resizer install-hooks --client claude --project-dir . --force
 ```
+
+To generate helpers alone without changing `AGENTS.md` or `CLAUDE.md`, use `lm-resizer init-hooks --project-dir . --force`.
 
 Remove them later with:
 
@@ -184,8 +181,9 @@ lm-resizer tee list --json
 lm-resizer tee read e3b0c44298fc
 ```
 
-`tee list` is ordered by file name (a hash of the content), not by date: take `<id>` from the
-`[tee:<id>]` line of the view or from the `tee_hint` field of a `--json` report.
+`tee list` shows modification dates in UTC and orders archives from newest to oldest. Archives
+are content-addressed, so a reused archive keeps its file date. Take `<id>` from the
+`[tee:<id>]` line of the view, from the `tee_hint` field of a `--json` report, or from the list.
 
 Use `tee` only when you need the original raw output that was compressed out of
 the agent-facing response.

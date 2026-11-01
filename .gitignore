@@ -11,3 +11,5 @@
 /_qa/
 __pycache__/
 .pytest_cache/
+
+/.omx/

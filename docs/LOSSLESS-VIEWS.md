@@ -3,8 +3,7 @@
 **Les formats ci-dessous sont historiques.** Les filtres automatiques ne les
 émettent plus : une représentation réversible pouvait afficher de faux numéros,
 des auteurs implicites incorrects ou des chemins échappés trompeurs. Les vues
-courantes conservent les faits littéraux. Les seuls résumés concernés ici sont
-les réussites de test explicitement reconnues, avec bilan conservé.
+courantes conservent les faits littéraux. Depuis la 0.2.7, les lanceurs de tests reconnus sortent bruts en succès comme en échec (`lossless:test-output`).
 
 `lm-resizer expand --input vue.txt` sert à lire une ancienne archive encodée.
 Ce décodage ne constitue pas un contrôle de visibilité. Une vue modifiée affiche
@@ -44,9 +43,9 @@ identifiants originaux sont reconstruits, sans troncature.
 
 ## Contrôles actuels
 
-`bench/real/run.py` contrôle les faits dans la vue **sans appeler son décodeur**.
+`bench/real/run.py` (non inclus dans cet export public) contrôle les faits dans la vue **sans appeler son décodeur**.
 Le décodeur indépendant reste pour les tests des archives et les quatre
 mutations de `test_oracle.py`. `check_views.py` exige l’égalité littérale pour
 les fixtures et les 80 cas adverses. `capture_visible.py` ajoute des exécutions
 réelles de Docker, tsc, ESLint, Jest, pytest et Cargo, avec leurs échecs attendus.
-Voir [les résultats et limites](../bench/real/visible/RESULTATS.md).
+Voir les résultats et limites (non inclus dans cet export public).

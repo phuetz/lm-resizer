@@ -109,7 +109,9 @@ pub fn lost_failure_lines(before: &str, after: &str) -> Vec<String> {
         let clean = SGR.replace_all(line, "");
         // A source match is not a diagnostic location. A real diagnostic,
         // including file:line:ERROR, still survives among search matches.
-        if search && SEARCH_ROW.is_match(&clean) && !EXPLICIT_DIAGNOSTIC.is_match(&clean) {
+        if is_grep_binary_notice(&clean)
+            || (search && SEARCH_ROW.is_match(&clean) && !EXPLICIT_DIAGNOSTIC.is_match(&clean))
+        {
             return false;
         }
         is_failure_signal(line)
@@ -207,6 +209,16 @@ pub fn reinject_lost_failure_lines(original: &str, compressed: &str) -> (String,
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn grep_binary_notice_is_not_a_failure_but_real_exception_is() {
+        let raw = "src/a.py:1:async def a\nsrc/a.py:2:async def b\ngrep: pkg/__pycache__/exceptions.cpython-311.pyc: binary file matches\n";
+        let (view, count) = super::reinject_lost_failure_lines(raw, "summary\n");
+        assert_eq!(count, 0, "{view}");
+        let (view, count) =
+            super::reinject_lost_failure_lines("ValueError: exception occurred\n", "summary\n");
+        assert_eq!(count, 1);
+        assert!(view.contains("exception occurred"));
+    }
     use super::*;
 
     #[test]

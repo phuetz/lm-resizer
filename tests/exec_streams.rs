@@ -164,7 +164,9 @@ fn non_utf8_bytes_survive_tee_in_captured_and_streamed_execution() {
             .unwrap()
             .strip_suffix(']')
             .unwrap();
-        // No paid trailer on a small/non-compressing view; JSON keeps the key.
+        // Pilot decision (2026-11-01): keep the target's non-growth contract.
+        // Small exec views keep the decoding notice and JSON key, without a paid trailer.
+        assert!(view.contains("exact bytes in tee]"));
         assert!(!view.contains("[tee:"));
         let recovered = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
             .env("LM_RESIZER_STATE_DIR", state.path())

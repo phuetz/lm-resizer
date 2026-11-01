@@ -4,7 +4,7 @@
 
 **Raccourcissez les sorties de commande bruyantes avant qu'elles n'atteignent votre agent de code — sans jamais perdre un seul échec.** LM Resizer est un CLI Rust local et rapide, destiné aux développeurs qui pilotent tests, compilations, Git, conteneurs et autres outils depuis un agent de code comme Claude Code, Codex, Cursor, Gemini CLI, un client MCP ou un pipeline maison. Il lance une commande, garde un résultat compact pour l'agent et conserve l'original pour un rappel immédiat : les octets et l'ordre de chaque flux sont exacts, tandis que l'ordre entre stdout et stderr n'est garanti que dans le mode par défaut (voir [Récupérer la sortie exacte](#recover-the-exact-output)).
 
-Sur un banc de 61 captures de commandes, il économise en moyenne **20,81 %** de jetons (médiane **0,00 %**), rappel du brut compris, conserve le code de sortie du producteur dans **61/61** cas et démarre en environ **5 ms** (`lm-resizer --version` ; un `exec` lance aussi la commande enveloppée et prend environ **20 ms**). Sur un second corpus de 10 sorties JSON et mixtes, il économise **37,42 %** et garde les 38 faits contrôlés ([banc avec Headroom 0.41](bench/headroom-2026-10-19/README.md)). Zéro télémétrie, 100 % local, déterministe.
+Sur un banc de 61 captures de commandes, il économise en moyenne **20,81 %** de jetons (médiane **0,00 %**), rappel du brut compris, conserve le code de sortie du producteur dans **61/61** cas et démarre en environ **5 ms** (`lm-resizer --version` ; un `exec` lance aussi la commande enveloppée et prend environ **20 ms**). Sur un second corpus de 10 sorties JSON et mixtes, il économise **37,42 %** et garde les 38 faits contrôlés (banc avec Headroom 0.41 (non inclus dans cet export public)). Zéro télémétrie, 100 % local, déterministe.
 
 ![Exemple de traitement d'une sortie de commande par LM Resizer](docs/lm-resizer-hero.png)
 
@@ -77,11 +77,11 @@ Deux autres outils servent souvent à réduire les sorties de commande : un filt
 | Code de sortie du producteur conservé | 61/61 | 52/61 | non mesuré |
 | Brut exact récupérable | 61/61 | partiel ou absent | non |
 
-La médiane (0 %) et la moyenne (20,81 %) de LM Resizer sont inférieures à celles de la référence (15,81 % / 32,61 %). `git log` n’est réduit qu’en appel direct simple et au format par défaut prouvé ; scripts, wrappers, captures Git et lanceurs de tests restent bruts. Les 61 bruts et codes de sortie sont conservés ; 34/61 vues sont égales à la référence. Le passage au brut des tests abaisse les résultats précédents (4,87 % / 27,61 %). **Le rejeu échoue aux seuils existants de 4,87 % / 27,60 %, laissés inchangés.** Voir les [mesures et limites](bench/native/test-output-raw-20261015.md). `bench/real/rejouer.sh --sans-headroom` reproduit ces chiffres : rejoué le 19 octobre 2026 avec le binaire 0.2.7, il donne la même médiane, la même moyenne, 34/61 vues égales et 61/61 bruts et codes conservés que le 15 octobre, et sort en code 1 sur les seuils. La colonne Headroom (0.39.1) n’a pas été rejouée pour la 0.2.7.
+La médiane (0 %) et la moyenne (20,81 %) de LM Resizer sont inférieures à celles de la référence (15,81 % / 32,61 %). `git log` n’est réduit qu’en appel direct simple et au format par défaut prouvé ; scripts, wrappers, captures Git et lanceurs de tests restent bruts. Les 61 bruts et codes de sortie sont conservés ; 34/61 vues sont égales à la référence. Le passage au brut des tests abaisse les résultats précédents (4,87 % / 27,61 %). **Les seuils du rejeu suivent désormais la politique 0.2.7 demandée : 0,00 % / 23,09 %. La moyenne mesurée de 20,81 % reste sous ce plancher : le rejeu sort donc toujours en code 1.** Voir les [mesures et limites](bench/native/test-output-raw-20261015.md). Le script de rejeu, non inclus dans cet export, avait produit ces chiffres : rejoué le 19 octobre 2026 avec le binaire 0.2.7, il donne la même médiane, la même moyenne, 34/61 vues égales et 61/61 bruts et codes conservés que le 15 octobre, et sortait en code 1 sur les anciens seuils de 4,87 % / 27,60 %. Le rejeu du 30 octobre, comprenant la correction des diagnostics de recherche mixte, donne toujours 0,00 % / 20,81 % et sort avec le code 1 face aux seuils actuels de 0,00 % / 23,09 %. La colonne Headroom (0.39.1) n’a pas été rejouée pour la 0.2.7.
 
 ### Sorties JSON et mixtes : le banc du 19 octobre avec Headroom 0.41
 
-Un second corpus, plus petit, mesure la vue JSON : 10 cas figés, 47 477 jetons `o200k_base` et 38 faits (« marqueurs », par exemple un identifiant, une heure ou un code d'erreur) qui doivent rester dans la sortie. Sept cas sont synthétiques (deux réponses d'API JSON, `rg --json`, des journaux de conteneur, un échec vitest, un échec de compilation, un fichier CSV, un court texte) ; trois sont des sorties réelles d'un autre projet (dépendances, `git log`, `rg`). Headroom 0.41.0 (`headroom-ai`, versions épinglées dans `python-lock.txt`) est seulement exécuté, dans deux modes. Ce n'est pas la même version de Headroom (0.41.0 ici) que dans le tableau des 61 captures ci-dessus (0.39.1). Rejeu du 19 octobre 2026 avec le binaire 0.2.7 (`bench/headroom-2026-10-19/resultats/apres-b8b8b63/`) :
+Un second corpus, plus petit, mesure la vue JSON : 10 cas figés, 47 477 jetons `o200k_base` et 38 faits (« marqueurs », par exemple un identifiant, une heure ou un code d'erreur) qui doivent rester dans la sortie. Sept cas sont synthétiques (deux réponses d'API JSON, `rg --json`, des journaux de conteneur, un échec vitest, un échec de compilation, un fichier CSV, un court texte) ; trois sont des sorties réelles d'un autre projet (dépendances, `git log`, `rg`). Headroom 0.41.0 (`headroom-ai`, versions épinglées dans `python-lock.txt`) est seulement exécuté, dans deux modes. Ce n'est pas la même version de Headroom (0.41.0 ici) que dans le tableau des 61 captures ci-dessus (0.39.1). Rejeu du 19 octobre 2026 avec le binaire 0.2.7 (résultats non inclus dans cet export public) :
 
 | 10 cas, 47 477 jetons | Jetons en sortie | Économie | Marqueurs gardés |
 |---|---:|---:|---:|
@@ -104,18 +104,11 @@ Un second corpus, plus petit, mesure la vue JSON : 10 cas figés, 47 477 jetons 
 
 Toute l'avance de LM Resizer vient des deux cas JSON, dont les vues sont réversibles : `tee read` a rendu les deux originaux octet pour octet (`tee-recovery.json`). Il n'économise rien sur cinq cas (journaux, échec de tests, CSV, texte, `git log`) : la sortie revient inchangée. Sur `build-failure`, il coûte 12 jetons de plus que l'original : l'en-tête `[FAIL] Command failed (exit code: 2)`. Le mode historique de Headroom compresse davantage au total (54,62 %) et sur `real-structural-search` (1 130 jetons contre 1 318), mais il réduit les 12 626 jetons de journaux à 184 et y perd 2 des 38 marqueurs (`14:43 UTC`, `B-615`). Ces résultats ne valent que pour ce corpus.
 
-Rejeu (Headroom installé dans un environnement virtuel depuis `python-lock.txt`, par exemple `uv venv --python 3.11 hr && uv pip install --python hr/bin/python -r bench/headroom-2026-10-19/python-lock.txt`) :
-
-~~~bash
-cargo build --release
-HEADROOM_PY=$PWD/hr/bin/python LM_RESIZER_BIN=target/release/lm-resizer bench/headroom-2026-10-19/rejouer.sh replay-1
-~~~
-
-Le script copie le corpus (`bench/headroom-2026-10-19/corpus/`, SHA-256 par cas dans `manifest.json`) sous `_qa/`, lance les trois outils avec `HOME` et `TMPDIR` isolés, affiche les trois totaux et le détail par cas, et n'écrit rien dans le checkout sans `--publier`. Détail : [`bench/headroom-2026-10-19/README.md`](bench/headroom-2026-10-19/README.md).
+Les corpus et scripts de rejeu originaux ne sont pas inclus dans cet export public ; les résultats historiques ci-dessus ne peuvent pas être rejoués depuis cet arbre.
 
 ## Essayez sur votre projet
 
-`exec` lance une commande, donne à l'agent la vue raccourcie et conserve l'original. Les exemples ci-dessous supposent que les outils enveloppés sont présents : `git` et un répertoire courant dans un dépôt Git (hors dépôt, Git échoue lui-même avec le code 128 et il n'y a rien à raccourcir), et un projet Rust avec Cargo pour `cargo test`. Si une commande enveloppée n'est pas installée, `exec` affiche `cannot execute <name>: command not found` et sort avec 127.
+`exec` lance une commande, donne à l'agent la vue raccourcie et conserve l'original. Les exemples ci-dessous supposent que les outils enveloppés sont présents : `git` et un répertoire courant dans un dépôt Git (hors dépôt, Git échoue lui-même avec le code 128 et il n'y a rien à raccourcir), et un projet Rust avec Cargo pour `cargo metadata`. Si une commande enveloppée n'est pas installée, `exec` affiche `cannot execute <name>: command not found` et sort avec 127.
 
 Vérifiez que l'installation fonctionne partout, sans dépôt :
 
@@ -132,18 +125,20 @@ Sous Windows `echo` est une commande interne de `cmd` et de PowerShell, pas un p
 Ensuite, depuis un dépôt Git et depuis un projet Rust :
 
 ~~~bash
-lm-resizer exec -- git log -20
-lm-resizer exec --raw-on-failure -- cargo test
+lm-resizer exec -- git log -100
+lm-resizer exec -- cargo metadata --format-version 1 --no-deps
 lm-resizer gain --history --project
 ~~~
 
-`gain` peut commencer négatif : sur une sortie minuscule, la vue et la ligne de rappel coûtent plus de jetons que l'original. Les vraies sorties rendent le total positif.
+`gain` peut commencer négatif : sur une sortie minuscule, la vue et la ligne de rappel coûtent plus de jetons que l'original. Les vraies sorties rendent le total positif. `git log` garde l’en-tête, l’auteur, la date, le titre et trois lignes de corps de chaque commit : un historique de messages courts n’a rien à raccourcir et sort inchangé (0 jeton économisé).
 
 Pour toute commande, `lm-resizer err|test|summary -- <command>` garde les diagnostics ou bilans de tests avec une ligne de contexte et le code d’échec en tête. `exec` et `tool-output` appliquent une vue dédiée quand elle existe ; tout autre programme, script, wrapper, ligne de shell ou lanceur de recettes sort brut, et le résumé ne s'applique que sur demande (`summary`). Chaque sortie reste récupérable avec `tee read`. `gain` affiche les commandes et jetons mesurés ; `gain --json` donne les compteurs complets. Voir la [référence CLI](docs/CLI-REFERENCE.md).
 
 Pour les scripts, utiliser `lm-resizer gain --json`.
 
 `exec` conserve le statut du producteur (128 + signal sous Unix). Avec `--stream` ou `--raw-on-failure`, stdout et stderr sont capturés séparément. Avant filtrage, le texte contient stdout, puis une frontière `[stderr]`, puis stderr. Certaines vues, dont celles de recherche, retirent cette frontière : la vue finale n’identifie donc pas toujours le flux de chaque ligne. Quand les deux flux sont présents, une annotation finale rappelle que l’ordre affiché n’est pas chronologique. Le champ JSON `streams` donne leurs nombres d’octets ; son champ `layout` décrit le texte avant filtrage, pas nécessairement la vue finale.
+
+Pour le proxy HTTP local, `serve` et `wrap`, voir la [référence CLI](docs/CLI-REFERENCE.md#local-http-proxy).
 
 ## La garantie diagnostique
 
@@ -155,9 +150,9 @@ Les lanceurs de tests reconnus rendent leur corps brut (`lossless:test-output`),
 
 ## Récupérer la sortie exacte
 
-`exec` archive la sortie jusqu'à EOF, sans plafond de 10 Mio. Le tee ne contient que les octets du producteur : jamais la frontière `[stderr]` ni l'annotation ajoutées à la vue. Par défaut, `exec` draine un seul tube commun : le tee garde l'ordre d'écriture du producteur. Dans les modes à flux séparés (`--stream`, `--raw-on-failure`), les octets de chaque flux sont exacts et dans leur ordre, mais les blocs sont archivés dans l'ordre de leur drainage : l'ordre entre stdout et stderr n'est pas garanti, et un bloc d'un flux peut tomber au milieu d'une longue ligne de l'autre. Une vue suffisamment réduite peut afficher `[tee:<id>]` ; le rappel se lit avec `lm-resizer tee read <id>` ; sinon `tee list` et le champ JSON `tee_hint` donnent accès au brut sans alourdir la vue.
+`exec` archive la sortie jusqu'à EOF, sans plafond de 10 Mio. Le tee ne contient que les octets du producteur : jamais la frontière `[stderr]` ni l'annotation ajoutées à la vue. Par défaut, `exec` draine un seul tube commun : le tee garde l'ordre d'écriture du producteur. Dans les modes à flux séparés (`--stream`, `--raw-on-failure`), les octets de chaque flux sont exacts et dans leur ordre, mais les blocs sont archivés dans l'ordre de leur drainage : l'ordre entre stdout et stderr n'est pas garanti, et un bloc d'un flux peut tomber au milieu d'une longue ligne de l'autre. Pour une capture non UTF-8 archivée, `err`, `test`, `summary` et `observe` affichent `[tee:<id>]`. `exec` applique un contrôle final de non-croissance : il omet ce rappel visible si la vue modifiée serait au moins aussi grande en octets que l’original affichable. La ligne `[non-UTF-8 capture: … exact bytes in tee]` reste visible, et l’identifiant reste dans le champ JSON `tee_hint` et dans `tee list`. Une vue `err`, `test` ou `summary` qui omet des lignes affiche également le rappel ; une autre vue texte l’affiche si elle est suffisamment réduite. Les octets exacts se lisent avec `lm-resizer tee read <id>`.
 
-`tee list` est trié par nom de fichier, qui est une empreinte du contenu, pas par date : sa première entrée n'est pas « la dernière sortie ». Prenez l'identifiant dans la vue (`[tee:<id>]`), dans le champ `tee_hint` d'un rapport `--json` ou dans le marqueur `[raw: …]`, puis lisez-le :
+`tee list` affiche les dates de modification en UTC et trie les archives de la plus récente à la plus ancienne. Les archives sont identifiées par leur contenu : la date d’une archive réutilisée ne correspond pas forcément à la dernière commande. Prenez l’identifiant dans la vue, `tee_hint` ou la liste, puis lisez-le :
 
 ~~~bash
 lm-resizer tee list
@@ -194,6 +189,8 @@ MCP expose des outils à un client compatible. `install-hooks` ajoute des consig
 Les crochets natifs (`lm-resizer init-native-hooks`) peuvent réécrire une commande Bash prise en charge en `lm-resizer exec -- <command>` ; `install-hooks` fournit des consignes et des scripts à l’agent. Pour Claude Code le crochet ne fait que réécrire : il n'accorde aucune permission, donc Claude Code demande l'accord pour la commande réécrite comme pour toute autre (vérifié sur Claude Code 2.1.294). Seul Codex exige que le crochet réponde `permissionDecision: allow`. Pour Cursor le crochet répond `permission: "ask"`, jamais `allow` ; Cursor documente `ask` comme non appliqué pour `preToolUse`, son effet n'y est donc pas vérifié. La commande réécrite ne correspond plus à une règle de permission écrite pour l'original : **une règle `deny` comme `Bash(cargo build)` n'arrête pas `lm-resizer exec -- cargo build`**. Ajoutez aussi une règle deny pour la forme enveloppée, par exemple `Bash(*exec -- cargo build*)`, ou n'installez pas le crochet. Seule une commande qu'une vue réduit vraiment est réécrite, et jamais une commande qui peut poser une question ou ne pas se terminer (`git push|pull|fetch`, `git credential`, `npm test`, `npm run server`, `make run-server`, `docker run`, `docker compose exec -T`, `ssh`, `sudo`, Terraform sans `-input=false`…) : `exec` retiendrait son invite ou son journal jusqu'à la fin ([liste](docs/KNOWN-MISSES.md)). Voir [SECURITY.md](SECURITY.md).
 
 Le crochet ne réécrit une commande que si c'est une commande simple. Avec `cd <dir> && …`, un tube comme `| tail`, une redirection ou `&&`, il laisse la ligne brute : rien n'est raccourci et rien ne casse. Les agents écrivent souvent `cd <dir> && cargo test 2>&1 | tail` ; pour profiter du crochet, demandez-leur de lancer une commande prise en charge, comme `cargo build` seul, depuis le dossier du projet.
+
+CCR (Compress-Cache-Retrieve) conserve du contenu récupérable par clé ; sa durée de vie par défaut est de 30 minutes. `bytes_saved` est signé : il additionne `original_bytes - compressed_bytes` des entrées possédant les deux compteurs, augmentations comprises. `net_bytes_saved` donne le même solde net.
 
 ## Statistiques de jetons reproductibles
 
@@ -297,13 +294,17 @@ lm-resizer uninstall-hooks --client all --project-dir .
 lm-resizer uninstall --client all --scope all --project-dir .
 ~~~
 
-   `--scope all` couvre les configurations du projet et les globales (`project` ou `global` seules fonctionnent aussi). Cette commande retire seulement l'entrée `lm-resizer` de `.mcp.json` et `.cursor/mcp.json` (clé `mcpServers`), de `.vscode/mcp.json` (clé `servers`) et la table `[mcp_servers.lm_resizer]` de `~/.codex/config.toml` (Codex est inclus avec `all` ou `global`, pas avec tous les clients en portée projet) ; les autres serveurs restent et les fichiers JSON sont conservés même vides.
+   `--scope all` couvre les configurations du projet et les globales (`project` ou `global` seules fonctionnent aussi). Cette commande retire seulement l'entrée `lm-resizer` de `.mcp.json` et `.cursor/mcp.json` (clé `mcpServers`), de `.vscode/mcp.json` (clé `servers`) et la table `[mcp_servers.lm_resizer]` de `~/.codex/config.toml` (Codex utilise la portée globale) ; les autres serveurs, les fichiers JSON et `~/.codex/config.toml` restent même vides, leur origine étant inconnue. `--scope project` ne modifie pas la configuration globale Codex.
 
-3. Les données enregistrées. Les archives de sortie brute, l'historique des commandes et la base CCR (Compress-Cache-Retrieve) sont dans le dossier d'état : `~/lm-resizer` par défaut, ou `XDG_STATE_HOME`, `LOCALAPPDATA` ou `LM_RESIZER_STATE_DIR` s'ils sont définis. Supprimez les archives, puis le dossier :
+3. Les données enregistrées. Les archives de sortie brute, l'historique des commandes et la base CCR sont dans le dossier d'état, affiché comme `state_directory` par `lm-resizer config`. C'est `LM_RESIZER_STATE_DIR` si cette variable est définie ; sinon, c'est un sous-dossier `lm-resizer` de la première variable définie parmi `LOCALAPPDATA`, `XDG_STATE_HOME`, `HOME` et `USERPROFILE` : `~/lm-resizer` sous Linux et macOS sans `XDG_STATE_HOME`, `$XDG_STATE_HOME/lm-resizer` avec, `%LOCALAPPDATA%\lm-resizer` sous Windows. Supprimez les archives, vérifiez le dossier, puis retirez-le :
 
 ~~~bash
 lm-resizer tee purge --all
+lm-resizer config
+rm -rf "$HOME/lm-resizer"
 ~~~
+
+La dernière ligne ne retire que le dossier par défaut. Si `lm-resizer config` affiche un autre `state_directory`, supprimez exactement ce chemin, jamais son parent (`XDG_STATE_HOME` ou `LOCALAPPDATA` contiennent les données d'autres programmes). Si `LM_RESIZER_STORE` est défini, la base CCR est ce fichier : supprimez-le aussi.
 
 4. Le binaire : `cargo uninstall` comme indiqué dans « Compiler depuis les sources », ou supprimez `~/.local/bin/lm-resizer`.
 
@@ -316,6 +317,8 @@ lm-resizer tee purge --all
 LM Resizer est sous licence Apache-2.0. [Contribution](CONTRIBUTING.md) · [Sécurité](SECURITY.md)
 
 [Crédits et licences des inspirations](THIRD-PARTY-NOTICES).
+
+Les tokenizers HuggingFace sont facultatifs : compilez avec `--features hf-tokenizer` pour charger un JSON local ou appeler `from_pretrained_verified(repo, commit, sha256)`. Les téléchargements Hub non épinglés sont refusés. La compilation par défaut exclut tokenizers et hf-hub ; l’option utilise fancy-regex sans compiler Oniguruma ni esaxx C++. SQLite et ring compilent toujours du C. Voir THIRD-PARTY-NOTICES pour les avis sur les dépendances facultatives et les téléchargements ONNX.
 
 Borne de ressources des métriques : au-delà de 2 Mio, ou pour une séquence sans
 espace de plus de 64 Kio, le comptage BPE utilise `bytes/4`, signalé par
