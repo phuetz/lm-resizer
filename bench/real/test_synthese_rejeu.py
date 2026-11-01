@@ -38,20 +38,33 @@ class Verdict(unittest.TestCase):
         self.assertEqual(self.failures(results(median=4.8748, mean=27.6085)), [])
         self.assertEqual(self.failures(results()), [])
 
+    def test_027_raw_test_output_policy_passes_default_gate(self):
+        data = results(median=0.0, mean=23.09)
+        self.assertEqual(self.failures(data), [])
+
+    def test_027_policy_cli_passes_without_threshold_overrides(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "results.json"
+            path.write_text(json.dumps(results(median=0.0, mean=23.09)), encoding="utf-8")
+            out = subprocess.run([sys.executable, "-I", str(SCRIPT), str(path)],
+                                 capture_output=True, text=True, check=False)
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+        self.assertIn("VERDICT : tenu", out.stdout)
+
     def test_one_capture_is_not_the_corpus(self):
-        # Le contre-exemple de la contre-revue : une capture, médiane 4, moyenne 0 (sous les seuils actuels), « tenu ».
-        data = results(n=1, median=4.0, mean=0.0)
+        # Le contre-exemple de la contre-revue : une capture, médiane négative, moyenne 0 (sous les seuils actuels), « tenu ».
+        data = results(n=1, median=-0.01, mean=0.0)
         failures = self.failures(data)
         self.assertTrue(any("1 captures" in f for f in failures), failures)
         self.assertTrue(any("médiane" in f for f in failures), failures)
         self.assertTrue(any("moyenne" in f for f in failures), failures)
 
     def test_median_below_the_published_floor_fails(self):
-        self.assertTrue(self.failures(results(median=4.86)))
-        self.assertTrue(self.failures(results(median=4.0)))
+        self.assertTrue(self.failures(results(median=-0.01)))
+        self.assertTrue(self.failures(results(median=-1.0)))
 
     def test_mean_below_the_published_floor_fails(self):
-        failures = self.failures(results(mean=27.59))
+        failures = self.failures(results(mean=23.08))
         self.assertEqual(len(failures), 1, failures)
         self.assertIn("moyenne", failures[0])
 

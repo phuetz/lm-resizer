@@ -65,8 +65,8 @@ lm-resizer doctor --json
 For noisy commands, ask the agent to run through `exec`. The search example requires ripgrep (`rg`); the Kubernetes example requires `kubectl` and a configured cluster. Neither is installed by LM Resizer:
 
 ```bash
-lm-resizer exec -- cargo test
-lm-resizer exec --stream -- cargo test
+lm-resizer exec -- cargo build
+lm-resizer exec --stream -- cargo build
 lm-resizer exec -- rg -n "TODO|FIXME" .
 lm-resizer exec --json -- kubectl get pods -A  # requires kubectl and a configured cluster
 ```
@@ -138,7 +138,7 @@ file is left alone; restore or delete it yourself if needed. Repeating
 `install-hooks` or `init` with identical content is a no-op success.
 The generated config wires `lm-resizer hook` on two `Bash` events:
 
-- `PreToolUse` — if the command is supported (git, cargo, vitest/jest, rg, …),
+- `PreToolUse` — if the command is supported (git, cargo build, tsc, rg, …),
   the hook emits `updatedInput` rewriting it to `lm-resizer exec -- <cmd>`, so
   the model sees the filtered, compressed output in place of the raw dump. The
   command line is preserved verbatim (quoting and backslashes intact), the hook
@@ -147,11 +147,14 @@ The generated config wires `lm-resizer hook` on two `Bash` events:
   For Claude Code the hook sends no `permissionDecision`, so the normal approval prompt
   applies to the rewritten command; only Codex receives `permissionDecision: allow`
   (Codex needs it, otherwise it runs the original command). Permission rules match the
-  command text, so a rule written for the original, such as `deny` on `Bash(cargo test)`,
-  does **not** match `lm-resizer exec -- cargo test`: add a deny rule on the wrapped form too
-  (`Bash(*exec -- cargo test*)`) or do not install the hook. See `SECURITY.md`.
+  command text, so a rule written for the original, such as `deny` on `Bash(cargo build)`,
+  does **not** match `lm-resizer exec -- cargo build`: add a deny rule on the wrapped form too
+  (`Bash(*exec -- cargo build*)`) or do not install the hook. See `SECURITY.md`.
 - `PostToolUse` — records command-output savings telemetry when it can identify
   a command and output, and exits successfully when the event shape is unknown.
+
+Recognized tests (including cargo test, pytest and vitest) pass through unchanged
+on success and failure (`lossless:test-output`); PreToolUse does not rewrite them.
 
 ## Audit Existing Sessions
 
@@ -193,3 +196,10 @@ new `exec` and MCP proxy records. JSON separates `tokens_saved` and
 records retain `estimated_tokens_saved` with the explicit legacy bytes / 4
 method. These reference counts do not measure provider billing. See
 [the counting method](TOKEN-STATISTICS.md).
+
+The HTTP proxy stores recoverable originals for Anthropic Messages, OpenAI Chat
+Completions and Responses. Compressed live-zone blocks carry `<<ccr:HASH>>`;
+retrieve the original from `/retrieve/HASH` or `lm-resizer retrieve HASH` using
+the same store. Repeated prose uses the native repetition compressor (unique
+prose remains unchanged). OAuth and subscription requests are classified from
+inbound headers and conservatively pass through without body compression.

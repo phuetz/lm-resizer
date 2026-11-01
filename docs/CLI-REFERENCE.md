@@ -175,7 +175,8 @@ Codex n'a qu'une configuration utilisateur. `install --client codex --scope proj
 est refusé (`Codex MCP config is user-scoped; use --client codex --scope global`) ;
 `install --client codex --scope global` écrit `~/.codex/config.toml` ; et
 `install --client all --scope project` écrit les fichiers de projet de Claude,
-Cursor et VS Code **et** `~/.codex/config.toml` : `--scope project` n'isole pas Codex.
+Cursor et VS Code sans toucher à `~/.codex/config.toml`. La désinstallation de
+portée projet respecte la même limite.
 
 ### Options communes à plusieurs commandes
 
@@ -286,4 +287,4 @@ fait que le décrire.
 
 `lm-resizer gain` displays the total number of commands, original and output tokens, signed savings and percent saved. `lm-resizer gain --json` and `lm-resizer stats --json` expose the underlying counts in `exec_history`; `stats` also defaults to JSON. `--history` prints recent executions and `--project` restricts them to the current directory, whose path is displayed even for a zero count. Token counts use tiktoken-rs `o200k_base` on the final output including visible recovery hints. Legacy records lacking exact counts remain separate as estimates and do not inflate the measured total.
 
-In stats reports, `entries` counts CCR store entries and `ccr_empty` describes only that store. Top-level `empty` is true only when the CCR store, the selected execution history, retrieval feedback and proxy history all have zero entries. A command that needs no CCR entry still makes `empty` false. With `--project`, only the selected project's commands contribute to this flag; CCR, retrieval and proxy statistics remain global. The same fields are returned by the CLI, MCP and HTTP stats endpoints.
+In stats reports, `entries` and `empty` describe only the CCR store, identified by `entries_scope: "ccr_store"`. `has_activity` is true when the CCR store, the selected execution history, retrieval feedback or proxy history has activity. A command that needs no CCR entry still makes `has_activity` true while `empty` stays true. With `--project`, only the selected project's commands contribute to activity; CCR, retrieval and proxy statistics remain global. The same fields are returned by the CLI, MCP and HTTP stats endpoints.

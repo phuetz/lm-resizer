@@ -32,7 +32,7 @@ On Linux and macOS the installer prints the line to add when `~/.local/bin` is n
 
 ## See it work
 
-`tool-output` processes output that a host already captured (`exec` runs the command and applies the same view). A JSON array of objects becomes a table, and the exact original stays one command away. Replay this bundled capture, the last eight tags of `serde-rs/json` from the public GitHub API (3731 bytes):
+`tool-output` processes output that a host already captured (`exec` runs the command and applies the same view). A JSON array of objects becomes a table, and the exact original stays one command away. From a clone of this repository, replay this bundled capture, the last eight tags of `serde-rs/json` from the public GitHub API (3731 bytes):
 
 ~~~console
 $ lm-resizer tool-output --command 'curl -s https://api.github.com/repos/serde-rs/json/tags?per_page=8' --input fixtures/json-real/github-tags.json
@@ -77,7 +77,7 @@ Two other tools are commonly used to shrink command output: a command-output fil
 | Producer exit code preserved | 61/61 | 52/61 | not measured |
 | Byte-exact raw recoverable | 61/61 | partial or none | no |
 
-LM Resizer’s median (0%) and mean (20.81%) are below the reference’s 15.81% / 32.61%. `git log` is shortened only in a simple direct call with a proven default format; scripts, wrappers, Git captures and test runners remain raw. All 61 originals and exit codes are preserved; 34/61 views equal the reference. Keeping test output raw lowers the previous figures (4.87% / 27.61%). **The replay fails the existing 4.87% / 27.60% thresholds, which remain unchanged.** See the [measurements and limits](bench/native/test-output-raw-20261015.md). `bench/real/rejouer.sh --sans-headroom` reproduces these figures: replayed on 19 October 2026 with the 0.2.7 binary, it gives the same median, mean, 34/61 equal views and 61/61 recoveries and exit codes as on 15 October, and exits 1 on the thresholds. The Headroom column (0.39.1) was not replayed for 0.2.7.
+LM Resizer’s median (0%) and mean (20.81%) are below the reference’s 15.81% / 32.61%. `git log` is shortened only in a simple direct call with a proven default format; scripts, wrappers, Git captures and test runners remain raw. All 61 originals and exit codes are preserved; 34/61 views equal the reference. Keeping test output raw lowers the previous figures (4.87% / 27.61%). **The default replay floors now follow the requested 0.2.7 policy: 0.00% / 23.09%. The measured 20.81% mean remains below that floor, so the replay still exits 1.** See the [measurements and limits](bench/native/test-output-raw-20261015.md). `bench/real/rejouer.sh --sans-headroom` reproduces these figures: replayed on 19 October 2026 with the 0.2.7 binary, it gives the same median, mean, 34/61 equal views and 61/61 recoveries and exit codes as on 15 October, and exited 1 on the former 4.87% / 27.60% floors. The 30 October replay, including the mixed-search diagnostic fix, still gives 0.00% / 20.81% and exits 1 against the current 0.00% / 23.09% floors. The Headroom column (0.39.1) was not replayed for 0.2.7.
 
 ### JSON and mixed outputs: the 19 October benchmark with Headroom 0.41
 
@@ -132,7 +132,7 @@ On Windows `echo` is a built-in of `cmd` and PowerShell, not a program, so `exec
 Then, from a Git repository and from a Rust project:
 
 ~~~bash
-lm-resizer git log -20
+lm-resizer exec -- git log -20
 lm-resizer exec --raw-on-failure -- cargo test
 lm-resizer gain --history --project
 ~~~
@@ -149,7 +149,7 @@ For scripts, use `lm-resizer gain --json`.
 
 Recognised test runners return their raw body (`lossless:test-output`), regardless of status, flags or content. Blank lines, direct child output and text resembling a summary remain intact. A nonzero status may add a `[FAIL]` header without changing the body. Summarisation remains available on explicit request with `lm-resizer summary -- <command>`. Other views can omit lines: recover the original with `tee read`; see the [limits](docs/KNOWN-MISSES.md) and [CLI reference](docs/CLI-REFERENCE.md).
 
-`lm-resizer expand -i view.txt` reconstructs reversible views, including `Patch v1` and `Patch v2` histories and diffs: shared file headers and identical runs are factored without dropping source or context lines.
+`git show HEAD | lm-resizer tool-output --command 'git show HEAD' > view.txt` then `lm-resizer expand -i view.txt` reconstructs reversible views, including `Patch v1` and `Patch v2` histories and diffs: shared file headers and identical runs are factored without dropping source or context lines.
 
 ## Recover the exact output
 
@@ -159,37 +159,39 @@ Recognised test runners return their raw body (`lossless:test-output`), regardle
 
 ~~~bash
 lm-resizer tee list
-lm-resizer tee read e3b0c44298fc
+lm-resizer tee read 5891b5b522d5
 ~~~
 
-`lm-resizer --version` reports `lm-resizer 0.2.7`. JSON recovery metadata uses a marker such as `[raw: e3b0c44298fc]`; the archives have a `.log` extension.
+`lm-resizer --version` reports `lm-resizer 0.2.7`. JSON recovery metadata uses a marker such as `[raw: 5891b5b522d5]`; the archives have a `.log` extension.
 
 ## Agent integrations
 
-The CLI also offers `compress` for files or standard input and `tool-output` for already captured command output, plus opt-in MCP, HTTP and agent hook integrations. `install --client all --scope project` also writes Codex user configuration and replaces an existing `mcp_servers.lm_resizer` table without backup; save it before installation. See [the agent integration guide](docs/CLAUDE_CODEX.md), [the release guide](docs/RELEASE.md) and [additional agent hooks](docs/AGENT_HOOKS.md) for those workflows. Every option, command and variable shown by `--help` is listed in [the CLI reference](docs/CLI-REFERENCE.md).
+The CLI also offers `compress` for files or standard input and `tool-output` for already captured command output, plus opt-in MCP, HTTP and agent hook integrations. `install --client all --scope project` configures project clients and leaves the global Codex configuration untouched. See [the agent integration guide](docs/CLAUDE_CODEX.md), [the release guide](docs/RELEASE.md) and [additional agent hooks](docs/AGENT_HOOKS.md) for those workflows. Every option, command and variable shown by `--help` is listed in [the CLI reference](docs/CLI-REFERENCE.md).
 
 Copyable examples from this checkout (Bash):
 
 ~~~bash
 printf 'hello world\n' | lm-resizer compress
-git log -20 '--format=Date: %ad%n%h %s' --date=short | lm-resizer tool-output --command 'git log -20'
+lm-resizer exec -- git log -20
 ~~~
 
 `compress` reads text from stdin; `tool-output` filters already captured output. Its `--command` argument describes the command and does not execute it. Small output may stay unchanged.
 
-To configure the four MCP clients (Claude Code, Codex, Cursor and VS Code) from your project root, after backing up any existing Codex configuration:
+To configure Claude Code, Cursor and VS Code from your project root:
 
 ~~~bash
 lm-resizer install --client all --scope project
 ~~~
 
-This writes project files and your account's Codex configuration, including with `--scope project`. Gemini CLI is not covered by `install`: use `lm-resizer init --client gemini --project-dir .` ([agent hooks guide](docs/AGENT_HOOKS.md)).
+This writes project files; Codex configuration is global and is not changed by this project-scoped command. Gemini CLI is not covered by `install`: use `lm-resizer init --client gemini --project-dir .` ([agent hooks guide](docs/AGENT_HOOKS.md)).
+
+MCP exposes tools to a compatible client. Use `install-hooks` for guidance in AGENTS.md or CLAUDE.md and helper scripts; it relies on the agent following those instructions. Use `init-native-hooks` for supported clients that run native hooks automatically. Both hook approaches are optional.
 
 ### Hooks and permissions
 
-The agent hooks (`lm-resizer init-native-hooks`, `lm-resizer install-hooks`) rewrite a supported Bash command into `lm-resizer exec -- <command>`. For Claude Code the hook only rewrites: it does not grant permission, so Claude Code asks for approval of the rewritten command like any other (checked on Claude Code 2.1.294). Only Codex requires the hook to answer `permissionDecision: allow`. For Cursor the hook answers `permission: "ask"`, never `allow`; Cursor documents `ask` as not enforced for `preToolUse`, so its effect there is unverified. The rewritten command no longer matches a permission rule written for the original: **a `deny` rule such as `Bash(cargo test)` does not stop `lm-resizer exec -- cargo test`**. Add a deny rule for the wrapped form too, for example `Bash(*exec -- cargo test*)`, or do not install the hook. Only a command that a view really reduces is rewritten, and never one that can prompt or never end (`git push|pull|fetch`, `git credential`, `npm test`, `npm run server`, `make run-server`, `docker run`, `docker compose exec -T`, `ssh`, `sudo`, Terraform without `-input=false`…): `exec` would hold its prompt or its log until it exits ([list](docs/KNOWN-MISSES.md)). See [SECURITY.md](SECURITY.md).
+Native agent hooks (`lm-resizer init-native-hooks`) can rewrite a supported Bash command into `lm-resizer exec -- <command>`; `install-hooks` supplies instructions and helpers for the agent to use. For Claude Code the hook only rewrites: it does not grant permission, so Claude Code asks for approval of the rewritten command like any other (checked on Claude Code 2.1.294). Only Codex requires the hook to answer `permissionDecision: allow`. For Cursor the hook answers `permission: "ask"`, never `allow`; Cursor documents `ask` as not enforced for `preToolUse`, so its effect there is unverified. The rewritten command no longer matches a permission rule written for the original: **a `deny` rule such as `Bash(cargo build)` does not stop `lm-resizer exec -- cargo build`**. Add a deny rule for the wrapped form too, for example `Bash(*exec -- cargo build*)`, or do not install the hook. Only a command that a view really reduces is rewritten, and never one that can prompt or never end (`git push|pull|fetch`, `git credential`, `npm test`, `npm run server`, `make run-server`, `docker run`, `docker compose exec -T`, `ssh`, `sudo`, Terraform without `-input=false`…): `exec` would hold its prompt or its log until it exits ([list](docs/KNOWN-MISSES.md)). See [SECURITY.md](SECURITY.md).
 
-The hook rewrites a command only when it is one simple command. With `cd <dir> && …`, a pipe such as `| tail`, a redirection or `&&`, it leaves the line raw: nothing is shortened and nothing breaks. Agents often write `cd <dir> && cargo test 2>&1 | tail`; to benefit from the hook, have them run the bare `cargo test` from the project directory.
+The hook rewrites a command only when it is one simple command. With `cd <dir> && …`, a pipe such as `| tail`, a redirection or `&&`, it leaves the line raw: nothing is shortened and nothing breaks. Agents often write `cd <dir> && cargo test 2>&1 | tail`; to benefit from the hook, have them run a supported command such as bare `cargo build` from the project directory.
 
 ## Reproducible token statistics
 
@@ -285,7 +287,7 @@ Undo what you installed, in this order.
 lm-resizer uninstall-hooks --client all --project-dir .
 ~~~
 
-   This removes the guidance blocks, the generated helpers and the native hook files of the five clients (Codex, Claude, Gemini, Copilot, Cursor) when they are still exactly as generated, for the current binary or for the binary path written in the file; a hand-edited file is left alone.
+   This removes the guidance blocks, the generated helpers and the native hook files of the five clients (Codex, Claude, Gemini, Copilot, Cursor) when they are still exactly as generated, for the current binary or for the binary path written in the file; a hand-edited native hook file is left alone. Instruction files created by a current installation are removed if still empty after removing the block; pre-existing instruction content is restored.
 
 2. MCP servers, with the same client and scope as `install`:
 
@@ -293,9 +295,9 @@ lm-resizer uninstall-hooks --client all --project-dir .
 lm-resizer uninstall --client all --scope all --project-dir .
 ~~~
 
-   `--scope all` covers the project and the global configurations (`project` or `global` alone also work). This removes only the `lm-resizer` entry from `.mcp.json` and `.cursor/mcp.json` (key `mcpServers`), from `.vscode/mcp.json` (key `servers`) and the `[mcp_servers.lm_resizer]` table of `~/.codex/config.toml` (Codex is global even with `project`); other servers stay, and a file left empty is deleted.
+   `--scope all` covers the project and the global configurations (`project` or `global` alone also work). This removes only the `lm-resizer` entry from `.mcp.json` and `.cursor/mcp.json` (key `mcpServers`), from `.vscode/mcp.json` (key `servers`) and the `[mcp_servers.lm_resizer]` table of `~/.codex/config.toml` (Codex is included for `all` or `global`, not `all` clients with project scope); other servers stay, and JSON files are kept even when empty.
 
-3. Recorded data. Raw-output archives, command history and the CCR database live in the state directory: `~/lm-resizer` by default, or `XDG_STATE_HOME`, `LOCALAPPDATA` or `LM_RESIZER_STATE_DIR` when set. Delete the archives, then the directory:
+3. Recorded data. Raw-output archives, command history and the CCR (Compress-Cache-Retrieve) database live in the state directory: `~/lm-resizer` by default, or `XDG_STATE_HOME`, `LOCALAPPDATA` or `LM_RESIZER_STATE_DIR` when set. Delete the archives, then the directory:
 
 ~~~bash
 lm-resizer tee purge --all
@@ -312,3 +314,19 @@ lm-resizer tee purge --all
 LM Resizer is Apache-2.0 licensed. [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
 
 [Credits and inspiration licenses](THIRD-PARTY-NOTICES).
+
+HuggingFace tokenizers are optional: build with `--features hf-tokenizer` to
+load local tokenizer JSON or call `from_pretrained_verified(repo, commit, sha256)`.
+Unpinned Hub downloads are rejected. The default build excludes tokenizers,
+hf-hub and their maintenance advisories; the optional feature uses fancy-regex
+and does not compile Oniguruma or C++ esaxx. SQLite and ring still compile C.
+See THIRD-PARTY-NOTICES for optional dependency advisories and ONNX downloads.
+
+Resource bound for token metrics: above 2 MiB, or with a non-whitespace span
+longer than 64 KiB, BPE counting falls back to `bytes/4`, explicitly marked
+`token_count_method: approximate`. These records are excluded from exact
+historical token totals. Compression and original-byte retrieval remain available.
+
+Adaptive diversity sizing clusters at most 512 uniformly sampled items on
+large transcripts. Selection still covers all lines, and CCR retains the full
+original. This bounds quadratic heuristic work without sampling the evidence store.

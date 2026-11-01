@@ -34,6 +34,35 @@ fn files(dir: &Path) -> Vec<String> {
     out
 }
 
+fn assert_empty_json_config(path: &Path) {
+    let value: Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(value, json!({}), "{}", path.display());
+}
+
+#[test]
+fn uninstall_preserves_user_owned_empty_mcp_file() {
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let path = project.path().join(".mcp.json");
+    std::fs::write(
+        &path,
+        json!({"mcpServers": {"lm-resizer": {"command": "lm-resizer"}}}).to_string(),
+    )
+    .unwrap();
+    let out = cli(
+        home.path(),
+        project.path(),
+        &["uninstall", "--client", "claude", "--scope", "project"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let value: Value =
+        serde_json::from_slice(&std::fs::read(&path).expect("user file preserved")).unwrap();
+    assert!(value
+        .get("mcpServers")
+        .and_then(Value::as_object)
+        .is_none_or(|servers| !servers.contains_key("lm-resizer")));
+}
+
 /// Audit du 9 octobre 2026 : `uninstall-hooks --client all` laissait `.cursor/hooks.json` (le
 /// crochet qui répondait `allow`), et rien ne retirait l'entrée MCP.
 #[test]
@@ -108,7 +137,7 @@ fn uninstall_all_removes_every_native_hook_and_every_mcp_entry() {
             "--client",
             "all",
             "--scope",
-            "project",
+            "all",
             "--project-dir",
             dir,
         ],
@@ -117,7 +146,10 @@ fn uninstall_all_removes_every_native_hook_and_every_mcp_entry() {
 
     // Seuls restent le fichier d'autrui, réduit à son contenu d'origine, et la config Codex sans
     // la table lm-resizer.
-    assert_eq!(files(project), vec![".mcp.json".to_string()]);
+    assert_eq!(
+        files(project),
+        vec![".cursor/mcp.json", ".mcp.json", ".vscode/mcp.json"]
+    );
     let mcp: Value =
         serde_json::from_str(&std::fs::read_to_string(project.join(".mcp.json")).unwrap()).unwrap();
     assert_eq!(
@@ -140,13 +172,16 @@ fn uninstall_all_removes_every_native_hook_and_every_mcp_entry() {
             "--client",
             "all",
             "--scope",
-            "project",
+            "all",
             "--project-dir",
             dir,
         ],
     );
     assert!(again.status.success(), "{again:?}");
-    assert_eq!(files(project), vec![".mcp.json".to_string()]);
+    assert_eq!(
+        files(project),
+        vec![".cursor/mcp.json", ".mcp.json", ".vscode/mcp.json"]
+    );
 }
 
 /// Une configuration de crochet modifiée à la main n'est pas retirée (la règle d'origine reste).
@@ -241,6 +276,7 @@ fn uninstall_with_scope_all_removes_project_and_global_entries() {
     for (client, scope) in [
         ("claude", "global"),
         ("cursor", "global"),
+        ("codex", "global"),
         ("all", "project"),
     ] {
         let out = cli(
@@ -279,7 +315,30 @@ fn uninstall_with_scope_all_removes_project_and_global_entries() {
             .filter(|path| !path.starts_with("state"))
             .map(|path| format!("~/{path}")),
     );
-    assert!(left.is_empty(), "restent : {left:?}");
+    assert_eq!(
+        left,
+        vec![
+            ".cursor/mcp.json",
+            ".mcp.json",
+            ".vscode/mcp.json",
+            "~/.codex/config.toml",
+            "~/.cursor/mcp.json",
+            "~/.mcp.json"
+        ]
+    );
+    assert_eq!(
+        std::fs::read_to_string(home.join(".codex/config.toml")).unwrap(),
+        ""
+    );
+    for path in [
+        project.join(".mcp.json"),
+        project.join(".cursor/mcp.json"),
+        project.join(".vscode/mcp.json"),
+        home.join(".mcp.json"),
+        home.join(".cursor/mcp.json"),
+    ] {
+        assert_empty_json_config(&path);
+    }
 }
 
 /// Revue DeepSeek du 10 octobre : `uninstall-hooks` annonçait « Removed 0 lm-resizer hook
@@ -313,4 +372,211 @@ fn uninstall_hooks_summary_counts_native_hook_files() {
         text.starts_with("Removed 0 instruction blocks, 0 helper files and 1 native hook file"),
         "{text}"
     );
+}
+
+#[test]
+fn uninstall_preserves_empty_codex_config() {
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let config = home.path().join(".codex/config.toml");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    std::fs::write(
+        &config,
+        "[mcp_servers.lm_resizer]\ncommand = \"lm-resizer\"\n",
+    )
+    .unwrap();
+    let out = cli(
+        home.path(),
+        project.path(),
+        &["uninstall", "--client", "codex", "--scope", "global"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(std::fs::read_to_string(config).unwrap(), "");
+}
+
+#[test]
+fn uninstall_project_preserves_global_codex_config() {
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let config = home.path().join(".codex/config.toml");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let content = "[mcp_servers.lm_resizer]\ncommand = \"lm-resizer\"\n";
+    std::fs::write(&config, content).unwrap();
+    let out = cli(
+        home.path(),
+        project.path(),
+        &["uninstall", "--client", "all", "--scope", "project"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(std::fs::read_to_string(config).unwrap(), content);
+}
+
+#[cfg(unix)]
+#[test]
+fn secure_json_config_refuses_symlink_and_tightens_file_mode() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let target = project.path().join("target.json");
+    let config = project.path().join(".mcp.json");
+    std::fs::write(&target, "{\"mcpServers\":{\"lm-resizer\":{}}}").unwrap();
+    symlink(&target, &config).unwrap();
+    for action in ["install", "uninstall"] {
+        let out = cli(
+            home.path(),
+            project.path(),
+            &[action, "--client", "claude", "--scope", "project"],
+        );
+        assert!(!out.status.success(), "{action}: {out:?}");
+        assert_eq!(
+            std::fs::read_to_string(&target).unwrap(),
+            "{\"mcpServers\":{\"lm-resizer\":{}}}"
+        );
+    }
+    std::fs::remove_file(&config).unwrap();
+    std::fs::write(&config, "{}").unwrap();
+    std::fs::set_permissions(&config, std::fs::Permissions::from_mode(0o664)).unwrap();
+    let out = cli(
+        home.path(),
+        project.path(),
+        &["install", "--client", "claude", "--scope", "project"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        std::fs::metadata(config).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn secure_trust_registry_refuses_symlink() {
+    use std::os::unix::fs::symlink;
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let state = home.path().join("state");
+    std::fs::create_dir(&state).unwrap();
+    let target = home.path().join("target.json");
+    std::fs::write(&target, "[]").unwrap();
+    symlink(&target, state.join("trusted-filters.json")).unwrap();
+    let out = cli(home.path(), project.path(), &["list-trusted-filters"]);
+    assert!(!out.status.success(), "{out:?}");
+    assert_eq!(std::fs::read_to_string(target).unwrap(), "[]");
+}
+
+#[cfg(unix)]
+#[test]
+fn secure_json_config_protects_private_directory() {
+    use std::os::unix::fs::{symlink, PermissionsExt};
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let cursor = project.path().join(".cursor");
+    let target = project.path().join("other");
+    std::fs::create_dir(&target).unwrap();
+    symlink(&target, &cursor).unwrap();
+    let out = cli(
+        home.path(),
+        project.path(),
+        &["install", "--client", "cursor", "--scope", "project"],
+    );
+    assert!(!out.status.success(), "{out:?}");
+    assert!(!target.join("mcp.json").exists());
+    std::fs::remove_file(&cursor).unwrap();
+    std::fs::create_dir(&cursor).unwrap();
+    std::fs::set_permissions(&cursor, std::fs::Permissions::from_mode(0o775)).unwrap();
+    let out = cli(
+        home.path(),
+        project.path(),
+        &["install", "--client", "cursor", "--scope", "project"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        std::fs::metadata(cursor).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn secure_trust_registry_tightens_permissions() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let state = home.path().join("state");
+    std::fs::create_dir(&state).unwrap();
+    let registry = state.join("trusted-filters.json");
+    std::fs::write(&registry, "[]").unwrap();
+    std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o775)).unwrap();
+    std::fs::set_permissions(&registry, std::fs::Permissions::from_mode(0o664)).unwrap();
+    let out = cli(home.path(), project.path(), &["list-trusted-filters"]);
+    assert!(out.status.success(), "{out:?}");
+    assert_eq!(
+        std::fs::metadata(state).unwrap().permissions().mode() & 0o777,
+        0o700
+    );
+    assert_eq!(
+        std::fs::metadata(registry).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+}
+
+#[test]
+fn cycle_all_project_ne_touche_pas_codex_global() {
+    for preexisting in [false, true] {
+        let home = tempfile::tempdir().unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let config = home.path().join(".codex/config.toml");
+        let content = "model = \"test\"\n[mcp_servers.lm_resizer]\ncommand = \"existing\"\n";
+        if preexisting {
+            std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+            std::fs::write(&config, content).unwrap();
+        }
+        for action in ["install", "uninstall"] {
+            let out = cli(
+                home.path(),
+                project.path(),
+                &[action, "--client", "all", "--scope", "project"],
+            );
+            assert!(out.status.success(), "{action}: {out:?}");
+            if preexisting {
+                assert_eq!(
+                    std::fs::read_to_string(&config).unwrap(),
+                    content,
+                    "{action}"
+                );
+            } else {
+                assert!(
+                    !config.exists(),
+                    "{action} a créé une configuration Codex globale"
+                );
+            }
+        }
+        assert_eq!(
+            files(project.path()),
+            vec![".cursor/mcp.json", ".mcp.json", ".vscode/mcp.json"]
+        );
+        for path in [".mcp.json", ".cursor/mcp.json", ".vscode/mcp.json"] {
+            assert_empty_json_config(&project.path().join(path));
+        }
+    }
+}
+
+#[test]
+fn cycle_all_global_installe_codex_sans_toucher_au_projet() {
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    for action in ["install", "uninstall"] {
+        let out = cli(
+            home.path(),
+            project.path(),
+            &[action, "--client", "all", "--scope", "global"],
+        );
+        assert!(out.status.success(), "{action}: {out:?}");
+        assert!(files(project.path()).is_empty());
+        let config = std::fs::read_to_string(home.path().join(".codex/config.toml")).unwrap();
+        assert_eq!(
+            config.contains("[mcp_servers.lm_resizer]"),
+            action == "install"
+        );
+    }
 }

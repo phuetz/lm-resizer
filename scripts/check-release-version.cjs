@@ -44,7 +44,8 @@ if (releaseKeys.posix !== releaseKeys.powershell) {
   throw new Error('install.sh and install.ps1 carry different release keys (scripts/set-release-key.sh)');
 }
 if (process.env.RELEASE_TAG && !releaseKeys.posix) {
-  throw new Error('the installers carry no release signing key: run scripts/set-release-key.sh (docs/RELEASE.md)');
+  console.error('RELEASE_KEY_NOT_CONFIGURED: the installers carry no release signing key: run scripts/set-release-key.sh (docs/RELEASE.md)');
+  process.exit(1);
 }
 for (const file of ['README.md', 'README.fr.md']) {
   for (const installer of ['install.sh', 'install.ps1']) {

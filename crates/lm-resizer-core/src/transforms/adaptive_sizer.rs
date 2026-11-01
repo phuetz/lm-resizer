@@ -61,7 +61,23 @@ pub fn compute_optimal_k(items: &[&str], bias: f64, min_k: usize, max_k: Option<
     }
 
     // Near-total redundancy: at most 3 unique groups → keep that many.
-    let unique_count = count_unique_simhash(items, 3);
+    // Diversity is a sizing heuristic: never run quadratic clustering over an
+    // unbounded transcript. Uniform sampling includes the first and last item;
+    // the compressor still selects from all lines and stores the full original.
+    const DIVERSITY_SAMPLE: usize = 512;
+    let unique_count = if n > DIVERSITY_SAMPLE {
+        let sample: Vec<&str> = (0..DIVERSITY_SAMPLE)
+            .map(|i| items[(i as u128 * (n - 1) as u128 / (DIVERSITY_SAMPLE - 1) as u128) as usize])
+            .collect();
+        let unique = count_unique_simhash(&sample, 3);
+        if unique <= 3 {
+            unique
+        } else {
+            ((unique as u128 * n as u128) / DIVERSITY_SAMPLE as u128) as usize
+        }
+    } else {
+        count_unique_simhash(items, 3)
+    };
     if unique_count <= 3 {
         let k = min_k.max(unique_count);
         return k.min(effective_max);
@@ -329,6 +345,17 @@ fn zlib_compressed_len(bytes: &[u8]) -> usize {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn large_diverse_transcript_respects_the_configured_budget() {
+        let lines: Vec<String> = (0..20_000)
+            .map(|i| format!("timestamp-{i} request-{i} alpha beta gamma"))
+            .collect();
+        let items: Vec<&str> = lines.iter().map(String::as_str).collect();
+        let first = super::compute_optimal_k(&items, 1.0, 10, Some(100));
+        assert!((10..=100).contains(&first));
+        assert_eq!(first, super::compute_optimal_k(&items, 1.0, 10, Some(100)));
+    }
+
     use super::*;
 
     // ---------- simhash (verified against Python reference) ----------

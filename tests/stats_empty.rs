@@ -1,4 +1,4 @@
-//! A history-only report is not empty even when no CCR entry was needed.
+//! Recorded activity remains visible without changing the CCR empty contract.
 #![cfg(unix)]
 
 use serde_json::Value;
@@ -18,12 +18,14 @@ fn cli(home: &std::path::Path, args: &[&str]) -> std::process::Output {
 }
 
 #[test]
-fn stats_with_exec_history_is_not_empty_and_matches_text() {
+fn stats_with_exec_history_reports_activity_and_matches_text() {
     let home = tempfile::tempdir().unwrap();
     let fresh: Value =
         serde_json::from_slice(&cli(home.path(), &["stats", "--json"]).stdout).unwrap();
     assert_eq!(fresh["empty"], true);
     assert_eq!(fresh["entries"], 0);
+    assert_eq!(fresh["has_activity"], false);
+    assert_eq!(fresh["entries_scope"], "ccr_store");
 
     for text in [
         "premiere commande",
@@ -36,11 +38,9 @@ fn stats_with_exec_history_is_not_empty_and_matches_text() {
         serde_json::from_slice(&cli(home.path(), &["stats", "--json"]).stdout).unwrap();
     assert_eq!(stats["exec_history"]["commands"], 3);
     assert_eq!(stats["entries"], 0, "short output needs no CCR entry");
-    assert_eq!(
-        stats["empty"], false,
-        "exec history makes the report nonempty"
-    );
-    assert_eq!(stats["ccr_empty"], true);
+    assert_eq!(stats["empty"], true, "empty continues to describe the CCR");
+    assert_eq!(stats["has_activity"], true);
+    assert_eq!(stats["entries_scope"], "ccr_store");
 
     let default: Value = serde_json::from_slice(&cli(home.path(), &["stats"]).stdout).unwrap();
     assert_eq!(stats, default);
@@ -72,7 +72,8 @@ fn stats_with_exec_history_is_not_empty_and_matches_text() {
         &cli(home.path(), &["stats", "--json", "--history", "--project"]).stdout,
     )
     .unwrap();
-    assert_eq!(selected["empty"], false);
+    assert_eq!(selected["empty"], true);
+    assert_eq!(selected["has_activity"], true);
     assert_eq!(selected["exec_history"]["commands"], 3);
     assert_eq!(selected["history"].as_array().unwrap().len(), 3);
 
@@ -87,5 +88,9 @@ fn stats_with_exec_history_is_not_empty_and_matches_text() {
     assert!(other_project.status.success(), "{other_project:?}");
     let other_project: Value = serde_json::from_slice(&other_project.stdout).unwrap();
     assert_eq!(other_project["exec_history"]["commands"], 0);
-    assert_eq!(other_project["empty"], true, "respect the selected project");
+    assert_eq!(other_project["empty"], true);
+    assert_eq!(
+        other_project["has_activity"], false,
+        "respect the selected project"
+    );
 }
