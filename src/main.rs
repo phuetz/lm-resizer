@@ -458,7 +458,7 @@ enum Commands {
         #[arg(long)]
         store: Option<PathBuf>,
     },
-    /// Show CCR store statistics.
+    /// Show CCR store and recorded activity statistics.
     #[command(visible_alias = "gain")]
     Stats {
         /// Emit machine-readable JSON (the default for stats).
@@ -2057,19 +2057,8 @@ async fn run(cli: Cli) -> Result<()> {
             }
             let retrieval_feedback = summarize_retrieval_feedback().unwrap_or_default();
             let proxy_history = summarize_proxy_history().unwrap_or_default();
-            let has_activity = !store.is_empty()
-                || exec_history["commands"].as_u64().unwrap_or(0) > 0
-                || retrieval_feedback["retrievals"].as_u64().unwrap_or(0) > 0
-                || proxy_history["requests"].as_u64().unwrap_or(0) > 0;
-            let mut report = json!({
-                "entries": store.len(),
-                "empty": store.is_empty(),
-                "entries_scope": "ccr_store",
-                "has_activity": has_activity,
-                "exec_history": exec_history,
-                "retrieval_feedback": retrieval_feedback,
-                "proxy_history": proxy_history,
-            });
+            let mut report =
+                build_stats_report(store.len(), exec_history, retrieval_feedback, proxy_history);
             if let Some(rows) = recent {
                 report["history"] = json!(rows);
             }
@@ -7016,6 +7005,29 @@ fn find_string_by_key(value: &Value, keys: &[&str]) -> Option<String> {
     }
 }
 
+/// CCR occupancy and recorded activity have distinct, compatible scopes.
+/// Use the selected execution summary so --project has the same scope as its counts.
+fn build_stats_report(
+    entries: usize,
+    exec_history: Value,
+    retrieval_feedback: Value,
+    proxy_history: Value,
+) -> Value {
+    let has_activity = entries > 0
+        || exec_history["commands"].as_u64().unwrap_or(0) > 0
+        || retrieval_feedback["retrievals"].as_u64().unwrap_or(0) > 0
+        || proxy_history["requests"].as_u64().unwrap_or(0) > 0;
+    json!({
+        "entries": entries,
+        "empty": entries == 0,
+        "entries_scope": "ccr_store",
+        "has_activity": has_activity,
+        "exec_history": exec_history,
+        "retrieval_feedback": retrieval_feedback,
+        "proxy_history": proxy_history,
+    })
+}
+
 fn summarize_exec_history() -> Result<Value> {
     let path = default_state_dir()?.join("exec-history.jsonl");
     let content = if path.exists() {
@@ -9762,7 +9774,7 @@ fn mcp_tools() -> Value {
         },
         {
             "name": "lm_resizer_stats",
-            "description": "Return CCR store statistics.",
+            "description": "Return CCR store statistics and recorded activity (execution, retrieval and proxy history).",
             "inputSchema": { "type": "object", "properties": {} }
         }
     ])
@@ -9827,12 +9839,12 @@ fn handle_mcp_tool_call(id: Value, params: Value, store_path: &Path) -> Value {
         }
         "lm_resizer_stats" => {
             let store = open_store(Some(store_path.to_path_buf()))?;
-            Ok(json!({
-                "entries": store.len(), "empty": store.is_empty(),
-                "exec_history": summarize_exec_history()?,
-                "retrieval_feedback": summarize_retrieval_feedback()?,
-                "proxy_history": summarize_proxy_history()?,
-            }))
+            Ok(build_stats_report(
+                store.len(),
+                summarize_exec_history()?,
+                summarize_retrieval_feedback()?,
+                summarize_proxy_history()?,
+            ))
         }
         _ => Err(anyhow::anyhow!("unknown tool: {name}")),
     })();
@@ -10657,12 +10669,12 @@ async fn http_retrieve(
 
 async fn http_stats(State(state): State<Arc<AppState>>) -> Result<Json<Value>, HttpError> {
     let store = open_store(Some(state.store_path.clone()))?;
-    Ok(Json(json!({
-        "entries": store.len(), "empty": store.is_empty(),
-        "exec_history": summarize_exec_history()?,
-        "retrieval_feedback": summarize_retrieval_feedback()?,
-        "proxy_history": summarize_proxy_history()?,
-    })))
+    Ok(Json(build_stats_report(
+        store.len(),
+        summarize_exec_history()?,
+        summarize_retrieval_feedback()?,
+        summarize_proxy_history()?,
+    )))
 }
 
 async fn http_dashboard(State(state): State<Arc<AppState>>) -> Result<Response, HttpError> {
@@ -15073,6 +15085,28 @@ Successfully tagged localhost/app:latest\n";
         assert!(content.contains("Keep stats visible"));
         assert!(!content.contains("Route noisy commands"));
         assert!(!content.contains(HOOK_BLOCK_START));
+    }
+
+    #[test]
+    fn stats_activity_covers_each_source_without_changing_ccr_scope() {
+        for (entries, commands, retrievals, requests, has_activity) in [
+            (0, 0, 0, 0, false),
+            (1, 0, 0, 0, true),
+            (0, 17, 0, 0, true),
+            (0, 0, 1, 0, true),
+            (0, 0, 0, 1, true),
+        ] {
+            let report = build_stats_report(
+                entries,
+                json!({"commands": commands}),
+                json!({"retrievals": retrievals}),
+                json!({"requests": requests}),
+            );
+            assert_eq!(report["has_activity"], has_activity, "{report}");
+            assert_eq!(report["empty"], entries == 0);
+            assert_eq!(report["entries"], entries);
+            assert_eq!(report["entries_scope"], "ccr_store");
+        }
     }
 
     #[test]

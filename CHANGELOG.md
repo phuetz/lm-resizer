@@ -4,6 +4,9 @@
 
 La 0.2.6 est publiée (tag `v0.2.6`, 12 octobre). Cette version change le rendu des lanceurs de tests, qui sortent bruts même en échec, ajoute une vue JSON compacte et réversible, et garde exact le texte d'un fichier lu par `git show <rév>:<chemin>`, `head` ou `tail`.
 
+### Statistiques d’activité cohérentes (1er novembre)
+- CLI, MCP `lm_resizer_stats` et HTTP `/stats` exposent le même rapport : `entries` et `empty` restent propres au CCR (`entries_scope: "ccr_store"`), et `has_activity` indique l’activité enregistrée, même sans entrée CCR. Le filtre `--project` conserve sa portée sur les seules commandes. Le contrat CCR existant est conservé.
+
 ### Sorties de tests brutes, succès comme échec (15 octobre) — changement visible
 - **Un lanceur de tests en échec ne rend plus de résumé.** En 0.2.6, un `cargo test`, pytest, `go test`, jest, vitest ou `dotnet test` en échec rendait une vue réduite (`FAILURES (n)`, blocs d'échec, bilan) ; en 0.2.7 il rend sa sortie entière, comme un lanceur réussi depuis la 0.2.6. Le résumé reste disponible sur demande : `lm-resizer summary|test|err -- <commande>`.
 - Tous les lanceurs reconnus par `test_views::runner` gardent leur corps intégral (`lossless:test-output`), sur `exec`, `tool-output`, `pipe` et MCP, avant les filtres natifs ou configurés. Les anciens résumés automatiques Cargo, pytest, Go, JavaScript et dotnet sont retirés. Ni le statut ni le texte ne prouvent la provenance des lignes ; les champs `[FAIL]` et les codes de sortie gardent leur contrat.
