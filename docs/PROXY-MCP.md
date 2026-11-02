@@ -42,6 +42,8 @@ There is no `--store-path` and no `--no-ccr` option: the proxy has no switch tha
 
 ---
 
+The proxy uses the generic compression pipeline and CCR, not the command-specific views of `exec` or `tool-output`. In particular, JSON may be minified rather than converted to the `lossless:json-columns` table.
+
 ## Behavior Matrix: Treated vs. Untouched
 
 To preserve 100% protocol fidelity and prevent agent hallucinations or schema degradation, `lm-resizer mcp-proxy` applies strict filtering rules:
@@ -97,7 +99,7 @@ text and compare the retrieved bytes against the original before reporting savin
 - **Asynchronous Stdio Multiplexing**: Agent requests and upstream responses are handled on separate threads with synchronized pending request tracking. Out-of-order responses are mapped correctly by request `id`.
 - **Graceful Termination**: On upstream server exit or EOF, any outstanding in-flight requests receive:
   ```json
-  {"jsonrpc":"2.0","id":"<pending_id>","error":{"code":-32000,"message":"Upstream MCP server closed connection unexpectedly"}}
+  {"jsonrpc":"2.0","id":"<pending_id>","error":{"code":-32000,"message":"Upstream MCP server terminated unexpectedly (<status>)"}}
   ```
   This ensures the LLM client never hangs indefinitely waiting for a dead upstream child process.
 - **Zero Python Runtime Surface**: Native Rust implementation with no external runtime dependencies.

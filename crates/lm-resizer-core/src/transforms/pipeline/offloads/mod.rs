@@ -27,8 +27,4 @@ pub use diff_noise::DiffNoise;
 pub use diff_offload::DiffOffload;
 pub use json_offload::JsonOffload;
 pub use log_offload::LogOffload;
-// `SearchOffload` is intentionally NOT re-exported here. The
-// orchestrator-default registration omits it; keep the type accessible
-// via the explicit module path for opt-in callers, but discourage new
-// adoption (see `search_offload.rs` head docs for rationale).
 pub use search_offload::SearchOffload;

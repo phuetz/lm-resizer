@@ -1,5 +1,4 @@
-//! Stream provenance contract, exercised with a portable Rust producer on Windows.
-#![cfg(windows)]
+//! Stream provenance contract, exercised with the same Rust producer on every platform.
 
 mod support;
 use support::*;
@@ -24,9 +23,15 @@ fn raw_failure_view_labels_stderr_but_tee_stays_unmodified() {
     );
     assert_eq!(
         value["output"],
-        "[FAIL] Command failed (exit code: 23)\n\
-OUT begin\r\nOUT end\0\r\n\n[stderr]\nERROR été\r\n\
-[capture: stdout and stderr captured separately; displayed order is not chronological]\n"
+        "OUT begin\r\nOUT end\0\r\n\n[stderr]\nERROR été\r\n"
+    );
+    // Short failures keep the raw body. Status and provenance remain in metadata.
+    assert_eq!(value["exit_code"], 23);
+    assert_eq!(value["original_bytes"], value["compressed_bytes"]);
+    assert_eq!(value["bytes_saved"], 0);
+    assert_eq!(
+        value["compression_steps"],
+        serde_json::json!(["passthrough_larger"])
     );
     let tee = recovered(dir.path(), &value);
     assert!(
@@ -52,11 +57,6 @@ fn stream_keeps_live_stdout_and_stderr_on_their_native_channels() {
     assert_eq!(out.status.code(), Some(23), "{out:?}");
     assert_eq!(out.stdout, b"OUT begin\r\nOUT end\0\r\n");
 
-    let stderr = String::from_utf8(out.stderr).unwrap();
-    assert!(stderr.starts_with("ERROR été\r\n"), "{stderr:?}");
-    assert!(
-        stderr.contains("\n[lm-resizer filtered output]\n"),
-        "{stderr:?}"
-    );
-    assert!(stderr.contains("\n[stderr]\nERROR été\r\n"), "{stderr:?}");
+    // Live output has already been emitted: no second copy or synthetic footer.
+    assert_eq!(out.stderr, "ERROR été\r\n".as_bytes());
 }

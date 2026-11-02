@@ -40,6 +40,7 @@ description = "Rust-native context compression layer for LLM agents."
 
 [features]
 default = []
+hf-tokenizer = ["lm-resizer-core/hf-tokenizer"]
 # Real ONNX content detection (Google's `magika` crate). Forwards to
 # `lm-resizer-core`. Off by default; even when compiled in, detection requires
 # `LM_RESIZER_ENABLE_MAGIKA=1` at runtime. See lm-resizer-core/Cargo.toml.
@@ -72,6 +73,7 @@ sha2 = "0.10"
 tokio = { workspace = true }
 tokio-tungstenite = "0.24"
 toml = "0.8"
+toml_edit = "0.22"
 walkdir = "2"
 
 [target.'cfg(unix)'.dependencies]

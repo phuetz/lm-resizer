@@ -14,7 +14,7 @@ Le contre-audit a identifié de vraies transcriptions dans la livraison précéd
 
 ## Barrière reproductible
 
-`python3 bench/real/check_source_similarity.py` lit **l'archive** RTK 0.50.0, après contrôle de son SHA-256 épinglé dans `bench/rtk-parity/reference.json`. Aucun arbre amont modifiable ne sert de référence. L'archive doit avoir été préparée par `bench/real/build_oracle.py`. La barrière est appelée par `scripts/check-release.sh` avec ses sept tests de détection.
+`python3 bench/public-checks/check_source_similarity.py` lit **l'archive** RTK 0.50.0, après contrôle de son SHA-256 épinglé dans `bench/rtk-parity/reference.json`. Aucun arbre amont modifiable ne sert de référence. L'archive est téléchargée puis vérifiée par `bench/public-checks/ensure_oracle_source.py` si elle manque (l'ancien `bench/real/build_oracle.py` n'est pas inclus dans cet export public). La barrière est appelée par `scripts/check-release.sh` avec ses sept tests de détection.
 
 Toutes les fonctions des fichiers Rust de `src/` sont examinées, même après un module de tests. Les corps de tests et les déclarations sont exclus : des entrées et sorties de test communes sont autorisées. Les commentaires disparaissent, identifiants locaux, nombres et chaînes deviennent des jetons génériques ; les méthodes et mots-clefs Rust restent significatifs. Fenêtre de recherche : 32 jetons ; rejet à **56 jetons contigus**. Aucun fichier du produit n'est exempté. Le rapport liste aussi les rapprochements sous le seuil, pour relecture.
 

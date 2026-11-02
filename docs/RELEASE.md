@@ -73,6 +73,13 @@ does not detect a replaced archive, because whoever can replace one asset (a
 stolen account or token, an edit of the draft) can replace both. The private key
 never goes to GitHub: no secret, no workflow step signs.
 
+An empty key is an intentional publication gate: installers fail with
+`RELEASE_KEY_NOT_CONFIGURED` before downloading or installing anything.
+`RELEASE_TAG=v0.2.7 CONFIRM=PREPARE_DRAFT node scripts/check-release-version.cjs`
+refuses draft preparation too. Never bypass signature verification or substitute
+a test key. This is RSA-3072/SHA-256 (not Minisign). The real key and publication
+remain the maintainer's responsibility.
+
 Once, before the first signed release (the maintainer only):
 
 1. Create the key on a machine you trust, protected by a passphrase, and keep a

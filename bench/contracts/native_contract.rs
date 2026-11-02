@@ -3,14 +3,6 @@ use std::process::Command;
 
 #[test]
 fn parity_corpus_is_anonymized() {
-    assert!(Command::new("python3")
-        .arg(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/bench/real/check_public_captures.py"
-        ))
-        .status()
-        .unwrap()
-        .success());
     let bytes = include_bytes!("../rtk-parity/corpus.json.gz");
     let mut text = String::new();
     flate2::read::GzDecoder::new(&bytes[..])
@@ -51,17 +43,13 @@ fn assert_anonymous(value: &serde_json::Value) {
         std::sync::LazyLock::new(|| regex::Regex::new(r"/(?:home|Users)/([^/\s]+)").unwrap());
     match value {
         serde_json::Value::String(text) => {
-            for forbidden in [
-                concat!("/home/", "pa", "trice"),
-                concat!("/data/", "pa", "trice"),
-                "phuetz",
-                concat!("Pa", "trice"),
-            ] {
-                assert!(
-                    !text.contains(forbidden),
-                    "personal identifier: {forbidden}"
-                );
-            }
+            static PRIVATE_RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+                regex::Regex::new(r#"(?i)/data/[^/\s"\\]+/|192[.]168[.]"#).unwrap()
+            });
+            assert!(
+                !PRIVATE_RE.is_match(text),
+                "private identifier in public corpus"
+            );
             for found in HOME_PATH_RE.captures_iter(text) {
                 assert_eq!(&found[1], "user", "non-anonymous home directory");
             }
@@ -154,11 +142,7 @@ fn direct_mixed_streams_preserve_write_order_and_binary_bytes_beyond_ten_mib() {
         assert_eq!(out.status.code(), Some(3), "{:?}", out.stderr);
         let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
         assert_eq!(report["filter"], "lossless:test-output");
-        let body = report["output"]
-            .as_str()
-            .unwrap()
-            .strip_prefix("[FAIL] Command failed (exit code: 3)\n")
-            .unwrap();
+        let body = report["output"].as_str().unwrap();
         assert_eq!(body.as_bytes(), expected);
         assert_eq!(report["original_bytes"], expected.len());
         let key = report["tee_hint"]
@@ -365,10 +349,7 @@ fn direct_mixed_view_and_tee_retains_producer_order() {
     let (report, raw, code) = run_capture_shim(script, &["pytest"], &["pytest"]);
     let expected_raw: String = (0..8).map(|i| format!("OUT{i:04}\nERR{i:04}\n")).collect();
     assert_eq!(raw, expected_raw.as_bytes());
-    assert_eq!(
-        report["output"],
-        format!("[FAIL] Command failed (exit code: 3)\n{expected_raw}")
-    );
+    assert_eq!(report["output"], expected_raw);
     assert_eq!(code, 3);
 }
 

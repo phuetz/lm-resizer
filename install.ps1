@@ -79,7 +79,7 @@ if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne [Runtime.In
 # ties the archive to the maintainer.
 $releaseKey = ''
 if (-not $releaseKey) {
-  throw "This copy of install.ps1 carries no release signing key: it cannot verify any archive. Use the install.ps1 of a published release tag, or build from source (see the README)."
+  throw "RELEASE_KEY_NOT_CONFIGURED: this copy of install.ps1 carries no release signing key: it cannot verify any archive. Use the install.ps1 of a published release tag, or build from source (see the README)."
 }
 
 # LM_RESIZER_SIGNATURE_HELPER_START

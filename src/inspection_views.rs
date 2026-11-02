@@ -23,9 +23,37 @@ fn ava_total(text: &str) -> bool {
             .is_some_and(|w| matches!(w, "test" | "tests" | "known" | "uncaught" | "unhandled"))
 }
 
+#[cfg(test)]
 pub fn summarize(mode: Mode, raw: &str, exit: i32) -> String {
+    summarize_view(mode, raw, exit).0
+}
+
+/// [`summarize_view`] for a capture whose first line is a decoding `notice` (non-UTF-8 bytes
+/// shown escaped): the notice is always shown, right after the failure status, and never
+/// counts as a retained diagnostic. Line selection and the token rule apply to `body` alone.
+pub fn summarize_view_with_notice(
+    mode: Mode,
+    notice: &str,
+    body: &str,
+    exit: i32,
+) -> (String, usize) {
     if matches!(mode, Mode::Raw) {
-        return raw.into();
+        return (format!("{notice}{body}"), 0);
+    }
+    let (view, omitted) = summarize_view(mode, body, exit);
+    let status = format!("[FAIL] Command failed (exit code: {exit})\n");
+    let view = match view.strip_prefix(status.as_str()) {
+        Some(rest) if exit != 0 => format!("{status}{notice}{rest}"),
+        _ => format!("{notice}{view}"),
+    };
+    (view, omitted)
+}
+
+/// The `err`, `test` or `summary` view of `raw`, and the number of raw lines it
+/// omits behind `[+N lines omitted]` markers (zero when the complete output is returned).
+pub fn summarize_view(mode: Mode, raw: &str, exit: i32) -> (String, usize) {
+    if matches!(mode, Mode::Raw) {
+        return (raw.into(), 0);
     }
     let lines: Vec<&str> = raw.lines().collect();
     let uncolored: Vec<Cow<'_, str>> = lines.iter().map(|line| strip_ansi(line)).collect();
@@ -84,7 +112,6 @@ pub fn summarize(mode: Mode, raw: &str, exit: i32) -> String {
             || diagnostic_marker(line)
             || file_location(line)
             || structured_fact(line)
-            || line.starts_with("[non-UTF-8 capture:")
             || line.trim_start().starts_with('^');
         let test_signal = diagnostic
             || [
@@ -315,27 +342,45 @@ pub fn summarize(mode: Mode, raw: &str, exit: i32) -> String {
             keep[i] = true;
         }
     }
-    let candidate = lines
-        .iter()
-        .zip(keep)
-        .filter_map(|(line, selected)| selected.then_some(*line))
-        .collect::<Vec<_>>()
-        .join("\n");
+    let mut selected_lines = Vec::new();
+    let mut omitted = 0;
+    let mut omitted_total = 0;
+    let mut retained = false;
+    for ((line, plain_line), selected) in lines.iter().zip(&plain).zip(keep) {
+        if selected {
+            if omitted > 0 {
+                selected_lines.push(format!("[+{omitted} lines omitted]"));
+                omitted = 0;
+            }
+            selected_lines.push((*line).to_string());
+            retained |= !plain_line.trim().is_empty();
+        } else {
+            omitted += 1;
+            omitted_total += 1;
+        }
+    }
+    if omitted > 0 {
+        selected_lines.push(format!("[+{omitted} lines omitted]"));
+    }
+    let candidate = selected_lines.join("\n");
     let short_http =
         lines.len() <= 20 && raw.len() <= 2048 && plain.iter().any(|line| http_status(line));
-    let body = if short_http
-        || candidate.is_empty()
+    // Markers alone are not a view: when no line with content is retained
+    // (an unrecognised diagnostic), the complete output is returned.
+    let (body, omitted_lines) = if short_http
+        || !retained
         || crate::token_metrics::TokenCounts::measure(raw, &candidate).tokens_saved <= 0
     {
-        raw.to_owned()
+        (raw.to_owned(), 0)
     } else {
-        format!("{candidate}\n")
+        (format!("{candidate}\n"), omitted_total)
     };
-    if exit != 0 && !failure_verdict(&body) {
+    let view = if exit != 0 {
         format!("[FAIL] Command failed (exit code: {exit})\n{body}")
     } else {
         body
-    }
+    };
+    (view, omitted_lines)
 }
 
 /// The process status already carries the exact exit code. A failed test
@@ -372,6 +417,7 @@ fn diagnostic_marker(line: &str) -> bool {
             ^\s*(?:
                 (?:[\w.-]+\s+)?(?:err!|warn!|error:|warning:|fatal:|panic:|note:|hint:|help:|caused\s+by:|reason:)
                 |(?:segmentation\s+fault|bus\s+error|illegal\s+instruction|floating\s+point\s+exception|aborted|core\s+dumped|killed)(?:\s|\(|$)
+                |terminated[ \t]*$
                 |(?:signal\s+\d+|signal\s+[a-z][\w-]*)(?:\s|$)
                 |goroutine\s+\d+\s+\[[^]]+\]:
             )
@@ -697,6 +743,69 @@ mod tests {
         );
     }
     #[test]
+    fn reduced_inspections_mark_every_omission_and_failure_status() {
+        let raw = format!(
+            "{}error: broken\ncontext\n{}test result: FAILED\n",
+            "ordinary progress\n".repeat(30),
+            "more progress\n".repeat(30)
+        );
+        for mode in [Mode::Errors, Mode::Tests, Mode::Summary] {
+            let out = summarize(mode, &raw, 7);
+            assert!(
+                out.starts_with("[FAIL] Command failed (exit code: 7)"),
+                "{out}"
+            );
+            assert!(out.contains(" lines omitted]"), "{out}");
+        }
+    }
+    #[test]
+    fn unrecognised_output_falls_back_to_complete_output_not_markers_alone() {
+        let numbers = (1..=40).map(|n| format!("{n}\n")).collect::<String>();
+        for (raw, exit) in [
+            (
+                "the flux capacitor is misaligned and the warp core is offline\n\
+                 please rotate the dilithium crystals before retrying\n",
+                2,
+            ),
+            (numbers.as_str(), 3),
+            (numbers.as_str(), 0),
+        ] {
+            for mode in [Mode::Errors, Mode::Tests] {
+                let expected = if exit == 0 {
+                    raw.to_string()
+                } else {
+                    format!("[FAIL] Command failed (exit code: {exit})\n{raw}")
+                };
+                assert_eq!(summarize(mode, raw, exit), expected);
+                assert_eq!(summarize_view(mode, raw, exit).1, 0);
+            }
+        }
+    }
+    #[test]
+    fn reduced_view_counts_the_lines_its_markers_announce() {
+        let raw = format!(
+            "{}error: broken\ncontext\n{}test result: FAILED\n",
+            "ordinary progress\n".repeat(30),
+            "more progress\n".repeat(30)
+        );
+        for mode in [Mode::Errors, Mode::Tests, Mode::Summary] {
+            let (out, omitted) = summarize_view(mode, &raw, 7);
+            let announced: usize = out
+                .lines()
+                .filter_map(|line| {
+                    line.strip_prefix("[+")?
+                        .strip_suffix(" lines omitted]")?
+                        .parse::<usize>()
+                        .ok()
+                })
+                .sum();
+            assert!(omitted > 0, "{out}");
+            assert_eq!(omitted, announced, "{out}");
+            let shown = out.lines().count() - 1 - out.matches(" lines omitted]").count();
+            assert_eq!(shown + omitted, raw.lines().count(), "{out}");
+        }
+    }
+    #[test]
     fn generic_failure_keeps_its_paragraph_and_status() {
         let raw="progress successful\n\nERROR invoice failed\nExpected 42, got 43\n\ncompleted progress\n";
         let out = summarize(Mode::Errors, raw, 7);
@@ -708,7 +817,7 @@ mod tests {
         );
     }
     #[test]
-    fn failed_test_verdict_uses_process_exit_code_without_extra_line() {
+    fn failed_test_verdict_includes_process_exit_code() {
         for raw in [
             "Pytest: 0 passed, 1 failed\nFailures:\n1. [FAIL] invoice\n",
             "test result: FAILED. 0 passed; 1 failed; 0 ignored\n",
@@ -716,7 +825,10 @@ mod tests {
             "sh: 1: hereby: not found\n",
         ] {
             assert!(failure_verdict(raw));
-            assert_eq!(summarize(Mode::Tests, raw, 1), raw);
+            assert_eq!(
+                summarize(Mode::Tests, raw, 1),
+                format!("[FAIL] Command failed (exit code: 1)\n{raw}")
+            );
         }
         assert!(!failure_verdict("Tests: 0 failed, 2 passed\n"));
         assert!(summarize(Mode::Tests, "all tests passed\n", 3)
@@ -778,6 +890,17 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn terminated_process_is_kept_between_distant_diagnostics() {
+        let noise = "progress step\n".repeat(30);
+        let raw = format!("error: first\n{noise}Terminated\n{noise}error: last\n");
+        for mode in [Mode::Errors, Mode::Tests, Mode::Summary] {
+            let view = summarize(mode, &raw, 143);
+            assert!(view.lines().any(|line| line == "Terminated"), "{view}");
+        }
+        assert!(!super::diagnostic_marker("Terminated connection normally"));
+    }
+
     /// Sortie réelle d'AVA (recette du 08/10/2026) : un test en échec.
     const AVA_FAILURE: &str = include_str!("../tests/fixtures/ava_failure.txt");
 
@@ -1087,10 +1210,20 @@ mod tests {
         }
     }
     #[test]
-    fn generic_error_blocks_keep_indented_continuations_until_second_blank() {
+    fn small_error_block_falls_back_to_complete_output_when_marker_costs_more() {
         let raw = format!(
             "error: invalid value\n{}\n  help: inspect it\n\n\n  unrelated tail\n",
             "  context without a keyword\n".repeat(8)
+        );
+        let out = summarize(Mode::Errors, &raw, 1);
+        assert_eq!(out, format!("[FAIL] Command failed (exit code: 1)\n{raw}"));
+    }
+    #[test]
+    fn generic_error_blocks_keep_indented_continuations_until_second_blank() {
+        let raw = format!(
+            "error: invalid value\n{}\n  help: inspect it\n\n\n{}",
+            "  context without a keyword\n".repeat(8),
+            "  unrelated tail\n".repeat(20)
         );
         let out = summarize(Mode::Errors, &raw, 1);
         assert!(out.contains("  help: inspect it"));

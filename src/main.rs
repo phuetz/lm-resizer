@@ -20,8 +20,7 @@ use lm_resizer_core::ccr::{from_config, CcrBackendConfig, CcrStore, InMemoryCcrS
 use lm_resizer_core::compute_frozen_count;
 use lm_resizer_core::default_pipeline;
 use lm_resizer_core::transforms::{
-    compress_anthropic_live_zone_with_ccr, compress_openai_chat_live_zone,
-    compress_openai_responses_live_zone, detect_content_type, AuthMode, CompressionContext,
+    compress_anthropic_live_zone_with_ccr, detect_content_type, AuthMode, CompressionContext,
     CompressionManifest, CompressionPipeline, LiveZoneOutcome,
 };
 use rayon::prelude::*;
@@ -147,6 +146,14 @@ const NATIVE_TOOLS: &[&str] = &[
 #[command(name = "lm-resizer")]
 #[command(about = "Rust-native context compression for LLM agents")]
 #[command(version)]
+#[cfg_attr(
+    windows,
+    command(before_help = "First try:\n  lm-resizer exec -- cmd.exe /d /c echo hello")
+)]
+#[cfg_attr(
+    not(windows),
+    command(before_help = "First try:\n  lm-resizer exec -- echo hello")
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -241,6 +248,9 @@ enum Commands {
     /// `diagnostic_gate:kept_filtered` when that generic pass would drop a
     /// failure line the filter had kept.
     Compress {
+        /// Input file (alternative to --input).
+        #[arg(value_name = "FILE", conflicts_with = "input")]
+        file: Option<PathBuf>,
         /// Input file. Reads stdin when omitted.
         #[arg(short, long)]
         input: Option<PathBuf>,
@@ -456,7 +466,7 @@ enum Commands {
         #[arg(long)]
         store: Option<PathBuf>,
     },
-    /// Show CCR store statistics.
+    /// Show CCR store and recorded activity statistics.
     #[command(visible_alias = "gain")]
     Stats {
         /// Emit machine-readable JSON (the default for stats).
@@ -530,9 +540,12 @@ enum Commands {
     },
     /// Trust a project-local `.lm-resizer/filters.toml` file.
     TrustFilters {
-        /// Filter file to trust.
-        #[arg(long, default_value = ".lm-resizer/filters.toml")]
-        path: PathBuf,
+        /// Filter file to trust (alternative to --path).
+        #[arg(value_name = "FILE", conflicts_with = "path")]
+        file: Option<PathBuf>,
+        /// Filter file to trust; defaults to .lm-resizer/filters.toml.
+        #[arg(long)]
+        path: Option<PathBuf>,
         /// Emit machine-readable JSON.
         #[arg(long)]
         json: bool,
@@ -790,8 +803,8 @@ enum Commands {
         #[arg(long, default_value = "claude")]
         client: String,
         /// Installation scope: project or global. Codex is user-scoped:
-        /// `--client codex` requires `--scope global`, and `--client all` writes
-        /// Codex to `~/.codex/config.toml` even with `project`.
+        /// `--client codex` requires `--scope global`; `--client all` configures
+        /// Codex only with `--scope global`.
         #[arg(long, default_value = "project")]
         scope: String,
         /// Project directory for project-scoped config files.
@@ -807,8 +820,7 @@ enum Commands {
         #[arg(long, default_value = "claude")]
         client: String,
         /// Scope: project, global, or all (both). Codex is user-scoped: `--client codex` requires
-        /// `--scope global` or `all`, and `--client all` cleans `~/.codex/config.toml` even with
-        /// `project`.
+        /// `--scope global` or `all`; project scope leaves the global Codex config untouched.
         #[arg(long, default_value = "project")]
         scope: String,
         /// Project directory for project-scoped config files.
@@ -1014,7 +1026,7 @@ struct ExecReport {
     original_bytes: usize,
     filtered_bytes: usize,
     compressed_bytes: usize,
-    bytes_saved: usize,
+    bytes_saved: i64,
     compression_steps: Vec<String>,
     cache_keys: Vec<String>,
     tee_hint: Option<String>,
@@ -1057,7 +1069,8 @@ struct ExecHistoryRecord {
     original_bytes: usize,
     filtered_bytes: usize,
     compressed_bytes: usize,
-    bytes_saved: usize,
+    bytes_saved: i64,
+    passthrough_larger: bool,
     duration_ms: u128,
 }
 
@@ -1072,6 +1085,8 @@ struct TeeFileReport {
     name: String,
     path: String,
     bytes: u64,
+    modified_unix_ms: u128,
+    modified_utc: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -1613,7 +1628,7 @@ async fn run(cli: Cli) -> Result<()> {
             let hint = archive_raw_bytes(raw.as_bytes())?;
             let mut view = view;
             if let Some(hint) = hint {
-                append_recovery_instruction(&mut view, &hint, &raw);
+                append_recovery_instruction(&mut view, &hint, &raw, false);
             }
             print!("{view}");
         }
@@ -1622,20 +1637,20 @@ async fn run(cli: Cli) -> Result<()> {
             let store = open_store(None)?;
             let mut view = outline_view::outline(&input, &raw, store.as_ref());
             if let Some(hint) = archive_raw_bytes(raw.as_bytes())? {
-                append_recovery_instruction(&mut view, &hint, &raw);
+                append_recovery_instruction(&mut view, &hint, &raw, false);
             }
             print!("{view}");
         }
         Commands::Read { input, head_lines } => {
             let raw = std::fs::read(&input)?;
-            let text = display_captured_bytes(&raw);
+            let (text, non_utf8) = decode_captured_bytes(&raw);
             let mut view = if let Some(n) = head_lines {
                 text.split_inclusive('\n').take(n).collect::<String>()
             } else {
                 text.clone()
             };
             if let Some(hint) = archive_raw_bytes(&raw)? {
-                append_recovery_instruction(&mut view, &hint, &text);
+                append_recovery_instruction(&mut view, &hint, &text, non_utf8);
             }
             print!("{view}");
         }
@@ -1695,6 +1710,7 @@ async fn run(cli: Cli) -> Result<()> {
         }
 
         Commands::Compress {
+            file,
             input,
             query,
             token_budget,
@@ -1703,7 +1719,14 @@ async fn run(cli: Cli) -> Result<()> {
             advice,
             advice_from_code_explorer,
         } => {
-            let input_text = read_input(input.as_deref()).await?;
+            let input = input.or(file);
+            let input_text = read_input(input.as_deref()).await.map_err(|error| {
+                if error.chain().any(|cause| cause.downcast_ref::<std::io::Error>().is_some_and(|e| e.kind() == std::io::ErrorKind::InvalidData)) {
+                    error.context("compress requires UTF-8 text; use lm-resizer image <file> for images or lm-resizer exec for binary streams")
+                } else {
+                    error
+                }
+            })?;
             let store = open_store(store)?;
             let (report, advice_report) = compress_with_optional_advice(
                 &input_text,
@@ -1749,6 +1772,7 @@ async fn run(cli: Cli) -> Result<()> {
                 match smart_ast::summarize(&input, &source) {
                     Ok(output) => {
                         if json {
+                            let tokens = TokenCounts::measure(&source, &output);
                             println!(
                                 "{}",
                                 serde_json::to_string_pretty(&json!({
@@ -1756,10 +1780,10 @@ async fn run(cli: Cli) -> Result<()> {
                                     "original_bytes": source.len(),
                                     "compressed_bytes": output.len(),
                                     "bytes_saved": source.len().saturating_sub(output.len()),
-                                    "original_tokens": source.len() as f64 / 4.0,
-                                    "compressed_tokens": output.len() as f64 / 4.0,
-                                    "token_count_method": "approximate",
-                                    "tokenizer": "bytes/4",
+                                    "original_tokens": tokens.original_tokens,
+                                    "compressed_tokens": tokens.compressed_tokens,
+                                    "token_count_method": tokens.token_count_method,
+                                    "tokenizer": tokens.tokenizer,
                                     "steps_applied": ["smart_ast"],
                                     "cache_keys": [],
                                     "output": output
@@ -1905,7 +1929,12 @@ async fn run(cli: Cli) -> Result<()> {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else if !stream {
                 print!("{}", report.output);
-            } else if !report.output.is_empty() {
+            } else if !report.output.is_empty()
+                && !report
+                    .compression_steps
+                    .iter()
+                    .any(|step| step == "passthrough_larger")
+            {
                 eprintln!("\n[lm-resizer filtered output]\n{}", report.output);
             }
             if exit_code != 0 {
@@ -2044,13 +2073,8 @@ async fn run(cli: Cli) -> Result<()> {
             }
             let retrieval_feedback = summarize_retrieval_feedback().unwrap_or_default();
             let proxy_history = summarize_proxy_history().unwrap_or_default();
-            let mut report = json!({
-                "entries": store.len(),
-                "empty": store.is_empty(),
-                "exec_history": exec_history,
-                "retrieval_feedback": retrieval_feedback,
-                "proxy_history": proxy_history,
-            });
+            let mut report =
+                build_stats_report(store.len(), exec_history, retrieval_feedback, proxy_history);
             if let Some(rows) = recent {
                 report["history"] = json!(rows);
             }
@@ -2142,7 +2166,10 @@ async fn run(cli: Cli) -> Result<()> {
             }
         }
         Commands::Tee { command } => run_tee_command(command)?,
-        Commands::TrustFilters { path, json } => {
+        Commands::TrustFilters { file, path, json } => {
+            let path = path
+                .or(file)
+                .unwrap_or_else(|| PathBuf::from(".lm-resizer/filters.toml"));
             let report = trust_filter_file(&path)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
@@ -2634,10 +2661,17 @@ fn open_private_append(path: &Path) -> std::io::Result<std::fs::File> {
     }
 }
 
-/// Remplace le contenu de `path` par `bytes`, avec les contrôles d'[`open_private_append`] :
-/// créé en 0600, jamais à travers un lien, mode trop ouvert resserré.
+/// Remplace le contenu de `path` par `bytes`. Sous Unix, applique les contrôles
+/// d'[`open_private_append`] : 0600 et refus des liens. Sous Windows, ouvre en
+/// écriture (pas en ajout seul) pour permettre la troncature du registre.
 fn write_private_state(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    #[cfg(unix)]
     let mut file = open_private_append(path)?;
+    #[cfg(not(unix))]
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .open(path)?;
     file.set_len(0)?;
     file.write_all(bytes)
 }
@@ -2930,8 +2964,14 @@ fn bare_ccr_key(shown: &str) -> Result<String> {
             "ambiguous CCR reference: the input holds {markers} keys; pass exactly one hash"
         );
     }
-    anyhow::bail!("CCR entry not found: {shown} (not a recognised CCR key form)")
+    anyhow::bail!(
+        "CCR entry not found: {shown} (not a recognised CCR key form); {CCR_NOT_FOUND_ADVICE}"
+    )
 }
+
+/// Conseil joint à une clé CCR introuvable. Aucune commande ne liste les clés CCR :
+/// `retrieve --list` montre les archives `tee`, que ce conseil nomme pour ce qu'elles sont.
+const CCR_NOT_FOUND_ADVICE: &str = "CCR entries expire after 30 minutes by default; rerun the call that printed this key to get a fresh one (outputs archived by exec are listed by lm-resizer tee list)";
 
 /// Cherche d'abord la cle telle que saisie, puis sa forme nue stricte.
 fn get_ccr_entry(store: &dyn CcrStore, shown: &str) -> Result<(String, String)> {
@@ -2941,7 +2981,7 @@ fn get_ccr_entry(store: &dyn CcrStore, shown: &str) -> Result<(String, String)> 
     let bare = bare_ccr_key(shown)?;
     match store.get(&bare) {
         Some(payload) => Ok((bare, payload)),
-        None => anyhow::bail!("CCR entry not found: {shown}"),
+        None => anyhow::bail!("CCR entry not found: {shown}; {CCR_NOT_FOUND_ADVICE}"),
     }
 }
 
@@ -3211,7 +3251,9 @@ fn run_inspected_command(
 ) -> Result<ExecReport> {
     let started = Instant::now();
     let captured = command_capture::run(command)?;
-    let raw = display_captured_bytes(&captured.raw);
+    let (raw, non_utf8) = decode_captured_bytes(&captured.raw);
+    let mut omitted_lines = 0;
+    let has_launch_error = captured.launch_error.is_some();
     let (filter, mut output) = if let Some(error) = captured.launch_error {
         let view = if matches!(mode, Some(inspection_views::Mode::Raw)) {
             error
@@ -3224,10 +3266,19 @@ fn run_inspected_command(
         ("native:launch-error".to_string(), view)
     } else {
         if let Some(mode) = mode {
-            (
-                "native:observe".into(),
-                inspection_views::summarize(mode, &raw, captured.code),
-            )
+            // The non-UTF-8 banner is a decoding notice, not a diagnostic: it stays visible
+            // but never decides which lines are kept.
+            let (view, omitted) = match raw.strip_prefix(NON_UTF8_BANNER).filter(|_| non_utf8) {
+                Some(body) => inspection_views::summarize_view_with_notice(
+                    mode,
+                    NON_UTF8_BANNER,
+                    body,
+                    captured.code,
+                ),
+                None => inspection_views::summarize_view(mode, &raw, captured.code),
+            };
+            omitted_lines = omitted;
+            ("native:observe".into(), view)
         } else {
             filter_executed_command_output(command, &raw)
         }
@@ -3270,9 +3321,17 @@ fn run_inspected_command(
     }
     let tee_hint = archive_raw_bytes(&captured.raw)?;
     if let Some(hint) = &tee_hint {
-        append_recovery_instruction(&mut output, hint, &raw);
+        append_recovery_instruction(&mut output, hint, &raw, non_utf8);
+        if omitted_lines > 0 {
+            show_recovery_for_omissions(&mut output, hint, &raw, captured.code, non_utf8);
+        }
     } else {
         drop_unrecoverable_json_view(&mut output, &raw, captured.code);
+    }
+    if mode.is_none() && !has_launch_error && output != raw && output.len() >= raw.len() {
+        output = raw.clone();
+        compression_steps = vec!["passthrough_larger".to_string()];
+        cache_keys.clear();
     }
     let report = ExecReport {
         streams: None,
@@ -3283,7 +3342,7 @@ fn run_inspected_command(
         original_bytes: captured.raw.len(),
         filtered_bytes,
         compressed_bytes: output.len(),
-        bytes_saved: captured.raw.len().saturating_sub(output.len()),
+        bytes_saved: signed_byte_savings(captured.raw.len(), output.len()),
         compression_steps,
         cache_keys,
         tee_hint,
@@ -3318,7 +3377,10 @@ fn run_exec_command(
         .map(|streams| CapturedStreams::new(&streams.stdout, &streams.stderr));
     let launch_error = captured.launch_error;
     let failed_to_launch = launch_error.is_some();
-    let raw = launch_error.unwrap_or_else(|| display_captured_bytes(&view_bytes));
+    let (raw, non_utf8) = match launch_error {
+        Some(error) => (error, false),
+        None => decode_captured_bytes(&view_bytes),
+    };
     perf_stage("capture", started.elapsed());
     let phase = Instant::now();
     let (filter, mut filtered) = if failed_to_launch {
@@ -3422,12 +3484,17 @@ fn run_exec_command(
         final_output.push_str("[capture: stdout and stderr captured separately; displayed order is not chronological]\n");
     }
     if let Some(hint) = &tee_hint {
-        append_recovery_instruction(&mut final_output, hint, &raw);
+        append_recovery_instruction(&mut final_output, hint, &raw, non_utf8);
     } else {
         drop_unrecoverable_json_view(&mut final_output, &raw, exit_code);
     }
     prepend_failure_status(&mut final_output, exit_code);
 
+    if !failed_to_launch && final_output != raw && final_output.len() >= raw.len() {
+        final_output = raw.clone();
+        compressed.steps_applied = vec!["passthrough_larger".to_string()];
+        compressed.cache_keys.clear();
+    }
     perf_stage("tee", phase.elapsed());
     let phase = Instant::now();
     let report = ExecReport {
@@ -3439,7 +3506,7 @@ fn run_exec_command(
         original_bytes: view_bytes.len(),
         filtered_bytes: filtered.len(),
         compressed_bytes: final_output.len(),
-        bytes_saved: view_bytes.len().saturating_sub(final_output.len()),
+        bytes_saved: signed_byte_savings(view_bytes.len(), final_output.len()),
         compression_steps: compressed.steps_applied,
         cache_keys: compressed.cache_keys,
         tee_hint,
@@ -3534,7 +3601,7 @@ fn process_captured_output(
         original_bytes: raw.len(),
         filtered_bytes: filtered.len(),
         compressed_bytes: output.len(),
-        bytes_saved: raw.len().saturating_sub(output.len()),
+        bytes_saved: signed_byte_savings(raw.len(), output.len()),
         compression_steps: steps,
         cache_keys: keys,
         tee_hint: None,
@@ -3553,6 +3620,10 @@ fn process_exit_code(code: i32) -> i32 {
         0 => 1,
         low => low,
     }
+}
+
+fn signed_byte_savings(original: usize, compressed: usize) -> i64 {
+    (original as i128 - compressed as i128).clamp(i64::MIN as i128, i64::MAX as i128) as i64
 }
 
 fn prepend_failure_status(output: &mut String, exit_code: i32) {
@@ -3590,7 +3661,14 @@ fn combine_command_bytes(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
     bytes
 }
 
-fn display_captured_bytes(bytes: &[u8]) -> String {
+/// First line of a capture whose invalid UTF-8 bytes are shown escaped as `\xNN`.
+const NON_UTF8_BANNER: &str =
+    "[non-UTF-8 capture: invalid bytes shown as \\xNN, not literal text; exact bytes in tee]\n";
+
+/// The text shown for captured bytes, and whether invalid UTF-8 was escaped behind
+/// [`NON_UTF8_BANNER`]. The flag comes from the bytes, never from the text: a valid UTF-8
+/// output that merely starts with the banner's words is not a non-UTF-8 capture.
+fn decode_captured_bytes(bytes: &[u8]) -> (String, bool) {
     // Decode only a complete, valid BOM-tagged UTF-16 capture. The tee always
     // retains the original bytes, including the BOM and Windows line endings.
     let utf16_le = bytes.starts_with(&[0xff, 0xfe]);
@@ -3607,15 +3685,13 @@ fn display_captured_bytes(bytes: &[u8]) -> String {
             })
             .collect();
         if let Ok(text) = String::from_utf16(&units) {
-            return text;
+            return (text, false);
         }
     }
     if let Ok(text) = std::str::from_utf8(bytes) {
-        return text.to_string();
+        return (text.to_string(), false);
     }
-    let mut text = String::from(
-        "[non-UTF-8 capture: invalid bytes shown as \\xNN, not literal text; exact bytes in tee]\n",
-    );
+    let mut text = String::from(NON_UTF8_BANNER);
     let mut remaining = bytes;
     while !remaining.is_empty() {
         match std::str::from_utf8(remaining) {
@@ -3635,7 +3711,7 @@ fn display_captured_bytes(bytes: &[u8]) -> String {
             }
         }
     }
-    text
+    (text, true)
 }
 
 fn rewrite_command_report(command: &[String]) -> RewriteReport {
@@ -4717,21 +4793,176 @@ fn shell_arg(value: &str) -> String {
     }
 }
 
+/// Keep the checked parent directory open throughout each configuration operation.
+struct SecureConfigTarget {
+    path: PathBuf,
+    #[cfg(unix)]
+    dir: std::fs::File,
+    #[cfg(unix)]
+    name: std::ffi::OsString,
+}
+
+impl SecureConfigTarget {
+    fn open(path: &Path, create: bool, private_dir: bool) -> std::io::Result<Option<Self>> {
+        let parent = path.parent().ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "config has no parent")
+        })?;
+        if create {
+            create_private_dir_all(parent)?;
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+            let dir = match std::fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(
+                    (rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::DIRECTORY).bits() as i32,
+                )
+                .open(parent)
+            {
+                Ok(dir) => dir,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound && !create => {
+                    return Ok(None)
+                }
+                Err(error) => return Err(error),
+            };
+            if private_dir {
+                let metadata = dir.metadata()?;
+                if metadata.uid() != rustix::process::geteuid().as_raw() {
+                    return Err(refused_state_file(parent, "appartient à un autre compte"));
+                }
+                if metadata.mode() & 0o077 != 0 {
+                    dir.set_permissions(std::fs::Permissions::from_mode(0o700))?;
+                }
+            }
+            let name = path
+                .file_name()
+                .ok_or_else(|| {
+                    std::io::Error::new(std::io::ErrorKind::InvalidInput, "config has no filename")
+                })?
+                .to_os_string();
+            Ok(Some(Self {
+                path: path.to_path_buf(),
+                dir,
+                name,
+            }))
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = private_dir;
+            match std::fs::symlink_metadata(parent) {
+                Ok(meta) if meta.file_type().is_dir() => Ok(Some(Self {
+                    path: path.to_path_buf(),
+                })),
+                Ok(_) => Err(std::io::Error::new(
+                    std::io::ErrorKind::PermissionDenied,
+                    "configuration directory is not a directory",
+                )),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound && !create => Ok(None),
+                Err(error) => Err(error),
+            }
+        }
+    }
+
+    fn read(&self) -> std::io::Result<Option<String>> {
+        #[cfg(unix)]
+        let file = {
+            use rustix::fs::{openat, Mode, OFlags};
+            let flags = OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC;
+            match openat(&self.dir, self.name.as_os_str(), flags, Mode::empty()) {
+                Ok(fd) => std::fs::File::from(fd),
+                Err(rustix::io::Errno::NOENT) => return Ok(None),
+                Err(error) => return Err(refused_open(&self.path, error.into())),
+            }
+        };
+        #[cfg(not(unix))]
+        let file = match std::fs::File::open(&self.path) {
+            Ok(file) => file,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        #[cfg(unix)]
+        refuse_unless_private(&file, &self.path, LooseMode::Tighten)?;
+        let mut content = String::new();
+        let mut file = file;
+        file.read_to_string(&mut content)?;
+        Ok(Some(content))
+    }
+
+    fn write(&self, bytes: &[u8]) -> std::io::Result<()> {
+        #[cfg(unix)]
+        {
+            use rustix::fs::{openat, Mode, OFlags};
+            let flags = OFlags::WRONLY
+                | OFlags::CREATE
+                | OFlags::NOFOLLOW
+                | OFlags::NONBLOCK
+                | OFlags::CLOEXEC;
+            let fd = openat(
+                &self.dir,
+                self.name.as_os_str(),
+                flags,
+                Mode::from_bits_truncate(0o600),
+            )
+            .map_err(|error| refused_open(&self.path, error.into()))?;
+            let mut file = std::fs::File::from(fd);
+            refuse_unless_private(&file, &self.path, LooseMode::Tighten)?;
+            file.set_len(0)?;
+            file.write_all(bytes)
+        }
+        #[cfg(not(unix))]
+        {
+            write_private_state(&self.path, bytes)
+        }
+    }
+}
+
 fn load_trusted_filter_records() -> Result<Vec<TrustedFilterRecord>> {
     let path = trusted_filters_path()?;
-    if !path.exists() {
+    let Some(target) = SecureConfigTarget::open(&path, false, true)? else {
         return Ok(Vec::new());
-    }
-    let content = std::fs::read_to_string(path)?;
+    };
+    let Some(content) = target.read()? else {
+        return Ok(Vec::new());
+    };
     Ok(serde_json::from_str(&content).unwrap_or_default())
 }
 
 fn save_trusted_filter_records(records: &[TrustedFilterRecord]) -> Result<()> {
     let path = trusted_filters_path()?;
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
+    let target = SecureConfigTarget::open(&path, true, true)?.expect("created parent");
+    target.write(serde_json::to_string_pretty(records)?.as_bytes())?;
+    Ok(())
+}
+
+fn secure_config_target(path: &Path) -> Result<()> {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
+        anyhow::bail!("refusing symlink config: {}", path.display());
     }
-    std::fs::write(path, serde_json::to_string_pretty(records)?)?;
+    #[cfg(unix)]
+    secure_existing_state_file(path)?;
+    Ok(())
+}
+
+fn write_private_config_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    create_private_dir_all(parent)?;
+    secure_config_target(path)?;
+    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        temporary
+            .as_file()
+            .set_permissions(std::fs::Permissions::from_mode(0o600))?;
+    }
+    temporary.write_all(bytes)?;
+    temporary.as_file().sync_all()?;
+    temporary.persist(path)?;
+
     Ok(())
 }
 
@@ -5741,7 +5972,7 @@ fn attach_report_recovery(raw: &str, report: &mut ExecReport) -> Result<()> {
         // commande contenant `lm-resizer tee read ` supprimait le vrai pointeur (audit du
         // 21/10/2026, C5). La vue JSON qui porte son propre rappel est traitée dans
         // `append_recovery_instruction`.
-        append_recovery_instruction(&mut report.output, hint, raw);
+        append_recovery_instruction(&mut report.output, hint, raw, false);
     } else if json_columns::is_own_view(&report.output, raw) {
         drop_unrecoverable_json_view(&mut report.output, raw, report.exit_code);
         report.cache_keys.clear();
@@ -5750,7 +5981,7 @@ fn attach_report_recovery(raw: &str, report: &mut ExecReport) -> Result<()> {
     }
     report.tokens = TokenCounts::measure(raw, &report.output);
     report.compressed_bytes = report.output.len();
-    report.bytes_saved = raw.len().saturating_sub(report.output.len());
+    report.bytes_saved = signed_byte_savings(raw.len(), report.output.len());
     Ok(())
 }
 
@@ -5763,7 +5994,7 @@ fn drop_unrecoverable_json_view(output: &mut String, raw: &str, exit_code: i32) 
     }
 }
 
-fn append_recovery_instruction(output: &mut String, hint: &str, raw: &str) {
+fn append_recovery_instruction(output: &mut String, hint: &str, raw: &str, non_utf8: bool) {
     // Une vue JSON compacte porte la commande de récupération dans son en-tête : elle y
     // désigne l'identifiant réellement archivé, sans ligne finale en double. Seule la vue
     // écrite pour ce brut est concernée, jamais un texte qui en contient une copie.
@@ -5778,7 +6009,7 @@ fn append_recovery_instruction(output: &mut String, hint: &str, raw: &str) {
     }
     // Unchanged output cannot pay for a trailer. Avoid tokenizing a candidate
     // which the contract would always reject; final metrics still count raw.
-    if raw == output {
+    if raw == output && !non_utf8 {
         return;
     }
     let Some(id) = hint
@@ -5798,9 +6029,60 @@ fn append_recovery_instruction(output: &mut String, hint: &str, raw: &str) {
     // Small reductions keep their entire token benefit; tee list / JSON still
     // expose every archive. This threshold is independent of the benchmark.
     let counts = TokenCounts::measure(raw, &candidate);
-    if counts.compressed_tokens <= counts.original_tokens.saturating_mul(7) / 10 && raw != output {
+    if non_utf8
+        || (counts.compressed_tokens <= counts.original_tokens.saturating_mul(7) / 10
+            && raw != output)
+    {
         *output = candidate;
     }
+}
+
+/// Une vue `err`, `test` ou `summary` qui omet des lignes (`[+N lines omitted]`) dit aussi où les
+/// retrouver, même sous le seuil de 30 % de [`append_recovery_instruction`]. Si cette ligne coûte
+/// plus que les lignes omises, la sortie complète est rendue à la place, sans omission.
+/// Une capture non UTF-8 porte déjà son rappel obligatoire : la règle s'applique quand même à la
+/// vue, et la sortie complète garde ce rappel.
+fn show_recovery_for_omissions(
+    output: &mut String,
+    hint: &str,
+    raw: &str,
+    exit_code: i32,
+    non_utf8: bool,
+) {
+    let Some(id) = hint
+        .strip_prefix("[raw: ")
+        .and_then(|s| s.strip_suffix(']'))
+    else {
+        return;
+    };
+    let trailer = format!("[tee:{id}] lm-resizer tee read {id}\n");
+    let mut candidate = output
+        .strip_suffix(trailer.as_str())
+        .unwrap_or(output)
+        .to_string();
+    if !candidate.is_empty() && !candidate.ends_with('\n') {
+        candidate.push('\n');
+    }
+    candidate.push_str(&trailer);
+    if TokenCounts::measure(raw, &candidate).tokens_saved > 0 {
+        *output = candidate;
+        return;
+    }
+    let mut complete = if exit_code != 0 {
+        format!("[FAIL] Command failed (exit code: {exit_code})\n{raw}")
+    } else {
+        raw.to_string()
+    };
+    if complete != raw && !complete.ends_with('\n') {
+        complete.push('\n');
+    }
+    if non_utf8 {
+        if !complete.ends_with('\n') {
+            complete.push('\n');
+        }
+        complete.push_str(&trailer);
+    }
+    *output = complete;
 }
 
 fn tee_raw_output_if_useful(raw: &str, output: &str) -> Result<Option<String>> {
@@ -5908,7 +6190,10 @@ fn run_tee_command(command: TeeCommand) -> Result<()> {
                 println!("No tee files in {}", report.directory);
             } else {
                 for file in report.files {
-                    println!("{} {} bytes {}", file.name, file.bytes, file.path);
+                    println!(
+                        "{} {} {} bytes {}",
+                        file.modified_utc, file.name, file.bytes, file.path
+                    );
                 }
             }
         }
@@ -5943,14 +6228,25 @@ fn list_tee_files() -> Result<TeeListReport> {
                 continue;
             }
             let metadata = entry.metadata()?;
+            let modified = metadata
+                .modified()
+                .ok()
+                .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+                .unwrap_or_default();
             files.push(TeeFileReport {
+                modified_unix_ms: modified.as_millis(),
+                modified_utc: aws_sigv4_timestamp_from_unix(modified.as_secs() as i64).0,
                 name: entry.file_name().to_string_lossy().to_string(),
                 path: path.display().to_string(),
                 bytes: metadata.len(),
             });
         }
     }
-    files.sort_by(|a, b| b.name.cmp(&a.name));
+    files.sort_by(|a, b| {
+        b.modified_unix_ms
+            .cmp(&a.modified_unix_ms)
+            .then_with(|| a.name.cmp(&b.name))
+    });
     Ok(TeeListReport {
         directory: dir.display().to_string(),
         files,
@@ -5967,7 +6263,7 @@ fn resolve_tee_file(file: &str) -> Result<PathBuf> {
             .filter(|entry| entry.name.starts_with(file))
             .collect();
         if matches.len() != 1 {
-            anyhow::bail!("tee reference {file} matched {} files", matches.len());
+            anyhow::bail!("tee reference {file} matched {} files; run lm-resizer tee list to see available archives", matches.len());
         }
         PathBuf::from(&matches[0].path)
     } else if candidate.components().count() == 1 {
@@ -5975,9 +6271,9 @@ fn resolve_tee_file(file: &str) -> Result<PathBuf> {
     } else {
         candidate
     };
-    let canonical = path
-        .canonicalize()
-        .with_context(|| format!("tee file not found: {file}"))?;
+    let canonical = path.canonicalize().with_context(|| {
+        format!("tee file not found: {file}; run lm-resizer tee list to see available archives")
+    })?;
     let canonical_dir = dir.canonicalize().unwrap_or(dir);
     if !canonical.starts_with(&canonical_dir) {
         anyhow::bail!(
@@ -6051,6 +6347,10 @@ fn write_exec_history(report: &ExecReport, elapsed: Duration) -> Result<()> {
         filtered_bytes: report.filtered_bytes,
         compressed_bytes: report.compressed_bytes,
         bytes_saved: report.bytes_saved,
+        passthrough_larger: report
+            .compression_steps
+            .iter()
+            .any(|step| step == "passthrough_larger"),
         duration_ms: elapsed.as_millis(),
     };
     let mut file = open_private_append(&path)?;
@@ -6671,7 +6971,7 @@ fn run_native_hook(client: &str, event: &str) -> NativeHookRunReport {
                 original_bytes: output.len(),
                 filtered_bytes: filtered.len(),
                 compressed_bytes: compressed.compressed_bytes,
-                bytes_saved: output.len().saturating_sub(compressed.compressed_bytes),
+                bytes_saved: signed_byte_savings(output.len(), compressed.compressed_bytes),
                 compression_steps: compressed.steps_applied,
                 cache_keys: compressed.cache_keys,
                 tee_hint: None,
@@ -6684,7 +6984,7 @@ fn run_native_hook(client: &str, event: &str) -> NativeHookRunReport {
         Ok(exec_report) => {
             report.recorded = true;
             report.filter = Some(exec_report.filter);
-            report.bytes_saved = exec_report.bytes_saved;
+            report.bytes_saved = exec_report.bytes_saved.max(0) as usize;
         }
         Err(err) => {
             report.error = Some(err.to_string());
@@ -6820,6 +7120,30 @@ fn find_string_by_key(value: &Value, keys: &[&str]) -> Option<String> {
     }
 }
 
+/// CCR occupancy and recorded activity have distinct, compatible scopes.
+/// Use the selected execution summary so --project has the same scope as its counts.
+fn build_stats_report(
+    entries: usize,
+    exec_history: Value,
+    retrieval_feedback: Value,
+    proxy_history: Value,
+) -> Value {
+    let has_activity = entries > 0
+        || exec_history["commands"].as_u64().unwrap_or(0) > 0
+        || retrieval_feedback["retrievals"].as_u64().unwrap_or(0) > 0
+        || proxy_history["requests"].as_u64().unwrap_or(0) > 0;
+    json!({
+        "entries": entries,
+        "empty": entries == 0,
+        "entries_scope": "ccr_store",
+        "has_activity": has_activity,
+        "bytes_saved_note": "bytes_saved is signed net for records with byte counts. Legacy per-command bytes_saved values were clamped and were not net; totals are recomputed from original_bytes - compressed_bytes.",
+        "exec_history": exec_history,
+        "retrieval_feedback": retrieval_feedback,
+        "proxy_history": proxy_history,
+    })
+}
+
 fn summarize_exec_history() -> Result<Value> {
     let path = default_state_dir()?.join("exec-history.jsonl");
     let content = if path.exists() {
@@ -6903,6 +7227,7 @@ fn format_stats_markdown(report: &Value) -> String {
     let retrieval_feedback = report.get("retrieval_feedback").unwrap_or(&Value::Null);
     let mut out = String::new();
     out.push_str("# lm-resizer Stats\n\n");
+    out.push_str("`bytes_saved` is signed net for records with byte counts. Legacy per-command values were clamped and were not net; totals are recomputed from original_bytes - compressed_bytes.\n\n");
     out.push_str(&format!(
         "- CCR entries: {}\n",
         report.get("entries").and_then(Value::as_u64).unwrap_or(0)
@@ -6915,7 +7240,14 @@ fn format_stats_markdown(report: &Value) -> String {
         "- Bytes saved: {}\n",
         history
             .get("bytes_saved")
-            .and_then(Value::as_u64)
+            .and_then(Value::as_i64)
+            .unwrap_or(0)
+    ));
+    out.push_str(&format!(
+        "- Net bytes saved (signed, records with byte counts): {}\n",
+        history
+            .get("net_bytes_saved")
+            .and_then(Value::as_i64)
             .unwrap_or(0)
     ));
     out.push_str(&format!(
@@ -6942,6 +7274,11 @@ fn format_stats_markdown(report: &Value) -> String {
             .unwrap_or(0),
     ));
     out.push_str(&format!(
+        "- Approximate tokens saved (recorded estimates, {} commands; separate from exact and legacy totals): {}\n\n",
+        history.get("approximate_commands").and_then(Value::as_u64).unwrap_or(0),
+        history.get("approximate_tokens_saved").and_then(Value::as_i64).unwrap_or(0),
+    ));
+    out.push_str(&format!(
         "- CCR retrievals: {}\n",
         retrieval_feedback
             .get("retrievals")
@@ -6965,7 +7302,7 @@ fn format_stats_markdown(report: &Value) -> String {
                 "| `{}` | {} | {} | {} | {} |\n",
                 markdown_escape(row.get("name").and_then(Value::as_str).unwrap_or("")),
                 row.get("commands").and_then(Value::as_u64).unwrap_or(0),
-                row.get("bytes_saved").and_then(Value::as_u64).unwrap_or(0),
+                row.get("bytes_saved").and_then(Value::as_i64).unwrap_or(0),
                 row.get("estimated_tokens_saved")
                     .and_then(Value::as_u64)
                     .unwrap_or(0),
@@ -7013,6 +7350,9 @@ fn inspect_image(path: &Path) -> Result<ImageReport> {
     let bytes =
         std::fs::read(path).with_context(|| format!("failed to read {}", path.display()))?;
     let (format, width, height) = image_dimensions(&bytes);
+    if width.is_none() || height.is_none() || width == Some(0) || height == Some(0) {
+        anyhow::bail!("invalid or unsupported image: {}", path.display());
+    }
     let recommendation = image_recommendation(bytes.len() as u64, width, height);
     Ok(ImageReport {
         path: path.display().to_string(),
@@ -7123,10 +7463,15 @@ fn encode_smaller_image(
 }
 
 fn image_dimensions(bytes: &[u8]) -> (String, Option<u32>, Option<u32>) {
-    if bytes.len() >= 24 && bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
-        let width = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
-        let height = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
-        return ("png".to_string(), Some(width), Some(height));
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        let reader =
+            image::io::Reader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Png);
+        return match reader.into_dimensions() {
+            Ok((width, height)) if width > 0 && height > 0 => {
+                ("png".to_string(), Some(width), Some(height))
+            }
+            _ => ("png".to_string(), None, None),
+        };
     }
     if bytes.len() >= 10 && bytes.starts_with(b"GIF") {
         let width = u16::from_le_bytes([bytes[6], bytes[7]]) as u32;
@@ -7633,7 +7978,7 @@ fn learn_history_evidence(exec_history: &Value) -> Vec<String> {
                 "{}: {} commands, {} bytes saved",
                 row.get("name").and_then(Value::as_str).unwrap_or("unknown"),
                 row.get("commands").and_then(Value::as_u64).unwrap_or(0),
-                row.get("bytes_saved").and_then(Value::as_u64).unwrap_or(0)
+                row.get("bytes_saved").and_then(Value::as_i64).unwrap_or(0)
             )
         })
         .collect()
@@ -8026,7 +8371,7 @@ For argv-style command calls:
 For a full shell line:
 
 ```bash
-.lm-resizer/hooks/rewrite.sh "cargo test && git status"
+.lm-resizer/hooks/rewrite.sh "cargo build && git status"
 ```
 
 If the helper returns a command beginning with `lm-resizer exec --`, run that
@@ -8034,7 +8379,7 @@ returned command instead of the original. If it returns the original command,
 run the original command.
 
 Useful target command families include `git`, `cargo`, `rg`/`grep`, listings,
-Terraform/OpenTofu, Docker/Podman, `tsc`, and `pytest`.
+Terraform/OpenTofu, Docker/Podman, and `tsc`.
 
 Do not use lm-resizer when stdout or stderr is redirected, piped (including `| tee`),
 captured by `$(...)` or backticks, fed by a here-document, or when the command is
@@ -8045,6 +8390,9 @@ interactive. `rewrite-shell` leaves those lines unchanged.
 
 const HOOK_BLOCK_START: &str = "<!-- LM-RESIZER:HOOKS:START -->";
 const HOOK_BLOCK_END: &str = "<!-- LM-RESIZER:HOOKS:END -->";
+const HOOK_CREATED_FILE: &str = "<!-- LM-RESIZER:HOOKS:CREATED-FILE -->";
+const HOOK_CREATED: &str = "<!-- LM-RESIZER:HOOKS:CREATED -->";
+const HOOK_EXISTING: &str = "<!-- LM-RESIZER:HOOKS:EXISTING -->";
 const LEARN_BLOCK_START: &str = "<!-- LM-RESIZER:LEARN:START -->";
 const LEARN_BLOCK_END: &str = "<!-- LM-RESIZER:LEARN:END -->";
 
@@ -8252,7 +8600,7 @@ fn hook_instruction_block() -> String {
 Before running noisy shell commands, ask the local helper how to rewrite them:
 
 ```bash
-.lm-resizer/hooks/rewrite.sh "cargo test && git status"
+.lm-resizer/hooks/rewrite.sh "cargo build && git status"
 ```
 
 If the helper returns a command beginning with `lm-resizer exec --`, run that
@@ -8260,7 +8608,7 @@ returned command instead of the original. If it returns the original command,
 run the original command.
 
 Use this for command families such as `git`, `cargo`, `rg`/`grep`, listings,
-Terraform/OpenTofu, package installs, Go, .NET, Python linters, JS test/build
+Terraform/OpenTofu, package installs, Go, .NET, Python linters, JS build
 tools, Docker/Podman, Kubernetes, and AWS CLI.
 
 {HOOK_BLOCK_END}
@@ -8320,7 +8668,8 @@ fn upsert_marked_block(path: &Path, block: &str) -> Result<()> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    let existing = if path.exists() {
+    let existed = path.exists();
+    let existing = if existed {
         std::fs::read_to_string(path)?
     } else {
         String::new()
@@ -8329,16 +8678,37 @@ fn upsert_marked_block(path: &Path, block: &str) -> Result<()> {
     if let Some(start) = existing.find(HOOK_BLOCK_START) {
         if let Some(end) = existing[start..].find(HOOK_BLOCK_END) {
             let end = start + end + HOOK_BLOCK_END.len();
-            next.replace_range(start..end, block.trim());
+            let old = &existing[start..end];
+            let marker = if old.contains(HOOK_CREATED) || old.contains(HOOK_CREATED_FILE) {
+                Some(HOOK_CREATED)
+            } else if old.contains(HOOK_EXISTING) {
+                Some(HOOK_EXISTING)
+            } else {
+                None
+            };
+            let replacement = if let Some(marker) = marker {
+                block.trim().replacen(
+                    HOOK_BLOCK_START,
+                    &format!("{HOOK_BLOCK_START}\n{marker}"),
+                    1,
+                )
+            } else {
+                block.trim().to_string()
+            };
+            next.replace_range(start..end, &replacement);
             std::fs::write(path, next)?;
             return Ok(());
         }
     }
-    next = next.trim_end().to_string();
-    if !next.is_empty() {
+    if existed {
         next.push_str("\n\n");
     }
-    next.push_str(block.trim());
+    let marker = if existed { HOOK_EXISTING } else { HOOK_CREATED };
+    next.push_str(&block.trim().replacen(
+        HOOK_BLOCK_START,
+        &format!("{HOOK_BLOCK_START}\n{marker}"),
+        1,
+    ));
     next.push('\n');
     std::fs::write(path, next)?;
     Ok(())
@@ -8349,10 +8719,45 @@ fn remove_marked_block(path: &Path) -> Result<bool> {
         return Ok(false);
     }
     let existing = std::fs::read_to_string(path)?;
+    if let Some(start) = existing.find(HOOK_BLOCK_START) {
+        if let Some(end_rel) = existing[start..].find(HOOK_BLOCK_END) {
+            let end = start + end_rel + HOOK_BLOCK_END.len();
+            let block = &existing[start..end];
+            if block.contains(HOOK_CREATED) || block.contains(HOOK_EXISTING) {
+                let prefix_end =
+                    if block.contains(HOOK_EXISTING) && existing[..start].ends_with("\n\n") {
+                        start - 2
+                    } else {
+                        start
+                    };
+                let suffix_start = if existing[end..].starts_with('\n') {
+                    end + 1
+                } else {
+                    end
+                };
+                let restored = format!("{}{}", &existing[..prefix_end], &existing[suffix_start..]);
+                if block.contains(HOOK_CREATED) && restored.is_empty() {
+                    std::fs::remove_file(path)?;
+                } else {
+                    std::fs::write(path, restored)?;
+                }
+                return Ok(true);
+            }
+        }
+    }
     let stripped = strip_marked_block(&existing);
     let removed = stripped != existing;
     if removed {
-        std::fs::write(path, stripped.trim_end().to_string() + "\n")?;
+        if stripped.trim().is_empty() && existing.contains(HOOK_CREATED_FILE) {
+            std::fs::remove_file(path)?;
+        } else {
+            let restored = if stripped.is_empty() {
+                String::new()
+            } else {
+                stripped.trim_end().to_string() + "\n"
+            };
+            std::fs::write(path, restored)?;
+        }
     }
     Ok(removed)
 }
@@ -9491,7 +9896,7 @@ fn mcp_tools() -> Value {
         },
         {
             "name": "lm_resizer_stats",
-            "description": "Return CCR store statistics.",
+            "description": "Return CCR store statistics and recorded activity (execution, retrieval and proxy history).",
             "inputSchema": { "type": "object", "properties": {} }
         }
     ])
@@ -9556,12 +9961,12 @@ fn handle_mcp_tool_call(id: Value, params: Value, store_path: &Path) -> Value {
         }
         "lm_resizer_stats" => {
             let store = open_store(Some(store_path.to_path_buf()))?;
-            Ok(json!({
-                "entries": store.len(), "empty": store.is_empty(),
-                "exec_history": summarize_exec_history()?,
-                "retrieval_feedback": summarize_retrieval_feedback()?,
-                "proxy_history": summarize_proxy_history()?,
-            }))
+            Ok(build_stats_report(
+                store.len(),
+                summarize_exec_history()?,
+                summarize_retrieval_feedback()?,
+                summarize_proxy_history()?,
+            ))
         }
         _ => Err(anyhow::anyhow!("unknown tool: {name}")),
     })();
@@ -9620,7 +10025,9 @@ fn install_mcp(
                 ClientConfig::Claude,
                 &project_dir,
             )?;
-            install_codex("global", &exe_path, store.clone())?;
+            if scope == "global" {
+                install_codex("global", &exe_path, store.clone())?;
+            }
             install_json_mcp(
                 scope,
                 &exe_path,
@@ -9628,7 +10035,12 @@ fn install_mcp(
                 ClientConfig::Cursor,
                 &project_dir,
             )?;
-            install_json_mcp(scope, &exe_path, store, ClientConfig::VsCode, &project_dir)
+            if scope == "global" {
+                println!("VS Code MCP config is project-scoped only: nothing to install globally");
+                Ok(())
+            } else {
+                install_json_mcp(scope, &exe_path, store, ClientConfig::VsCode, &project_dir)
+            }
         }
         other => {
             anyhow::bail!("unsupported client '{other}'. Use claude, codex, cursor, vscode, or all")
@@ -9637,7 +10049,7 @@ fn install_mcp(
 }
 
 /// Inverse d'[`install_mcp`] : retire la seule entrée `lm-resizer` (table `mcp_servers.lm_resizer`
-/// pour Codex) et garde le reste du fichier ; un fichier qui ne contient plus rien est supprimé.
+/// pour Codex) et garde le reste du fichier, même lorsque le JSON devient vide.
 fn uninstall_mcp(client: &str, scope: &str, project_dir: Option<PathBuf>) -> Result<()> {
     let project_dir = project_dir.unwrap_or(std::env::current_dir()?);
     // `all` : les deux portées. Codex n'a que la portée globale, VS Code que la portée projet.
@@ -9663,7 +10075,9 @@ fn uninstall_mcp(client: &str, scope: &str, project_dir: Option<PathBuf>) -> Res
         "vscode" | "vs-code" => uninstall_json_mcp(scope, ClientConfig::VsCode, &project_dir),
         "all" => {
             uninstall_json_mcp(scope, ClientConfig::Claude, &project_dir)?;
-            uninstall_codex()?;
+            if scope == "global" {
+                uninstall_codex()?;
+            }
             uninstall_json_mcp(scope, ClientConfig::Cursor, &project_dir)?;
             if scope == "global" {
                 println!("VS Code MCP config is project-scoped only: nothing to remove globally");
@@ -9680,15 +10094,15 @@ fn uninstall_mcp(client: &str, scope: &str, project_dir: Option<PathBuf>) -> Res
 
 fn uninstall_json_mcp(scope: &str, client: ClientConfig, project_dir: &Path) -> Result<()> {
     let config_path = client.path(scope, project_dir)?;
-    if !config_path.exists() {
-        println!(
-            "No {} MCP config at {}",
-            client.name(),
-            config_path.display()
-        );
+    let Some(target) =
+        SecureConfigTarget::open(&config_path, false, !matches!(client, ClientConfig::Claude))?
+    else {
         return Ok(());
-    }
-    let mut config: Value = serde_json::from_str(&std::fs::read_to_string(&config_path)?)
+    };
+    let Some(content) = target.read()? else {
+        return Ok(());
+    };
+    let mut config: Value = serde_json::from_str(&content)
         .with_context(|| format!("invalid JSON in {}", config_path.display()))?;
     let root_key = client.root_key();
     let removed = config
@@ -9713,14 +10127,9 @@ fn uninstall_json_mcp(scope: &str, client: ClientConfig, project_dir: &Path) -> 
             map.remove(root_key);
         }
     }
-    if config.as_object().is_some_and(serde_json::Map::is_empty) {
-        std::fs::remove_file(&config_path)?;
-        if let Some(parent) = config_path.parent().filter(|dir| dir != &project_dir) {
-            let _ = std::fs::remove_dir(parent);
-        }
-    } else {
-        std::fs::write(&config_path, serde_json::to_string_pretty(&config)?)?;
-    }
+    // Ownership is unknown, even when install originally created the file.
+    // Preserve it: it may be tracked or have been created by the user.
+    target.write(serde_json::to_string_pretty(&config)?.as_bytes())?;
     println!(
         "Removed {} MCP server from {}",
         client.name(),
@@ -9731,26 +10140,18 @@ fn uninstall_json_mcp(scope: &str, client: ClientConfig, project_dir: &Path) -> 
 
 fn uninstall_codex() -> Result<()> {
     let config_path = codex_home_dir()?.join("config.toml");
+    secure_config_target(&config_path)?;
     if !config_path.exists() {
         println!("No Codex MCP config at {}", config_path.display());
         return Ok(());
     }
     let existing = std::fs::read_to_string(&config_path)?;
-    if !existing
-        .lines()
-        .any(|line| line.trim() == "[mcp_servers.lm_resizer]")
-    {
-        println!("No lm-resizer MCP server in {}", config_path.display());
-        return Ok(());
-    }
-    let mut content = remove_toml_table(&existing, "mcp_servers.lm_resizer");
+    let mut content = remove_toml_table(&existing, "mcp_servers.lm_resizer")?;
     trim_blank_suffix(&mut content);
-    if content.trim().is_empty() {
-        std::fs::remove_file(&config_path)?;
-    } else {
+    if !content.trim().is_empty() {
         content.push('\n');
-        std::fs::write(&config_path, content)?;
     }
+    write_private_config_atomic(&config_path, content.as_bytes())?;
     println!("Removed Codex MCP server from {}", config_path.display());
     Ok(())
 }
@@ -9801,13 +10202,12 @@ fn install_json_mcp(
     project_dir: &Path,
 ) -> Result<()> {
     let config_path = client.path(scope, project_dir)?;
-    if let Some(parent) = config_path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let mut config: Value = if config_path.exists() {
-        serde_json::from_str(&std::fs::read_to_string(&config_path)?)?
-    } else {
-        json!({})
+    let target =
+        SecureConfigTarget::open(&config_path, true, !matches!(client, ClientConfig::Claude))?
+            .expect("created parent");
+    let mut config: Value = match target.read()? {
+        Some(content) => serde_json::from_str(&content)?,
+        None => json!({}),
     };
     let root_key = client.root_key();
     if config.get(root_key).is_none() {
@@ -9821,7 +10221,7 @@ fn install_json_mcp(
         server["type"] = json!("stdio");
     }
     config[root_key]["lm-resizer"] = server;
-    std::fs::write(&config_path, serde_json::to_string_pretty(&config)?)?;
+    target.write(serde_json::to_string_pretty(&config)?.as_bytes())?;
     println!(
         "Configured {} MCP server at {}",
         client.name(),
@@ -9836,15 +10236,16 @@ fn install_codex(scope: &str, exe_path: &str, store: Option<PathBuf>) -> Result<
     }
     let config_path = codex_home_dir()?.join("config.toml");
     if let Some(parent) = config_path.parent() {
-        std::fs::create_dir_all(parent)?;
+        create_private_dir_all(parent)?;
     }
+    secure_config_target(&config_path)?;
     let existing = if config_path.exists() {
         std::fs::read_to_string(&config_path)?
     } else {
         String::new()
     };
     let next = build_codex_mcp_config(&existing, exe_path, store)?;
-    std::fs::write(&config_path, next)?;
+    write_private_config_atomic(&config_path, next.as_bytes())?;
     println!("Configured Codex MCP server at {}", config_path.display());
     Ok(())
 }
@@ -9863,7 +10264,7 @@ fn build_codex_mcp_config(
     exe_path: &str,
     store: Option<PathBuf>,
 ) -> Result<String> {
-    let mut content = remove_toml_table(existing, "mcp_servers.lm_resizer");
+    let mut content = remove_toml_table(existing, "mcp_servers.lm_resizer")?;
     trim_blank_suffix(&mut content);
     if !content.is_empty() {
         content.push_str("\n\n");
@@ -9880,24 +10281,25 @@ fn build_codex_mcp_config(
     Ok(content)
 }
 
-fn remove_toml_table(existing: &str, table_name: &str) -> String {
-    let header = format!("[{table_name}]");
-    let mut out = Vec::new();
-    let mut skipping = false;
-    for line in existing.lines() {
-        let trimmed = line.trim();
-        if trimmed == header {
-            skipping = true;
-            continue;
+fn remove_toml_table(existing: &str, table_name: &str) -> Result<String> {
+    // Parse TOML rather than interpreting lines inside comments or multiline strings.
+    let mut doc = existing.parse::<toml_edit::DocumentMut>()?;
+    let mut parts = table_name.split('.').peekable();
+    let mut table: &mut dyn toml_edit::TableLike = doc.as_table_mut();
+    while let Some(part) = parts.next() {
+        if parts.peek().is_none() {
+            table.remove(part);
+            break;
         }
-        if skipping && trimmed.starts_with('[') && trimmed.ends_with(']') {
-            skipping = false;
-        }
-        if !skipping {
-            out.push(line);
-        }
+        let Some(child) = table
+            .get_mut(part)
+            .and_then(|item| item.as_table_like_mut())
+        else {
+            break;
+        };
+        table = child;
     }
-    out.join("\n")
+    Ok(doc.to_string())
 }
 
 fn trim_blank_suffix(content: &mut String) {
@@ -10247,6 +10649,7 @@ async fn run_http(
             state.clone(),
             require_local_host,
         ))
+        .layer(axum::extract::DefaultBodyLimit::max(PROXY_MAX_REQUEST_BODY_BYTES))
         .with_state(state);
 
     let listener = tokio::net::TcpListener::bind(bind).await?;
@@ -10279,7 +10682,7 @@ fn host_name(value: &str) -> &str {
     })
 }
 
-/// `Origin` désigne le proxy lui-même : `http`, port d'écoute, `localhost` ou l'adresse d'écoute
+/// `Origin` désigne le proxy lui-même : `http`, port et adresse d'écoute
 /// exacte. Une autre adresse de boucle locale sur le même port est un autre service (contre-revue
 /// du 21/10/2026) ; `null` (iframe sandboxée, fichier local) n'est jamais le proxy.
 fn is_own_origin(origin: &axum::http::HeaderValue, bind: SocketAddr) -> bool {
@@ -10297,10 +10700,8 @@ fn is_own_origin(origin: &axum::http::HeaderValue, bind: SocketAddr) -> bool {
                 .trim_start_matches('[')
                 .trim_end_matches(']')
                 .to_ascii_lowercase();
-            name == "localhost"
-                || name
-                    .parse::<std::net::IpAddr>()
-                    .is_ok_and(|ip| ip == bind.ip())
+            name.parse::<std::net::IpAddr>()
+                .is_ok_and(|ip| ip == bind.ip())
         })
 }
 
@@ -10390,12 +10791,12 @@ async fn http_retrieve(
 
 async fn http_stats(State(state): State<Arc<AppState>>) -> Result<Json<Value>, HttpError> {
     let store = open_store(Some(state.store_path.clone()))?;
-    Ok(Json(json!({
-        "entries": store.len(), "empty": store.is_empty(),
-        "exec_history": summarize_exec_history()?,
-        "retrieval_feedback": summarize_retrieval_feedback()?,
-        "proxy_history": summarize_proxy_history()?,
-    })))
+    Ok(Json(build_stats_report(
+        store.len(),
+        summarize_exec_history()?,
+        summarize_retrieval_feedback()?,
+        summarize_proxy_history()?,
+    )))
 }
 
 async fn http_dashboard(State(state): State<Arc<AppState>>) -> Result<Response, HttpError> {
@@ -10422,7 +10823,7 @@ fn dashboard_html(entries: usize, empty: bool, exec_history: &Value) -> String {
         .unwrap_or(0);
     let bytes_saved = exec_history
         .get("bytes_saved")
-        .and_then(Value::as_u64)
+        .and_then(Value::as_i64)
         .unwrap_or(0);
     let tokens_saved = exec_history
         .get("tokens_saved")
@@ -10431,6 +10832,14 @@ fn dashboard_html(entries: usize, empty: bool, exec_history: &Value) -> String {
     let legacy_estimate = exec_history
         .get("estimated_tokens_saved")
         .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let approximate_commands = exec_history
+        .get("approximate_commands")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let approximate_saved = exec_history
+        .get("approximate_tokens_saved")
+        .and_then(Value::as_i64)
         .unwrap_or(0);
     let unmeasured = exec_history
         .get("unmeasured_commands")
@@ -10462,6 +10871,7 @@ code{{background:#eef2f7;padding:2px 5px;border-radius:4px}}
 <div class="card"><div>Exec commands</div><div class="metric">{commands}</div></div>
 <div class="card"><div>Bytes saved</div><div class="metric">{bytes_saved}</div></div>
 <div class="card"><div>Tokens saved (tiktoken-rs/o200k_base; measured)</div><div class="metric">{tokens_saved}</div></div>
+<div class="card"><div>Approximate tokens saved (recorded estimates; {approximate_commands} commands)</div><div class="metric">{approximate_saved}</div></div>
 <div class="card"><div>Legacy estimated tokens saved (bytes / 4; {unmeasured} unmeasured commands)</div><div class="metric">{legacy_estimate}</div></div>
 </section>
 <p>JSON stats remain available at <code>/stats</code>.</p>
@@ -10477,7 +10887,7 @@ async fn http_openai_chat_completions(
     body: Bytes,
 ) -> Result<Response, HttpError> {
     let body = proxy_body_to_json(&headers, &body)?;
-    proxy_or_preview(state, "/v1/chat/completions", body).await
+    proxy_or_preview(state, "/v1/chat/completions", body, &headers).await
 }
 
 async fn http_openai_responses(
@@ -10486,7 +10896,7 @@ async fn http_openai_responses(
     body: Bytes,
 ) -> Result<Response, HttpError> {
     let body = proxy_body_to_json(&headers, &body)?;
-    proxy_or_preview(state, "/v1/responses", body).await
+    proxy_or_preview(state, "/v1/responses", body, &headers).await
 }
 
 async fn http_anthropic_messages(
@@ -10495,7 +10905,7 @@ async fn http_anthropic_messages(
     body: Bytes,
 ) -> Result<Response, HttpError> {
     let body = proxy_body_to_json(&headers, &body)?;
-    proxy_or_preview(state, "/v1/messages", body).await
+    proxy_or_preview(state, "/v1/messages", body, &headers).await
 }
 
 async fn http_provider_original_uri(
@@ -10509,8 +10919,11 @@ async fn http_provider_original_uri(
         .map(|part| part.as_str())
         .unwrap_or_else(|| uri.path());
     match proxy_body_to_json(&headers, &body) {
-        Ok(body) => proxy_or_preview(state, path, body).await,
-        Err(err) if !is_json_like_content_type(&headers) => {
+        Ok(body) => proxy_or_preview(state, path, body, &headers).await,
+        Err(err)
+            if err.downcast_ref::<ProxyBodyLimit>().is_none()
+                && !is_json_like_content_type(&headers) =>
+        {
             proxy_raw_or_preview(state, path, headers, body, err.to_string()).await
         }
         Err(err) => Err(HttpError(err)),
@@ -10539,22 +10952,20 @@ async fn proxy_or_preview(
     state: Arc<AppState>,
     path: &str,
     mut body: Value,
+    headers: &HeaderMap,
 ) -> Result<Response, HttpError> {
+    let auth_mode = lm_resizer_core::auth_mode::classify(headers);
     let stream_requested = body.get("stream").and_then(Value::as_bool).unwrap_or(false)
         || is_streaming_proxy_path(path);
     let store = open_store(Some(state.store_path.clone()))?;
     let mut stats = ProxyCompressionStats::default();
-    // Provider-aware live-zone compression for the JSON chat/messages/responses
-    // routes; fall back to the generic field-walk for everything else (Bedrock,
-    // Vertex, /model/:id/invoke, unknown routes) or when the dispatcher errors.
-    if !try_live_zone_compress(path, &mut body, store.as_ref(), &mut stats) {
-        let pipeline = build_pipeline();
-        compress_json_payload(&mut body, store.as_ref(), &pipeline, &mut stats)?;
+    if auth_mode == lm_resizer_core::auth_mode::AuthMode::Payg {
+        compress_proxy_json_payload(path, &mut body, store.as_ref(), &mut stats)?;
     }
     stats.provider_cache_policy = provider_cache_policy(state.provider).to_string();
 
     if let Some(upstream) = &state.upstream {
-        let url = format!("{}{}", upstream.trim_end_matches('/'), path);
+        let url = upstream_request_url(upstream, path)?;
         let payload = serde_json::to_vec(&body)?;
         let mut req = state
             .client
@@ -10611,8 +11022,13 @@ async fn proxy_or_preview(
         }
 
         let response_headers = response.headers().clone();
-        let response_bytes = response.bytes().await?;
-        let decoded_response = decode_http_body(&response_headers, &response_bytes)?;
+        let response_bytes = read_upstream_body_bounded(response).await?;
+        let decoded_response = decode_http_body_bounded(
+            &response_headers,
+            &response_bytes,
+            PROXY_MAX_UPSTREAM_BODY_BYTES,
+            true,
+        )?;
         let mut value = serde_json::from_slice::<Value>(&decoded_response)?;
         // The provider's own `usage` stays where it is, untouched; a copy goes
         // into our side record, clearly separated from any estimate.
@@ -10665,7 +11081,7 @@ async fn proxy_raw_or_preview(
     parse_error: String,
 ) -> Result<Response, HttpError> {
     if let Some(upstream) = &state.upstream {
-        let url = format!("{}{}", upstream.trim_end_matches('/'), path);
+        let url = upstream_request_url(upstream, path)?;
         let mut req = state.client.post(url.clone()).body(body.clone());
         if let Some(content_type) = headers.get(reqwest::header::CONTENT_TYPE) {
             req = req.header(reqwest::header::CONTENT_TYPE, content_type.clone());
@@ -10825,6 +11241,45 @@ async fn websocket_bridge(
     let _ = upstream_tx.close().await;
 }
 
+fn validate_upstream_path(path: &str) -> Result<()> {
+    let mut decoded = path.split('?').next().unwrap_or("").as_bytes().to_vec();
+    loop {
+        if decoded.contains(&b'\\')
+            || decoded
+                .split(|b| *b == b'/')
+                .any(|s| s == b".." || s == b".")
+        {
+            anyhow::bail!("upstream path traversal is not allowed");
+        }
+        let mut next = Vec::with_capacity(decoded.len());
+        let mut i = 0;
+        while i < decoded.len() {
+            if decoded[i] == b'%' && i + 2 < decoded.len() {
+                if let (Some(a), Some(b)) = (
+                    (decoded[i + 1] as char).to_digit(16),
+                    (decoded[i + 2] as char).to_digit(16),
+                ) {
+                    next.push((a * 16 + b) as u8);
+                    i += 3;
+                    continue;
+                }
+            }
+            next.push(decoded[i]);
+            i += 1;
+        }
+        if next == decoded {
+            break;
+        }
+        decoded = next;
+    }
+    Ok(())
+}
+
+fn upstream_request_url(upstream: &str, path: &str) -> Result<String> {
+    validate_upstream_path(path)?;
+    Ok(format!("{}{}", upstream.trim_end_matches('/'), path))
+}
+
 fn websocket_upstream_url(upstream: &str, path: &str) -> Result<String> {
     let mut base = upstream.trim_end_matches('/').to_string();
     if base.starts_with("http://") {
@@ -10834,7 +11289,7 @@ fn websocket_upstream_url(upstream: &str, path: &str) -> Result<String> {
     } else if !base.starts_with("ws://") && !base.starts_with("wss://") {
         anyhow::bail!("WebSocket upstream must start with http://, https://, ws://, or wss://");
     }
-    Ok(format!("{base}{path}"))
+    upstream_request_url(&base, path)
 }
 
 fn websocket_connect_request(
@@ -10920,29 +11375,61 @@ fn websocket_error_message(path: &str, error: &str) -> String {
     .to_string()
 }
 
+const PROXY_MAX_REQUEST_BODY_BYTES: usize = 64 * 1024 * 1024;
+const PROXY_MAX_UPSTREAM_BODY_BYTES: usize = 128 * 1024 * 1024;
+
+#[derive(Debug)]
+struct ProxyBodyLimit {
+    upstream: bool,
+}
+impl std::fmt::Display for ProxyBodyLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} body exceeds size limit",
+            if self.upstream { "upstream" } else { "request" }
+        )
+    }
+}
+impl std::error::Error for ProxyBodyLimit {}
+
 fn decode_http_body(headers: &HeaderMap, body: &[u8]) -> Result<Vec<u8>> {
-    let Some(encoding) = headers
+    decode_http_body_bounded(headers, body, PROXY_MAX_REQUEST_BODY_BYTES, false)
+}
+
+fn decode_http_body_bounded(
+    headers: &HeaderMap,
+    body: &[u8],
+    limit: usize,
+    upstream: bool,
+) -> Result<Vec<u8>> {
+    let encoding = headers
         .get(reqwest::header::CONTENT_ENCODING)
         .and_then(|value| value.to_str().ok())
-    else {
-        return Ok(body.to_vec());
-    };
-    match encoding.trim().to_ascii_lowercase().as_str() {
-        "" | "identity" => Ok(body.to_vec()),
-        "gzip" | "x-gzip" => {
-            let mut decoder = GzDecoder::new(body);
-            let mut decoded = Vec::new();
-            decoder.read_to_end(&mut decoded)?;
-            Ok(decoded)
-        }
-        "deflate" => {
-            let mut decoder = ZlibDecoder::new(body);
-            let mut decoded = Vec::new();
-            decoder.read_to_end(&mut decoded)?;
-            Ok(decoded)
-        }
+        .unwrap_or("identity");
+    let reader: Box<dyn Read + '_> = match encoding.trim().to_ascii_lowercase().as_str() {
+        "" | "identity" => Box::new(body),
+        "gzip" | "x-gzip" => Box::new(GzDecoder::new(body)),
+        "deflate" => Box::new(ZlibDecoder::new(body)),
         other => anyhow::bail!("unsupported content-encoding: {other}"),
+    };
+    let mut decoded = Vec::new();
+    reader.take(limit as u64 + 1).read_to_end(&mut decoded)?;
+    if decoded.len() > limit {
+        return Err(ProxyBodyLimit { upstream }.into());
     }
+    Ok(decoded)
+}
+
+async fn read_upstream_body_bounded(mut response: reqwest::Response) -> Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    while let Some(chunk) = response.chunk().await? {
+        if chunk.len() > PROXY_MAX_UPSTREAM_BODY_BYTES.saturating_sub(bytes.len()) {
+            return Err(ProxyBodyLimit { upstream: true }.into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
 }
 
 async fn apply_provider_auth(
@@ -11658,11 +12145,39 @@ fn provider_cache_policy(provider: ProviderKind) -> &'static str {
     }
 }
 
+/// Apply route-specific protection before any generic fallback. Responses'
+/// string input is the current prompt, not compressible tool output.
+fn compress_proxy_json_payload(
+    path: &str,
+    body: &mut Value,
+    store: &dyn CcrStore,
+    stats: &mut ProxyCompressionStats,
+) -> Result<()> {
+    let preserve_input =
+        path.ends_with("/v1/responses") && body.get("input").is_some_and(Value::is_string);
+    if preserve_input || !try_live_zone_compress_with_auth(path, body, store, stats, AuthMode::Payg)
+    {
+        let pipeline = build_pipeline();
+        compress_json_payload_with_policy(body, store, &pipeline, stats, preserve_input)?;
+    }
+    Ok(())
+}
+
 fn compress_json_payload(
     value: &mut Value,
     store: &dyn CcrStore,
     pipeline: &CompressionPipeline,
     stats: &mut ProxyCompressionStats,
+) -> Result<()> {
+    compress_json_payload_with_policy(value, store, pipeline, stats, false)
+}
+
+fn compress_json_payload_with_policy(
+    value: &mut Value,
+    store: &dyn CcrStore,
+    pipeline: &CompressionPipeline,
+    stats: &mut ProxyCompressionStats,
+    preserve_root_input: bool,
 ) -> Result<()> {
     match value {
         Value::Array(items) => {
@@ -11672,6 +12187,11 @@ fn compress_json_payload(
         }
         Value::Object(map) => {
             for (key, child) in map.iter_mut() {
+                // Arguments are executable data: preserve the whole subtree,
+                // including structured arguments with content/text children.
+                if key == "arguments" || (preserve_root_input && key == "input") {
+                    continue;
+                }
                 if should_compress_json_string(key) {
                     if let Value::String(text) = child {
                         stats.fields_seen += 1;
@@ -11705,11 +12225,22 @@ fn compress_json_payload(
 /// Returns `false` when the route has no live-zone dispatcher (Bedrock,
 /// Vertex, `/model/:id/invoke`, streaming, unknown) or the dispatcher errored,
 /// so the caller falls back to the generic field-walk compressor.
+#[cfg(test)]
 fn try_live_zone_compress(
     path: &str,
     body: &mut Value,
     store: &dyn CcrStore,
     stats: &mut ProxyCompressionStats,
+) -> bool {
+    try_live_zone_compress_with_auth(path, body, store, stats, AuthMode::Payg)
+}
+
+fn try_live_zone_compress_with_auth(
+    path: &str,
+    body: &mut Value,
+    store: &dyn CcrStore,
+    stats: &mut ProxyCompressionStats,
+    auth_mode: AuthMode,
 ) -> bool {
     let model = body
         .get("model")
@@ -11720,21 +12251,23 @@ fn try_live_zone_compress(
         Ok(bytes) => bytes,
         Err(_) => return false,
     };
-    // Auth-mode detection is not wired into the proxy yet (PR-F2); the
-    // dispatchers currently treat every request as `Payg`.
     let outcome = if path.ends_with("/v1/chat/completions") {
-        compress_openai_chat_live_zone(&original, AuthMode::Payg, &model)
-    } else if path.ends_with("/v1/responses") {
-        compress_openai_responses_live_zone(&original, AuthMode::Payg, &model)
-    } else if path.ends_with("/v1/messages") {
-        let frozen = compute_frozen_count(body);
-        compress_anthropic_live_zone_with_ccr(
+        lm_resizer_core::transforms::live_zone::compress_openai_chat_live_zone_with_ccr(
             &original,
-            frozen,
-            AuthMode::Payg,
+            auth_mode,
             &model,
             Some(store),
         )
+    } else if path.ends_with("/v1/responses") {
+        lm_resizer_core::transforms::live_zone::compress_openai_responses_live_zone_with_ccr(
+            &original,
+            auth_mode,
+            &model,
+            Some(store),
+        )
+    } else if path.ends_with("/v1/messages") {
+        let frozen = compute_frozen_count(body);
+        compress_anthropic_live_zone_with_ccr(&original, frozen, auth_mode, &model, Some(store))
     } else {
         return false;
     };
@@ -11813,11 +12346,13 @@ fn extract_ccr_keys(body: &str) -> Vec<String> {
     keys
 }
 
+/// JSON string fields whose text the generic proxy fallback may compress.
+/// `arguments` is deliberately absent: tool arguments are executable data.
+const COMPRESSIBLE_JSON_STRING_KEYS: [&str; 5] =
+    ["content", "text", "input", "output", "tool_output"];
+
 fn should_compress_json_string(key: &str) -> bool {
-    matches!(
-        key,
-        "content" | "text" | "input" | "output" | "tool_output" | "arguments"
-    )
+    COMPRESSIBLE_JSON_STRING_KEYS.contains(&key)
 }
 
 struct HttpError(anyhow::Error);
@@ -11833,7 +12368,11 @@ where
 
 impl axum::response::IntoResponse for HttpError {
     fn into_response(self) -> axum::response::Response {
-        let status = axum::http::StatusCode::BAD_REQUEST;
+        let status = match self.0.downcast_ref::<ProxyBodyLimit>() {
+            Some(ProxyBodyLimit { upstream: false }) => axum::http::StatusCode::PAYLOAD_TOO_LARGE,
+            Some(ProxyBodyLimit { upstream: true }) => axum::http::StatusCode::BAD_GATEWAY,
+            None => axum::http::StatusCode::BAD_REQUEST,
+        };
         let body = Json(json!({ "error": self.0.to_string() }));
         (status, body).into_response()
     }
@@ -12061,6 +12600,98 @@ command = "node"
         let output = filter_listing(&raw);
         assert!(output.contains("src/file-149.rs"));
         assert_eq!(output.lines().count(), 150);
+    }
+
+    fn proxy_integrity_fixture() -> String {
+        let rows: Vec<Value> = (0..100)
+            .map(|i| json!({"id": i, "status": "ok", "payload": " repeated   écho   ".repeat(8)}))
+            .collect();
+        serde_json::to_string_pretty(&rows).unwrap()
+    }
+
+    fn proxy_integrity_compress(path: &str, body: &mut Value) -> ProxyCompressionStats {
+        let store = InMemoryCcrStore::default();
+        let mut stats = ProxyCompressionStats::default();
+        compress_proxy_json_payload(path, body, &store, &mut stats).unwrap();
+        stats
+    }
+
+    #[test]
+    fn proxy_integrity_responses_string_preserves_input_and_compresses_output() {
+        let input = proxy_integrity_fixture();
+        let mut body = json!({"model": "gpt-4o", "input": input, "output": input});
+        let stats = proxy_integrity_compress("/v1/responses", &mut body);
+        assert!(
+            body["input"].as_str().unwrap().as_bytes() == input.as_bytes(),
+            "Responses input string was modified"
+        );
+        let after = body["output"].as_str().unwrap().len();
+        println!(
+            "Responses input preserved: {} bytes; output: {} -> {} bytes; saved: {}",
+            input.len(),
+            input.len(),
+            after,
+            stats.bytes_saved
+        );
+        assert!(after < input.len(), "other fields must still compress");
+        assert!(stats.bytes_saved > 0);
+    }
+
+    #[test]
+    fn proxy_integrity_arguments_are_never_compressed_in_generic_fallback() {
+        let arguments = proxy_integrity_fixture();
+        let structured = json!({"content": arguments, "nested": [{"text": arguments}]});
+        let mut body = json!({
+            "tool_calls": [{"function": {"name": "run", "arguments": arguments}}],
+            "arguments": arguments,
+            "nested": [{"arguments": structured}],
+            "output": arguments
+        });
+        let stats = proxy_integrity_compress("/model/test/invoke", &mut body);
+        assert!(!should_compress_json_string("arguments"));
+        for key in ["content", "text", "input", "output", "tool_output"] {
+            assert!(
+                should_compress_json_string(key),
+                "{key} must stay compressible"
+            );
+        }
+        for key in ["Content", "tool_outputs", "", "name", "function"] {
+            assert!(
+                !should_compress_json_string(key),
+                "{key} must not be compressed"
+            );
+        }
+        assert!(
+            body["tool_calls"][0]["function"]["arguments"]
+                .as_str()
+                .unwrap()
+                .as_bytes()
+                == arguments.as_bytes(),
+            "function.arguments was modified"
+        );
+        assert!(
+            body["arguments"] == arguments,
+            "top-level arguments was modified"
+        );
+        assert!(
+            body["nested"][0]["arguments"] == structured,
+            "structured arguments was modified"
+        );
+        assert!(serde_json::from_str::<Value>(body["arguments"].as_str().unwrap()).is_ok());
+        assert!(body["output"].as_str().unwrap().len() < arguments.len());
+        assert!(stats.bytes_saved > 0);
+    }
+
+    #[test]
+    fn proxy_integrity_responses_array_keeps_function_arguments() {
+        let arguments = proxy_integrity_fixture();
+        let mut body = json!({"model": "gpt-4o", "input": [
+            {"type": "function_call", "call_id": "c1", "name": "run", "arguments": arguments},
+            {"type": "function_call_output", "call_id": "c1", "output": arguments}
+        ]});
+        let stats = proxy_integrity_compress("/v1/responses", &mut body);
+        assert!(body["input"][0]["arguments"] == arguments);
+        assert!(stats.bytes_saved > 0);
     }
 
     #[test]
@@ -14596,6 +15227,44 @@ Successfully tagged localhost/app:latest\n";
     }
 
     #[test]
+    fn stats_activity_covers_each_source_without_changing_ccr_scope() {
+        for (entries, commands, retrievals, requests, has_activity) in [
+            (0, 0, 0, 0, false),
+            (1, 0, 0, 0, true),
+            (0, 17, 0, 0, true),
+            (0, 0, 1, 0, true),
+            (0, 0, 0, 1, true),
+        ] {
+            let report = build_stats_report(
+                entries,
+                json!({"commands": commands}),
+                json!({"retrievals": retrievals}),
+                json!({"requests": requests}),
+            );
+            assert_eq!(report["has_activity"], has_activity, "{report}");
+            assert_eq!(report["empty"], entries == 0);
+            assert_eq!(report["entries"], entries);
+            assert_eq!(report["entries_scope"], "ccr_store");
+        }
+    }
+
+    #[test]
+    fn approximate_history_is_labelled_separately_in_stats_views() {
+        let content = json!({"command":"cargo test", "tokenizer":"bytes/4",
+            "token_count_method":"approximate", "original_tokens":100,
+            "compressed_tokens":110, "bytes_saved":0})
+        .to_string();
+        let history = token_metrics::summarize_history(&content);
+        let markdown = format_stats_markdown(&json!({"exec_history": history}));
+        assert!(markdown.contains("recorded estimates, 1 commands"));
+        assert!(markdown.contains("legacy totals): -10"));
+        let html = dashboard_html(0, true, &history);
+        assert!(html.contains("recorded estimates; 1 commands"));
+        assert!(html.contains(">-10</div>"));
+        assert!(html.contains("0 unmeasured commands"));
+    }
+
+    #[test]
     fn stats_markdown_includes_exec_summary() {
         let report = json!({
             "entries": 2,
@@ -14621,9 +15290,11 @@ Successfully tagged localhost/app:latest\n";
 
     #[test]
     fn image_dimensions_reads_png_header() {
-        let mut png = b"\x89PNG\r\n\x1a\n00000000".to_vec();
-        png.extend_from_slice(&640u32.to_be_bytes());
-        png.extend_from_slice(&480u32.to_be_bytes());
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgb8(640, 480)
+            .write_to(&mut png, image::ImageOutputFormat::Png)
+            .unwrap();
+        let png = png.into_inner();
         let (format, width, height) = image_dimensions(&png);
         assert_eq!(format, "png");
         assert_eq!(width, Some(640));
@@ -14757,6 +15428,29 @@ Successfully tagged localhost/app:latest\n";
     }
 
     #[test]
+    fn legacy_created_hook_file_keeps_ownership_after_reinstallation() {
+        for reinstall in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("AGENTS.md");
+            let legacy = hook_instruction_block().replacen(
+                HOOK_BLOCK_START,
+                &format!("{HOOK_BLOCK_START}\n{HOOK_CREATED_FILE}"),
+                1,
+            );
+            std::fs::write(&path, legacy).unwrap();
+            if reinstall {
+                upsert_marked_block(&path, &hook_instruction_block()).unwrap();
+                upsert_marked_block(&path, &hook_instruction_block()).unwrap();
+            }
+            assert!(remove_marked_block(&path).unwrap());
+            assert!(
+                !path.exists(),
+                "legacy generated file remains, reinstall={reinstall}"
+            );
+        }
+    }
+
+    #[test]
     fn marked_hook_block_is_reversible() {
         let original = "# Project\n\nKeep this.\n";
         let block = hook_instruction_block();
@@ -14765,6 +15459,41 @@ Successfully tagged localhost/app:latest\n";
         assert!(content.contains(HOOK_BLOCK_START));
         let stripped = strip_marked_block(&content);
         assert_eq!(stripped, original.trim());
+    }
+
+    #[test]
+    fn hook_install_uninstall_restores_existing_bytes_or_removes_created_file() {
+        let dir = tempfile::tempdir().unwrap();
+        for original in [
+            None,
+            Some(""),
+            Some("text without newline"),
+            Some("text\n\n  \n"),
+        ] {
+            let path = dir.path().join("AGENTS.md");
+            if let Some(text) = original {
+                std::fs::write(&path, text).unwrap();
+            }
+            upsert_marked_block(&path, &hook_instruction_block()).unwrap();
+            upsert_marked_block(&path, &hook_instruction_block()).unwrap();
+            assert!(remove_marked_block(&path).unwrap());
+            match original {
+                Some(text) => assert_eq!(std::fs::read_to_string(&path).unwrap(), text),
+                None => assert!(!path.exists()),
+            }
+            if path.exists() {
+                std::fs::remove_file(path).unwrap();
+            }
+        }
+    }
+
+    #[test]
+    fn legacy_hook_without_ownership_marker_does_not_leave_one_byte() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("AGENTS.md");
+        std::fs::write(&path, hook_instruction_block()).unwrap();
+        assert!(remove_marked_block(&path).unwrap());
+        assert_eq!(std::fs::read(&path).unwrap(), b"");
     }
 
     #[test]
@@ -14799,6 +15528,35 @@ Successfully tagged localhost/app:latest\n";
         let output = command.output().unwrap();
         let text = String::from_utf8_lossy(&output.stdout);
         assert!(text.contains("http://127.0.0.1:8787/v1"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn configuration_reste_ancree_au_repertoire_controle() {
+        use std::os::unix::fs::symlink;
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("config");
+        let moved = temp.path().join("ancien");
+        let other = temp.path().join("autre");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::create_dir(&other).unwrap();
+        std::fs::write(dir.join("config.json"), "original").unwrap();
+        std::fs::write(other.join("config.json"), "substitution").unwrap();
+        let target = SecureConfigTarget::open(&dir.join("config.json"), false, true)
+            .unwrap()
+            .unwrap();
+        std::fs::rename(&dir, &moved).unwrap();
+        symlink(&other, &dir).unwrap();
+        assert_eq!(target.read().unwrap().unwrap(), "original");
+        target.write(b"modifie").unwrap();
+        assert_eq!(
+            std::fs::read_to_string(moved.join("config.json")).unwrap(),
+            "modifie"
+        );
+        assert_eq!(
+            std::fs::read_to_string(other.join("config.json")).unwrap(),
+            "substitution"
+        );
     }
 
     #[test]
@@ -15089,6 +15847,93 @@ Successfully tagged localhost/app:latest\n";
     }
 
     #[test]
+    fn audit_s06_upstream_prefix_cannot_be_escaped() {
+        for path in [
+            "/v1/../../admin",
+            "/v1/%2e%2e/admin",
+            "/v1/%252e%252e/admin",
+            "/v1/a%2f..%2fadmin",
+            "/v1/a%5c..%5cadmin",
+        ] {
+            assert!(upstream_request_url("https://example.test/llm/openai", path).is_err());
+            assert!(websocket_upstream_url("https://example.test/llm/openai", path).is_err());
+        }
+        assert_eq!(
+            upstream_request_url("https://example.test/llm/openai", "/v1/models?q=../safe")
+                .unwrap(),
+            "https://example.test/llm/openai/v1/models?q=../safe"
+        );
+    }
+
+    #[test]
+    fn audit_s06_localhost_is_a_different_origin() {
+        let bind = "127.0.0.1:8787".parse().unwrap();
+        assert!(!is_own_origin(
+            &"http://localhost:8787".parse().unwrap(),
+            bind
+        ));
+        assert!(is_own_origin(
+            &"http://127.0.0.1:8787".parse().unwrap(),
+            bind
+        ));
+    }
+
+    #[test]
+    fn audit_s04_preserve_commented_and_multiline_toml() {
+        let original = "model = \"gpt-5\"\n[mcp_servers.lm_resizer] # owned\ncommand = \"old\"\n[mcp_servers.lm_resizer.env]\nTOKEN = \"placeholder\"\n[mcp_servers.production] # keep\ncommand = \"prod-mcp\"\n";
+        let updated = build_codex_mcp_config(original, "lm-resizer", None).unwrap();
+        let parsed: toml::Value = updated.parse().expect("valid TOML");
+        assert_eq!(
+            parsed["mcp_servers"]["production"]["command"].as_str(),
+            Some("prod-mcp")
+        );
+        assert!(parsed["mcp_servers"]["lm_resizer"].get("env").is_none());
+    }
+
+    #[test]
+    fn audit_s03_decompression_is_bounded() {
+        use flate2::{write::GzEncoder, Compression};
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(&vec![b'A'; 65 * 1024 * 1024]).unwrap();
+        let compressed = encoder.finish().unwrap();
+        let mut headers = HeaderMap::new();
+        headers.insert("content-encoding", "gzip".parse().unwrap());
+        assert!(decode_http_body(&headers, &compressed).is_err());
+        use axum::response::IntoResponse;
+        let err = decode_http_body(&headers, &compressed).unwrap_err();
+        assert_eq!(
+            HttpError(err).into_response().status(),
+            axum::http::StatusCode::PAYLOAD_TOO_LARGE
+        );
+        for encoding in ["identity", "gzip", "deflate"] {
+            let data = b"12345";
+            let encoded = match encoding {
+                "gzip" => {
+                    let mut e = GzEncoder::new(Vec::new(), Compression::default());
+                    e.write_all(data).unwrap();
+                    e.finish().unwrap()
+                }
+                "deflate" => {
+                    let mut e = flate2::write::ZlibEncoder::new(Vec::new(), Compression::default());
+                    e.write_all(data).unwrap();
+                    e.finish().unwrap()
+                }
+                _ => data.to_vec(),
+            };
+            headers.insert("content-encoding", encoding.parse().unwrap());
+            assert_eq!(
+                decode_http_body_bounded(&headers, &encoded, 5, false).unwrap(),
+                data
+            );
+            let err = decode_http_body_bounded(&headers, &encoded, 4, true).unwrap_err();
+            assert_eq!(
+                HttpError(err).into_response().status(),
+                axum::http::StatusCode::BAD_GATEWAY
+            );
+        }
+    }
+
+    #[test]
     fn decode_http_body_rejects_unknown_encoding() {
         let mut headers = HeaderMap::new();
         headers.insert(
@@ -15312,20 +16157,69 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
     }
 
     #[test]
+    fn generated_hook_guidance_excludes_test_runners() {
+        for text in [hook_agent_rules(), hook_instruction_block()] {
+            assert!(text.contains("cargo build && git status"));
+            assert!(!text.contains("cargo test"));
+            assert!(!text.contains("pytest"));
+            assert!(!text.contains("JS test/build"));
+        }
+    }
+
+    #[test]
+    fn non_utf8_recovery_helper_appends_id_before_exec_size_guard() {
+        // This tests the helper only. exec can remove the trailer in its final size guard;
+        // tests/exec_streams.rs covers that complete path and JSON recovery.
+        let raw = "[non-UTF-8 capture: invalid bytes shown as \\xNN, not literal text; exact bytes in tee]\n\\xFF\n";
+        let mut output = raw.to_string();
+        append_recovery_instruction(&mut output, "[raw: 012345abcdef]", raw, true);
+        assert!(output.contains("[tee:012345abcdef] lm-resizer tee read 012345abcdef"));
+    }
+
+    #[test]
+    fn omitted_lines_show_recovery_or_fall_back_to_complete_output() {
+        let hint = "[raw: 012345abcdef]";
+        let trailer = "[tee:012345abcdef] lm-resizer tee read 012345abcdef\n";
+        let raw = format!(
+            "{}error: boom\n",
+            "first line of a long output\n".repeat(40)
+        );
+        let mut reduced =
+            "[FAIL] Command failed (exit code: 1)\n[+40 lines omitted]\nerror: boom\n".to_string();
+        show_recovery_for_omissions(&mut reduced, hint, &raw, 1, false);
+        assert!(reduced.ends_with(trailer), "{reduced}");
+        let again = reduced.clone();
+        show_recovery_for_omissions(&mut reduced, hint, &raw, 1, false);
+        assert_eq!(reduced, again);
+
+        let raw = "alpha\nerror: boom\n";
+        let mut tight =
+            "[FAIL] Command failed (exit code: 1)\n[+1 lines omitted]\nerror: boom\n".to_string();
+        show_recovery_for_omissions(&mut tight, hint, raw, 1, false);
+        assert_eq!(
+            tight,
+            format!("[FAIL] Command failed (exit code: 1)\n{raw}")
+        );
+        let mut tight = "[+1 lines omitted]\nerror: boom\n".to_string();
+        show_recovery_for_omissions(&mut tight, hint, raw, 0, false);
+        assert_eq!(tight, raw);
+    }
+
+    #[test]
     fn tee_trailer_only_spends_tokens_on_substantial_savings() {
         let hint = "[raw: 012345abcdef]";
         let raw = "word ".repeat(100);
         let mut small_gain = "word ".repeat(90);
         let before = small_gain.clone();
-        append_recovery_instruction(&mut small_gain, hint, &raw);
+        append_recovery_instruction(&mut small_gain, hint, &raw, false);
         assert_eq!(small_gain, before);
         let mut large_gain = "summary\n".to_string();
-        append_recovery_instruction(&mut large_gain, hint, &raw);
+        append_recovery_instruction(&mut large_gain, hint, &raw, false);
         assert!(large_gain.ends_with("[tee:012345abcdef] lm-resizer tee read 012345abcdef\n"));
         assert!(TokenCounts::measure(&raw, &large_gain).tokens_saved > 0);
         let mut expansion = "word ".repeat(120);
         let before = expansion.clone();
-        append_recovery_instruction(&mut expansion, hint, &raw);
+        append_recovery_instruction(&mut expansion, hint, &raw, false);
         assert_eq!(expansion, before);
     }
 
@@ -15353,14 +16247,23 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
             let path = entry.path();
             // The native CLI remains Rust-only. The optional Claude Code adapter
             // explicitly documents Python, independently of the CLI runtime.
-            // Keep this exception exact rather than admitting Python across plugins.
-            if path.starts_with(root.join("bench/real")) {
-                continue;
-            }
+            // Keep these exceptions exact: adapters and offline release checks are not runtime dependencies.
             if [
                 "plugins/claude-code/scripts/hook.py",
                 "plugins/claude-code/tests/test_hook.py",
                 "plugins/claude-code/tests/test_execution.py",
+                "scripts/check-doc-links.py",
+                "scripts/check-public-tree.py",
+                "scripts/demo.py",
+                "bench/public-checks/replay-failures.py",
+                "bench/public-checks/check_public_captures.py",
+                "bench/public-checks/reprise-doc-test.py",
+                "bench/public-checks/check_windows_contract.py",
+                "bench/public-checks/check_native_surface.py",
+                "bench/public-checks/check_source_similarity.py",
+                "bench/public-checks/test_source_similarity.py",
+                "bench/public-checks/ensure_oracle_source.py",
+                "bench/public-checks/test_check_public_captures.py",
             ]
             .iter()
             .any(|relative| path == root.join(relative))

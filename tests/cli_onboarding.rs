@@ -43,6 +43,18 @@ impl IsolatedCli {
 }
 
 #[test]
+fn first_help_shows_a_working_example_before_the_command_list() {
+    let output = IsolatedCli::new().run(&["--help"]);
+    assert!(output.status.success());
+    let help = String::from_utf8(output.stdout).unwrap();
+    #[cfg(windows)]
+    let example = "lm-resizer exec -- cmd.exe /d /c echo hello";
+    #[cfg(not(windows))]
+    let example = "lm-resizer exec -- echo hello";
+    assert!(help.find(example).unwrap() < help.find("Commands:").unwrap());
+}
+
+#[test]
 fn missing_input_has_no_rust_backtrace() {
     IsolatedCli::new().assert_readable_error(
         &["compress", "--input", "absent.log"],

@@ -25,13 +25,14 @@ function Invoke-Checked {
 Invoke-Checked "source install docs" { node scripts/test-source-install-docs.cjs }
 Invoke-Checked "release path flags" { node scripts/test-release-paths.cjs }
 Invoke-Checked "installer fallback" { node scripts/test-install-fallback.cjs }
+Invoke-Checked "public captures" { python bench/public-checks/check_public_captures.py }
 Invoke-Checked "cargo fmt --check" { cargo fmt --check }
 # `--workspace` is required to test all members since the root Cargo.toml doesn't define `default-members`.
 Invoke-Checked "cargo test --workspace --release" { cargo test --workspace --release }
 Invoke-Checked "cargo check --release" { cargo check --release }
 Invoke-Checked "cargo check --release --examples" { cargo check --release --examples }
 Invoke-Checked "cargo build --release" { cargo build --release }
-Invoke-Checked "Windows byte contracts" { python bench/real/check_windows_contract.py --binary target/release/lm-resizer.exe --output target/windows-contract.json }
+Invoke-Checked "Windows byte contracts" { python bench/public-checks/check_windows_contract.py --binary target/release/lm-resizer.exe --output target/windows-contract.json }
 Invoke-Checked "smoke-proxy-preview.ps1" {
   powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "smoke-proxy-preview.ps1")
 }

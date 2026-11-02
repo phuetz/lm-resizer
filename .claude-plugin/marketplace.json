@@ -5,7 +5,7 @@
     "name": "LM Resizer contributors",
     "url": "https://github.com/phuetz"
   },
-  "description": "Tools for AI coding agents by LM Resizer contributors: lm-resizer (context budget), Code Explorer (codebase knowledge graph), Code Buddy (agent).",
+  "description": "LM Resizer: local context compression for coding agents.",
   "plugins": [
     {
       "name": "lm-resizer",
@@ -24,28 +24,6 @@
         "mcp"
       ],
       "category": "productivity"
-    },
-    {
-      "name": "code-explorer",
-      "displayName": "Code Explorer",
-      "description": "Map the codebase first: symbols, callers, impact/blast radius, hotspots over a pre-indexed knowledge graph. Skill + MCP server.",
-      "source": {
-        "source": "url",
-        "url": "https://github.com/phuetz/code-explorer.git",
-        "ref": "main"
-      },
-      "version": "0.2.0",
-      "author": {
-        "name": "LM Resizer contributors"
-      },
-      "license": "BUSL-1.1",
-      "keywords": [
-        "code-intelligence",
-        "knowledge-graph",
-        "impact-analysis",
-        "mcp"
-      ],
-      "category": "development"
     }
   ]
 }

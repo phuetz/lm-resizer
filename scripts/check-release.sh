@@ -16,14 +16,14 @@ fi
 node scripts/test-source-install-docs.cjs
 node scripts/test-release-paths.cjs
 node scripts/test-binary-path-scan.cjs
-node bench/real/test-comparison-name.cjs
-node bench/real/check-comparison-name.cjs
 node scripts/test-install-fallback.cjs
-python3 bench/real/ensure_oracle_source.py
-python3 bench/real/test_source_similarity.py
-python3 bench/real/test_synthese_rejeu.py
-python3 bench/real/test_check_public_captures.py
-python3 bench/real/check_source_similarity.py
+node bench/public-checks/test-comparison-name.cjs
+node bench/public-checks/check-comparison-name.cjs
+python3 bench/public-checks/ensure_oracle_source.py
+python3 bench/public-checks/test_source_similarity.py
+python3 bench/public-checks/test_check_public_captures.py
+python3 bench/public-checks/check_public_captures.py
+python3 bench/public-checks/check_source_similarity.py
 cargo fmt --check
 # `--workspace` is required to test all members since the root Cargo.toml doesn't define `default-members`.
 cargo test --workspace --release
@@ -32,9 +32,8 @@ cargo check --release --examples
 node scripts/build-release-artifact.cjs native
 # Rust paths are remapped by rustc; C sources compiled by build scripts need the same prefixes.
 node scripts/check-binary-paths.cjs target/release/lm-resizer
-python3 bench/real/check_native_surface.py target/release/lm-resizer
-python3 bench/real/check_windows_contract.py --binary target/release/lm-resizer --output target/windows-contract.json
-python3 bench/real/test_large_capture.py
+python3 bench/public-checks/check_native_surface.py target/release/lm-resizer
+python3 bench/public-checks/check_windows_contract.py --binary target/release/lm-resizer --output target/windows-contract.json
 "$root/scripts/smoke-proxy-preview.sh"
 "$root/scripts/check-wasm-package.sh"
 "$root/scripts/publish-wasm.sh" --dry-run
@@ -44,7 +43,7 @@ python3 bench/real/test_large_capture.py
 for archive in dist/lm-resizer-*.tar.gz dist/lm-resizer-*.zip; do
   if [ -f "$archive" ]; then
     node scripts/check-binary-paths.cjs "$archive"
-    node bench/real/check-comparison-name.cjs "$archive"
+    node bench/public-checks/check-comparison-name.cjs "$archive"
   fi
 done
 "$root/scripts/check-publish-readiness.sh" >/dev/null

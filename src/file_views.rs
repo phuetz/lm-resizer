@@ -73,7 +73,22 @@ pub fn search(raw: &str) -> String {
         })
         .collect();
     match parsed {
-        Some(records) if !records.is_empty() => grouped_page(records, true),
+        Some(records) if !records.is_empty() => {
+            let count = records.len();
+            let view = grouped_page(records, true);
+            if count < 3 {
+                return view;
+            }
+            let (view, restored) =
+                lm_resizer_core::transforms::diagnostic_gate::reinject_lost_failure_lines(
+                    raw, &view,
+                );
+            if restored == 0 || view.len() < raw.len() {
+                view
+            } else {
+                raw.into()
+            }
+        }
         _ => raw.into(),
     }
 }

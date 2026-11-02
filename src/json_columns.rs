@@ -1112,14 +1112,13 @@ mod tests {
     #[test]
     fn corpus_tables_restore_bytes_and_keep_every_probe() {
         let manifest: Value =
-            serde_json::from_str(&fixture("bench/headroom-2026-10-19/corpus/manifest.json"))
-                .unwrap();
+            serde_json::from_str(&fixture("fixtures/json-synthetic/manifest.json")).unwrap();
         for case in manifest.as_array().unwrap() {
             let id = case["id"].as_str().unwrap();
             if !id.starts_with("json-") {
                 continue;
             }
-            let raw = fixture(&format!("bench/headroom-2026-10-19/corpus/{id}.txt"));
+            let raw = fixture(&format!("fixtures/json-synthetic/{id}.txt"));
             let view = assert_restores(&raw);
             // Les deux tableaux sont écrits avec un retrait de deux espaces : la vue redonne
             // même les octets, sans passer par l'archive.

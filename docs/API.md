@@ -71,6 +71,21 @@ for key in &report.cache_keys {
 
 The full runnable sample is [`examples/persistent_store.rs`](../examples/persistent_store.rs).
 
+## HTTP compression request
+
+Start `lm-resizer serve --bind 127.0.0.1:8787`, then send JSON to
+`POST /compress` with a required string `content` and an optional string `query`
+(default: empty). For example:
+
+```bash
+curl -sS http://127.0.0.1:8787/compress \
+  -H 'Content-Type: application/json' \
+  -d '{"content":"example tool output", "query":""}'
+```
+
+The response is a JSON compression report. `text` is not a substitute for
+`content`; requests missing `content` are rejected.
+
 ## Proxy Embedding Smoke Test
 
 The HTTP/proxy surface is owned by the `lm-resizer` binary. Use the release

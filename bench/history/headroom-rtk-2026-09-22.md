@@ -32,6 +32,6 @@ Mistral Vibe : intégration locale des PR #15 à #17. Codex : intégration de #1
 
 ## Reproduire la mesure
 
-Voir [MESURE-AB-SORTIE.md](MESURE-AB-SORTIE.md). La conservation d'un indicateur `quality_pass` dans une capture ne prouve pas à elle seule la fidélité : documenter le critère employé, les échecs, le modèle et le corpus. Les compteurs d'entrée ne sont pas une estimation de la facture, notamment avec cache fournisseur.
+Voir [MESURE-AB-SORTIE.md](../../docs/MESURE-AB-SORTIE.md). La conservation d'un indicateur `quality_pass` dans une capture ne prouve pas à elle seule la fidélité : documenter le critère employé, les échecs, le modèle et le corpus. Les compteurs d'entrée ne sont pas une estimation de la facture, notamment avec cache fournisseur.
 
 Documentation concurrente consultée le 22/09/2026 : [Headroom](https://github.com/headroomlabs-ai/headroom/blob/main/README.md), [RTK](https://github.com/rtk-ai/rtk/blob/develop/docs/guide/index.md). Leurs taux annoncés n'ont pas été reproduits ici.
