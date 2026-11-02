@@ -45,6 +45,42 @@ Sous Windows, utilisez `python` et `target/debug/lm-resizer.exe`. Le script util
 
 Mesure avec la commande ci-dessus : **36751 → 2700 octets**, **12735 → 1340 jetons**, `tiktoken-rs/o200k_base`, `token_count_method: exact`. La récupération est identique octet pour octet ; l'échec retourne **7**. Ces chiffres valent uniquement pour cette capture, pas pour des projets arbitraires ni pour une facture API.
 
+## Voyez le résultat
+
+`tool-output` traite une sortie déjà capturée par un hôte (`exec` lance la commande et applique la même vue). Un tableau JSON d'objets devient une table, et l'original exact reste à une commande. Depuis un clone de ce dépôt, rejouez cette capture fournie, les huit derniers tags de `serde-rs/json` lus par l'API publique de GitHub (3 731 octets) :
+
+~~~console
+$ lm-resizer tool-output --command 'curl -s https://api.github.com/repos/serde-rs/json/tags?per_page=8' --input fixtures/json-real/github-tags.json
+[lm-resizer compact JSON v1: same data as the JSON output (3731 bytes), not its bytes; exact original: lm-resizer tee read e66f04e5ad57. Tables: each row gives the "# rows" cells, then key=value where it differs from "# default"; ~ = key absent. a.b = key b inside object a. "# prefix" columns omit that prefix.]
+# columns: name zipball_url tarball_url commit.sha commit.url node_id
+# objects: commit
+# prefix: zipball_url=https://api.github.com/repos/serde-rs/json/zipball/refs/tags/ tarball_url=https://api.github.com/repos/serde-rs/json/tarball/refs/tags/ commit.url=https://api.github.com/repos/serde-rs/json/commits/
+# rows: name zipball_url tarball_url commit.sha commit.url node_id
+v1.0.154 v1.0.154 v1.0.154 20572a6d066958542d79cdd6cf1a7cd9f0c8e1f8 20572a6d066958542d79cdd6cf1a7cd9f0c8e1f8 MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTU0
+v1.0.153 v1.0.153 v1.0.153 4b2d7264cef72ef297058ef7d731e7d77574cf3e 4b2d7264cef72ef297058ef7d731e7d77574cf3e MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTUz
+v1.0.152 v1.0.152 v1.0.152 c9f1e3b0216328591262889d9a1c2771f3dd5fff c9f1e3b0216328591262889d9a1c2771f3dd5fff MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTUy
+v1.0.151 v1.0.151 v1.0.151 de8500740cdcabffb9734f503e4889def823cf10 de8500740cdcabffb9734f503e4889def823cf10 MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTUx
+v1.0.150 v1.0.150 v1.0.150 a1ae73ac6a6940a4a57c673aebaa13ed4dfe3e8c a1ae73ac6a6940a4a57c673aebaa13ed4dfe3e8c MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTUw
+v1.0.149 v1.0.149 v1.0.149 4f6dbfac79647d032b0997b5ab73022340c6dab7 4f6dbfac79647d032b0997b5ab73022340c6dab7 MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTQ5
+v1.0.148 v1.0.148 v1.0.148 8b291c4c5620476d6834c69fbfb24d13a24d4596 8b291c4c5620476d6834c69fbfb24d13a24d4596 MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTQ4
+v1.0.147 v1.0.147 v1.0.147 62d6e8d6158ccc1608fb57d9a8a73cc8d15f5b2a 62d6e8d6158ccc1608fb57d9a8a73cc8d15f5b2a MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTQ3
+~~~
+
+Le JSON compte **1585** jetons d'origine et **967** dans la vue, en-tête compris. La vue porte les mêmes données, pas les mêmes octets : `lm-resizer tee read e66f04e5ad57` rend l'original octet pour octet (`lm-resizer tee read e66f04e5ad57 | cmp - fixtures/json-real/github-tags.json` n'affiche rien).
+
+Les lanceurs de tests sont le cas inverse. Depuis la 0.2.7, ils sortent bruts, succès comme échec, car un test peut imprimer n'importe quoi (un `git log` relayé, un avertissement de sécurité) qu'un résumé cacherait. Captures fournies, rejouées avec le binaire 0.2.7 et `o200k_base` :
+
+| Capture | `--command`, `--exit-code` | Origine | Sortie | Pourquoi |
+|---|---|---:|---:|---|
+| `fixtures/json-real/github-tags.json` | `curl -s https://api.github.com/repos/serde-rs/json/tags?per_page=8`, `0` | 1585 | 967 | table JSON, original dans tee |
+| `fixtures/json-real/cargo-metadata.json` | `cargo metadata --format-version 1 --no-deps`, `0` | 9075 | 3322 | table JSON, original dans tee |
+| `bench/corpus/cargo_fail.txt` | `cargo test`, `101` | 792 | 792 | lanceur de tests : brut, même en échec |
+| `bench/corpus/cargo_ok.txt` | `cargo test`, `0` | 837 | 837 | lanceur de tests : brut |
+| `bench/corpus/pytest_ok.txt` | `pytest`, `0` | 937 | 937 | lanceur de tests : brut |
+| `bench/corpus/git_log.txt` | `git log`, `0` | 2320 | 2320 | `git log` n'est réduit que par `exec`, en appel direct simple |
+
+Reproduisez une ligne avec `lm-resizer tool-output --command '<command>' --exit-code <code> --input <file> --json` : le JSON donne `original_tokens`, `compressed_tokens` et `tokens_saved` avec `token_count_method: "exact"`. `--exit-code N` déclare le statut réel du producteur ; le texte n'est jamais utilisé pour le deviner. `tests/readme_example.rs` rejoue l'exemple et chaque ligne de ce tableau.
+
 ## Utilisation
 
 ~~~bash

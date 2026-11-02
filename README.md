@@ -45,6 +45,42 @@ On Windows, use `python` and `target/debug/lm-resizer.exe`. The script uses an i
 
 Measured with the command above: **36751 → 2700 bytes**, **12735 → 1340 tokens**, `tiktoken-rs/o200k_base`, `token_count_method: exact`. Recovery is byte-for-byte identical; the failure returns **7**. These numbers apply only to this fixture, not to arbitrary projects or API bills.
 
+## See it work
+
+`tool-output` processes output that a host already captured (`exec` runs the command and applies the same view). A JSON array of objects becomes a table, and the exact original stays one command away. From a clone of this repository, replay this bundled capture, the last eight tags of `serde-rs/json` from the public GitHub API (3731 bytes):
+
+~~~console
+$ lm-resizer tool-output --command 'curl -s https://api.github.com/repos/serde-rs/json/tags?per_page=8' --input fixtures/json-real/github-tags.json
+[lm-resizer compact JSON v1: same data as the JSON output (3731 bytes), not its bytes; exact original: lm-resizer tee read e66f04e5ad57. Tables: each row gives the "# rows" cells, then key=value where it differs from "# default"; ~ = key absent. a.b = key b inside object a. "# prefix" columns omit that prefix.]
+# columns: name zipball_url tarball_url commit.sha commit.url node_id
+# objects: commit
+# prefix: zipball_url=https://api.github.com/repos/serde-rs/json/zipball/refs/tags/ tarball_url=https://api.github.com/repos/serde-rs/json/tarball/refs/tags/ commit.url=https://api.github.com/repos/serde-rs/json/commits/
+# rows: name zipball_url tarball_url commit.sha commit.url node_id
+v1.0.154 v1.0.154 v1.0.154 20572a6d066958542d79cdd6cf1a7cd9f0c8e1f8 20572a6d066958542d79cdd6cf1a7cd9f0c8e1f8 MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTU0
+v1.0.153 v1.0.153 v1.0.153 4b2d7264cef72ef297058ef7d731e7d77574cf3e 4b2d7264cef72ef297058ef7d731e7d77574cf3e MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTUz
+v1.0.152 v1.0.152 v1.0.152 c9f1e3b0216328591262889d9a1c2771f3dd5fff c9f1e3b0216328591262889d9a1c2771f3dd5fff MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTUy
+v1.0.151 v1.0.151 v1.0.151 de8500740cdcabffb9734f503e4889def823cf10 de8500740cdcabffb9734f503e4889def823cf10 MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTUx
+v1.0.150 v1.0.150 v1.0.150 a1ae73ac6a6940a4a57c673aebaa13ed4dfe3e8c a1ae73ac6a6940a4a57c673aebaa13ed4dfe3e8c MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTUw
+v1.0.149 v1.0.149 v1.0.149 4f6dbfac79647d032b0997b5ab73022340c6dab7 4f6dbfac79647d032b0997b5ab73022340c6dab7 MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTQ5
+v1.0.148 v1.0.148 v1.0.148 8b291c4c5620476d6834c69fbfb24d13a24d4596 8b291c4c5620476d6834c69fbfb24d13a24d4596 MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTQ4
+v1.0.147 v1.0.147 v1.0.147 62d6e8d6158ccc1608fb57d9a8a73cc8d15f5b2a 62d6e8d6158ccc1608fb57d9a8a73cc8d15f5b2a MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTQ3
+~~~
+
+The JSON reports **1585** original tokens and **967** in the view, header included. The view holds the same data, not the same bytes: `lm-resizer tee read e66f04e5ad57` returns the original byte for byte (`lm-resizer tee read e66f04e5ad57 | cmp - fixtures/json-real/github-tags.json` prints nothing).
+
+Test runners are the opposite case. Since 0.2.7 they come back raw, on success and on failure, because a test can print anything (a relayed `git log`, a security warning) that a summary would hide. Bundled captures, replayed with the 0.2.7 binary and `o200k_base`:
+
+| Capture | `--command`, `--exit-code` | Original | Output | Why |
+|---|---|---:|---:|---|
+| `fixtures/json-real/github-tags.json` | `curl -s https://api.github.com/repos/serde-rs/json/tags?per_page=8`, `0` | 1585 | 967 | JSON table, original in tee |
+| `fixtures/json-real/cargo-metadata.json` | `cargo metadata --format-version 1 --no-deps`, `0` | 9075 | 3322 | JSON table, original in tee |
+| `bench/corpus/cargo_fail.txt` | `cargo test`, `101` | 792 | 792 | test runner: raw, even when it fails |
+| `bench/corpus/cargo_ok.txt` | `cargo test`, `0` | 837 | 837 | test runner: raw |
+| `bench/corpus/pytest_ok.txt` | `pytest`, `0` | 937 | 937 | test runner: raw |
+| `bench/corpus/git_log.txt` | `git log`, `0` | 2320 | 2320 | `git log` is shortened only by `exec` in a simple direct call |
+
+Reproduce any row with `lm-resizer tool-output --command '<command>' --exit-code <code> --input <file> --json`: the JSON reports `original_tokens`, `compressed_tokens` and `tokens_saved` with `token_count_method: "exact"`. `--exit-code N` declares the producer's actual status; the text is never used to guess it. `tests/readme_example.rs` replays the example and every row of this table.
+
 ## Use it
 
 ~~~bash
