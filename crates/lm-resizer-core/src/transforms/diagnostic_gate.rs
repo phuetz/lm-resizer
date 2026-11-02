@@ -17,7 +17,7 @@ use std::sync::LazyLock;
 /// Lines that report a failure.
 pub static FAILURE_SIGNAL: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r"(?i)##\[error\]|\berror\b|\bfail(ed|ures?|s)?\b|\bFAIL\b|✘|✗|×|\b\w*exception\b|panic|traceback|\bassertion\b|\b(expected|actual|received)\b|:line\s+[0-9]+|\bvalues differ\b|\bdiff(erence)?\b|exit code [1-9]|timed? ?out|\b\w*error\b|(?m)^\s*(E\s+|assert\b)|called .*unwrap\(\)|(?m)^\s*[\w./\\-]+\.[[:alpha:]]\w*:\d+(:\d+)?|(?:\bat\s+|❯\s+).+:\d+(:\d+)?|\breturned a non-zero code\b|\bcancell?ed\b|npm ERR!",
+        r"(?i)##\[error\]|\berror\b|\bfail(ed|ures?|s)?\b|\bFAIL\b|✘|✗|×|\b\w*exception\b|panic|traceback|\bassertion\b|\b(expected|actual|received)\b|:line\s+[0-9]+|\bvalues differ\b|\bdiff(erence)?\b|exit code [1-9]|timed? ?out|\b\w*error\b|(?m)^\s*(E\s+|assert\b)|called .*unwrap\(\)|(?m)^\s*[\w./\\-]+\.[[:alpha:]]\w*:\d+(:\d+)?|(?:\bat\s+|❯\s+).+:\d+(:\d+)?|\breturned a non-zero code\b|\bcancell?ed\b|(?m)^[ \t]*terminated[ \t]*$|npm ERR!",
     )
     .expect("valid failure regex")
 });
@@ -209,6 +209,15 @@ pub fn reinject_lost_failure_lines(original: &str, compressed: &str) -> (String,
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn terminated_process_is_a_failure_signal() {
+        assert_eq!(
+            super::lost_failure_lines("progress\nTerminated\nprogress\n", "progress\n"),
+            vec!["Terminated"]
+        );
+        assert!(super::lost_failure_lines("Terminated connection normally\n", "").is_empty());
+    }
+
     #[test]
     fn grep_binary_notice_is_not_a_failure_but_real_exception_is() {
         let raw = "src/a.py:1:async def a\nsrc/a.py:2:async def b\ngrep: pkg/__pycache__/exceptions.cpython-311.pyc: binary file matches\n";

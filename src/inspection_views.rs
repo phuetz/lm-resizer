@@ -417,6 +417,7 @@ fn diagnostic_marker(line: &str) -> bool {
             ^\s*(?:
                 (?:[\w.-]+\s+)?(?:err!|warn!|error:|warning:|fatal:|panic:|note:|hint:|help:|caused\s+by:|reason:)
                 |(?:segmentation\s+fault|bus\s+error|illegal\s+instruction|floating\s+point\s+exception|aborted|core\s+dumped|killed)(?:\s|\(|$)
+                |terminated[ \t]*$
                 |(?:signal\s+\d+|signal\s+[a-z][\w-]*)(?:\s|$)
                 |goroutine\s+\d+\s+\[[^]]+\]:
             )
@@ -889,6 +890,17 @@ mod tests {
             }
         }
     }
+    #[test]
+    fn terminated_process_is_kept_between_distant_diagnostics() {
+        let noise = "progress step\n".repeat(30);
+        let raw = format!("error: first\n{noise}Terminated\n{noise}error: last\n");
+        for mode in [Mode::Errors, Mode::Tests, Mode::Summary] {
+            let view = summarize(mode, &raw, 143);
+            assert!(view.lines().any(|line| line == "Terminated"), "{view}");
+        }
+        assert!(!super::diagnostic_marker("Terminated connection normally"));
+    }
+
     /// Sortie réelle d'AVA (recette du 08/10/2026) : un test en échec.
     const AVA_FAILURE: &str = include_str!("../tests/fixtures/ava_failure.txt");
 
