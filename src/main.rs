@@ -16256,6 +16256,7 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
                 "scripts/check-public-tree.py",
                 "scripts/demo.py",
                 "bench/public-checks/replay-failures.py",
+                "tests/corpus_failures/rejouer.py",
                 "bench/public-checks/check_public_captures.py",
                 "bench/public-checks/reprise-doc-test.py",
                 "bench/public-checks/check_windows_contract.py",

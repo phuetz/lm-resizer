@@ -98,11 +98,19 @@ Read an identifier from the output, the JSON `tee_hint`, or `tee list`, then run
 
 Default capture uses a shared pipe. Separate-stream modes (`--stream`, `--raw-on-failure`) preserve each stream's bytes and order but cannot guarantee chronology between streams. For a short failure, the displayed body stays raw and the process exit code remains unchanged. JSON carries provenance in `streams`; streaming mode does not repeat output already displayed. The archive contains only producer bytes.
 
+`exec` archives output until EOF, without a 10 MiB cap. With separate streams, blocks are archived in drainage order: a block can land in the middle of a long line from the other stream. The view may add a `[stderr]` boundary and an ordering annotation; these additions are absent from tee. The `streams.layout` field describes text before filtering, which may differ from the final view.
+
+For an archived non-UTF-8 capture, `err`, `test`, `summary` and `observe` show the `[tee:<id>]` hint. The final no-growth check in `exec` can omit that hint when the view reaches the size of the displayable original; the non-UTF-8 notice remains, and the identifier is still available in `tee_hint` and `tee list`. An explicit view that omits lines also shows the hint; other views show it when savings allow.
+
+`tee list` sorts archives by descending UTC modification time. Since archives are content-addressed, their timestamp may differ from the latest command’s time.
+
 CCR means Compress-Cache-Retrieve: a separate content store addressed by keys, with a default lifetime of **30 minutes**. Tee archives have their own retention policy; see [recovery](docs/CLI-REFERENCE.md).
 
 ## Integrations and limits
 
 Start with the CLI. MCP exposes tools to a compatible client; `install-hooks` writes agent guidance; `init-native-hooks` installs optional automatic hooks. See [agent integrations](docs/CLAUDE_CODEX.md) and [security](SECURITY.md), including permission rules for wrapped commands. These integrations write configuration only when requested.
+
+`install --client all --scope project` configures project clients and leaves global Codex configuration untouched. Gemini CLI uses `init --client gemini --project-dir .`. Hooks can rewrite commands: a permission rule for an original command must also cover its `lm-resizer exec -- …` form. Lines containing pipes, redirects or `&&` remain raw; see [hook permissions and limits](docs/CLAUDE_CODEX.md). The [release guide](docs/RELEASE.md) and [additional hooks](docs/AGENT_HOOKS.md) cover these uses.
 
 Recognized test runners return their complete body on success and failure. Explicit `err`, `test` and `summary` views can omit lines; inspect the archive when complete evidence matters. Diagnostic recognition is heuristic and cannot recognize every possible failure message. Short or irregular output may not shrink. `bytes_saved` and `tokens_saved` are signed, so growth is visible.
 

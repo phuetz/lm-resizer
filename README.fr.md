@@ -92,17 +92,27 @@ lm-resizer tee list
 
 Sous Windows, la première commande est `lm-resizer exec -- cmd.exe /d /c echo hello`. Les programmes enveloppés doivent être installés. Un programme absent retourne **127**. `exec` lance une commande ; `tool-output --command` décrit une sortie déjà capturée et ne lance pas cette commande.
 
+<a id="recover-the-exact-output"></a>
+
 ## Récupérer la sortie exacte
 
 Prenez un identifiant dans la sortie, dans le champ JSON `tee_hint` ou dans `tee list`, puis lancez `lm-resizer tee read <id>`. Un rappel JSON ressemble à `[raw: 5891b5b522d5]` ; les archives portent l'extension `.log`. `lm-resizer --version` affiche `lm-resizer 0.2.7`.
 
 La capture par défaut utilise un tube commun. Les modes à flux séparés (`--stream`, `--raw-on-failure`) conservent les octets et l'ordre de chaque flux, sans garantir la chronologie entre eux. Pour un échec court, le corps affiché reste brut et le code de sortie du processus reste inchangé. Le JSON décrit la provenance dans `streams` ; le mode flux ne répète pas la sortie déjà affichée. L'archive ne contient que les octets du producteur.
 
+`exec` archive la sortie jusqu’à EOF, sans plafond de 10 Mio. En modes à flux séparés, les blocs sont archivés dans l’ordre de leur drainage : un bloc peut tomber au milieu d’une longue ligne de l’autre flux. La vue peut ajouter une frontière `[stderr]` et une annotation sur cet ordre ; ces ajouts ne font pas partie du tee. Le champ `streams.layout` décrit le texte avant filtrage, pas forcément la vue finale.
+
+Pour une capture non UTF-8 archivée, les vues `err`, `test`, `summary` et `observe` affichent le rappel `[tee:<id>]`. Le contrôle final de non-croissance d’`exec` peut omettre ce rappel si la vue atteint la taille de l’original affichable ; la notice non UTF-8 reste visible et l’identifiant reste dans `tee_hint` et `tee list`. Une vue explicite qui omet des lignes affiche aussi le rappel ; les autres vues l’affichent lorsque le gain le permet.
+
+`tee list` trie les archives par date de modification UTC décroissante. Une archive étant identifiée par son contenu, sa date n’est pas forcément celle de la dernière commande.
+
 CCR signifie Compress-Cache-Retrieve : un stockage de contenu séparé, adressé par clés, avec une durée de vie par défaut de **30 minutes**. Les archives tee ont leur propre politique de rétention ; voir la [récupération](docs/CLI-REFERENCE.md).
 
 ## Intégrations et limites
 
 Commencez par le CLI. MCP expose des outils à un client compatible ; `install-hooks` écrit des consignes d'agent ; `init-native-hooks` installe des crochets automatiques facultatifs. Voir les [intégrations agents](docs/CLAUDE_CODEX.md) et la [sécurité](SECURITY.md), notamment les règles de permission des commandes enveloppées. Ces intégrations écrivent une configuration uniquement sur demande.
+
+`install --client all --scope project` configure les clients du projet et laisse la configuration globale de Codex intacte. Gemini CLI utilise `init --client gemini --project-dir .`. Les crochets peuvent réécrire une commande : une règle de permission visant la commande d’origine doit aussi couvrir sa forme `lm-resizer exec -- …`. Les lignes avec tubes, redirections ou `&&` restent brutes ; voir les [permissions et limites des crochets](docs/CLAUDE_CODEX.md). Le [guide de release](docs/RELEASE.md) et les [autres hooks](docs/AGENT_HOOKS.md) détaillent ces usages.
 
 Les lanceurs de tests reconnus rendent leur corps complet en succès comme en échec. Les vues explicites `err`, `test` et `summary` peuvent omettre des lignes ; relisez l'archive lorsqu'une preuve complète est nécessaire. La reconnaissance des diagnostics est heuristique et ne peut reconnaître tous les messages d'échec possibles. Une sortie courte ou irrégulière peut rester intacte. `bytes_saved` et `tokens_saved` sont signés : les augmentations restent visibles.
 
