@@ -36,10 +36,11 @@ n'est effectué par les contrôles de ce document.
 
 1. Valider la tête exacte et le changelog. Une éventuelle fusion interne précède
    tous les nouveaux tests. Aucune fusion de l'historique privé dans le dépôt public.
-2. Créer la clé RSA de signature hors du dépôt, injecter uniquement sa partie publique
-   dans les installateurs, puis tester les signatures valides et invalides.
-3. Fixer l'identité Git publique. Exporter la tête validée dans un répertoire vide,
-   initialiser un dépôt neuf et créer son unique commit racine.
+2. Exporter la tête validée dans un répertoire vide, initialiser un dépôt neuf
+   et fixer son identité Git publique dans sa configuration locale.
+3. Choisir la clé RSA de signature hors du dépôt (la créer seulement si nécessaire),
+   injecter uniquement sa partie publique dans les installateurs et créer l'unique
+   commit racine. Tester les signatures valides et invalides sur ce nouvel arbre.
 4. Refaire les balayages texte/OCR et `gitleaks git --redact .` sur ce dépôt neuf,
    vérifier un seul commit sans parent, recompiler et refaire les recettes.
 5. Préparer les archives de chaque plateforme, les sommes et signatures. Vérifier

@@ -1,14 +1,16 @@
 # LM Resizer
 
-LM Resizer is a local Rust CLI that reduces noisy command output before it enters an AI agent's context. It runs commands, builds compact views of supported output and stores the original bytes for later retrieval. It also offers MCP tools and an HTTP proxy. The CLI works without an account or a language model.
+LM Resizer is a local Rust CLI that reduces noisy command output before it enters an AI agent's context. It runs commands, builds compact views of supported output and stores the original bytes for later retrieval. It also offers MCP tools and an HTTP proxy. The CLI works without an account or a language model. On the bundled synthetic JSON demonstration, it reduced 36751 bytes to 2700 and 12735 tokens to 1340 (`o200k_base`, exact count), with byte-for-byte recovery. These measurements describe this fixture only; reproduce them with `python3 scripts/demo.py` (see below).
 
-**Release candidate 0.2.7, unpublished.** The prebuilt installation below becomes usable after the maintainer configures the signing key and publishes the signed artifacts. The fresh-install target is under five minutes with a prebuilt binary; this duration has not been verified on a clean machine. Source compilation needs the prerequisites listed below and can take longer. Windows validation and a complete suite in an environment permitting local sockets remain pending.
+**Release candidate 0.2.7, unpublished.** The prebuilt installation below becomes usable after the maintainer configures the signing key and publishes the signed artifacts. The fresh-install target is under five minutes with a prebuilt binary; this duration has not been verified on a clean machine. Source compilation needs the prerequisites listed below and can take longer. The full Linux suite with local sockets and the Windows build, targeted tests and source installation have passed. Signed prebuilt installation and macOS validation remain pending.
 
 [Français](README.fr.md) · [CLI reference](docs/CLI-REFERENCE.md) · [Publication gates](docs/PUBLICATION.md)
 
 ## Install
 
-Prebuilt binary for Linux and macOS:
+Before the signed release is published, the versioned download URLs are unavailable. For this candidate, use the **Install from source** section in an existing checkout.
+
+Prebuilt binary for Linux and macOS (after publication):
 
 ~~~sh
 curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.sh -o install.sh && sh install.sh
@@ -124,9 +126,9 @@ sudo apt-get install -y --no-install-recommends ca-certificates curl git gcc g++
 ~~~
 
 - **macOS**: install Xcode Command Line Tools (`xcode-select --install`), which provide Git, Clang/Clang++, headers and the SDK. Finish the installation dialog before continuing.
-- **Windows x86_64**: install [Git for Windows](https://git-scm.com/downloads/win) and [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022) with **Desktop development with C++**, **MSVC C++ x64/x86 tools** and the **Windows SDK**. Keep existing installations if these components are already available.
+- **Windows x86_64**: install [Git for Windows](https://git-scm.com/downloads/win) and [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022) with **Desktop development with C++**, **MSVC C++ x64/x86 tools** and the **Windows SDK**. Keep existing installations if these components are already available. Run the source block in Developer PowerShell with the x64 MSVC and Windows SDK environment loaded. A `kernel32.lib` linker error means the Windows SDK library path is missing; check `LIB` as well as the compiler on `PATH`.
 
-The build was checked on Linux x86_64 with Rust 1.95.0. Other platforms have not been reverified.
+The build and source installation were checked on Linux x86_64 and Windows x86_64 with Rust 1.95.0. Other platforms have not been reverified.
 
 Download the public tagged sources (Bash or PowerShell). `lm-resizer` keeps its state in `~/lm-resizer`, so clone from another directory (for example `mkdir -p ~/src && cd ~/src` in Bash, or `New-Item -ItemType Directory -Force "$HOME\src" | Set-Location` in PowerShell) rather than from your home folder:
 
