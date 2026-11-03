@@ -26,7 +26,10 @@ fn files(dir: &Path) -> Vec<String> {
             if path.is_dir() {
                 stack.push(path);
             } else {
-                out.push(path.strip_prefix(dir).unwrap().display().to_string());
+                let relative = path.strip_prefix(dir).unwrap().display().to_string();
+                #[cfg(windows)]
+                let relative = relative.replace('\\', "/");
+                out.push(relative);
             }
         }
     }

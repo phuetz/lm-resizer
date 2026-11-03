@@ -2,29 +2,75 @@
   "policy_violations": [],
   "source_sha256": "de415245d0eac1a6ac50a62e70047ec7025dbf75d41d1377e04e2d1c3f711965",
   "local_sha256": {
-    "advice_cli.rs": "301f6930c74d70dba7db0f8f6d4f7a0e9133774fc5ba5ad11ee3347c8e5f6843",
-    "agent_hooks.rs": "7e6239156ff0b697b715c0783716c5f455940e783c9c3114eb2655a48b855952",
-    "command_capture.rs": "844bd8d8ad8d8ef6808718ef19dca26d9f669e9bab27f9bc2eb930094605e67c",
-    "command_filters.rs": "905d0a090204bef0a74c08afbe4d03b97b02abf86c18257130b1eace6e0c5605",
-    "command_views.rs": "2d1d0b16801f3889b80454d5eb24e0dfe5b6759cc4ae2e2fa719545bd842dc80",
-    "container_views.rs": "234218bd9595214711e374a9669bc64e289d1c66b5ac67045dc0d74bddb0afd7",
-    "conversation_views.rs": "c281352e67aa144b10b132ee182819d0f0a8e08494388d89c0bcb3c32a0bb3f7",
-    "diagnostic_views.rs": "c0814037c618db59e8f2c25214a65bbf8f64ada5a33272e658184cb3de163753",
-    "file_views.rs": "a3930cf6877ff8a8bbb70f05fc01ef2f5b3874dcd7b7a7c374907b9f8777aea0",
-    "inspection_views.rs": "2864d6f0c9a330f8d36fa1a88451aae6c67447395d1213b6e9c933969736942c",
-    "lossless_filters.rs": "bc6d105e38ec2891d3bacecb3bbb738e6c8023a4bae1dac6c159f67ab5e8009b",
-    "main.rs": "32c9958ba39f252b819cd1bce1c04dca74863b54e5ce97bb7a4a1fd4819da79b",
-    "mcp_proxy.rs": "70815c2f32f7062e80e283faf5e51c66f492e5fbb873058df7d906aa649ef977",
-    "outline_view.rs": "d785a6c02f861d775dd4d8bb1786f4dde9bcc6f943e4d188208fe64170c2b5fa",
-    "package_views.rs": "0b74540d08ffd6a9aadfedad0c75e2d7c80a6e1aa4c138cbd689aa946f92429c",
-    "parity_filters.rs": "88175c2506687c36dd0611b3a69d01ff63fc7ff3f8eb6237807ba30108c6f158",
-    "patch_view.rs": "8973620ebdb7f963dadb4fe14f59d9a414c43eb23ff34a28666f48bb0c9db11d",
-    "provider_usage.rs": "68e89682928f0bfba4585dbca61cf1884483ce41967ca08dcc345dc8a7d49448",
-    "reversible_views.rs": "c79de4137612670a6d2209e41b1b14de9d673b7e311ffb27c9cd4665912634f6",
-    "shared_context.rs": "e4683fb77b53a48a2f67a21e33307d169c5a8af3b06c7fb61716fb226a6682c3",
-    "structured_views.rs": "29a393afe33c4c9c04bab8ab52328ab9170cb7984f9dd8d1dc9291c745f42370",
-    "test_views.rs": "8a82cb26d05d6459077642920d4f8cfa883859a686eaaa47d9ddac605c19ddc8",
-    "token_metrics.rs": "19d0319bb3c2bec22de5528083f8fb33b5cb07950e4fb0810ac74ac1993158f9"
+    "advice_cli.rs": {
+      "sha256": "301f6930c74d70dba7db0f8f6d4f7a0e9133774fc5ba5ad11ee3347c8e5f6843"
+    },
+    "agent_hooks.rs": {
+      "sha256": "7e6239156ff0b697b715c0783716c5f455940e783c9c3114eb2655a48b855952"
+    },
+    "command_capture.rs": {
+      "sha256": "844bd8d8ad8d8ef6808718ef19dca26d9f669e9bab27f9bc2eb930094605e67c"
+    },
+    "command_filters.rs": {
+      "sha256": "905d0a090204bef0a74c08afbe4d03b97b02abf86c18257130b1eace6e0c5605"
+    },
+    "command_views.rs": {
+      "sha256": "2d1d0b16801f3889b80454d5eb24e0dfe5b6759cc4ae2e2fa719545bd842dc80"
+    },
+    "container_views.rs": {
+      "sha256": "234218bd9595214711e374a9669bc64e289d1c66b5ac67045dc0d74bddb0afd7"
+    },
+    "conversation_views.rs": {
+      "sha256": "c281352e67aa144b10b132ee182819d0f0a8e08494388d89c0bcb3c32a0bb3f7"
+    },
+    "diagnostic_views.rs": {
+      "sha256": "c0814037c618db59e8f2c25214a65bbf8f64ada5a33272e658184cb3de163753"
+    },
+    "file_views.rs": {
+      "sha256": "a3930cf6877ff8a8bbb70f05fc01ef2f5b3874dcd7b7a7c374907b9f8777aea0"
+    },
+    "inspection_views.rs": {
+      "sha256": "2864d6f0c9a330f8d36fa1a88451aae6c67447395d1213b6e9c933969736942c"
+    },
+    "lossless_filters.rs": {
+      "sha256": "bc6d105e38ec2891d3bacecb3bbb738e6c8023a4bae1dac6c159f67ab5e8009b"
+    },
+    "main.rs": {
+      "sha256": "32c9958ba39f252b819cd1bce1c04dca74863b54e5ce97bb7a4a1fd4819da79b"
+    },
+    "mcp_proxy.rs": {
+      "sha256": "70815c2f32f7062e80e283faf5e51c66f492e5fbb873058df7d906aa649ef977"
+    },
+    "outline_view.rs": {
+      "sha256": "d785a6c02f861d775dd4d8bb1786f4dde9bcc6f943e4d188208fe64170c2b5fa"
+    },
+    "package_views.rs": {
+      "sha256": "0b74540d08ffd6a9aadfedad0c75e2d7c80a6e1aa4c138cbd689aa946f92429c"
+    },
+    "parity_filters.rs": {
+      "sha256": "88175c2506687c36dd0611b3a69d01ff63fc7ff3f8eb6237807ba30108c6f158"
+    },
+    "patch_view.rs": {
+      "sha256": "8973620ebdb7f963dadb4fe14f59d9a414c43eb23ff34a28666f48bb0c9db11d"
+    },
+    "provider_usage.rs": {
+      "sha256": "68e89682928f0bfba4585dbca61cf1884483ce41967ca08dcc345dc8a7d49448"
+    },
+    "reversible_views.rs": {
+      "sha256": "c79de4137612670a6d2209e41b1b14de9d673b7e311ffb27c9cd4665912634f6"
+    },
+    "shared_context.rs": {
+      "sha256": "e4683fb77b53a48a2f67a21e33307d169c5a8af3b06c7fb61716fb226a6682c3"
+    },
+    "structured_views.rs": {
+      "sha256": "29a393afe33c4c9c04bab8ab52328ab9170cb7984f9dd8d1dc9291c745f42370"
+    },
+    "test_views.rs": {
+      "sha256": "8a82cb26d05d6459077642920d4f8cfa883859a686eaaa47d9ddac605c19ddc8"
+    },
+    "token_metrics.rs": {
+      "sha256": "19d0319bb3c2bec22de5528083f8fb33b5cb07950e4fb0810ac74ac1993158f9"
+    }
   },
   "local_files": 23,
   "oracle_files": 131,

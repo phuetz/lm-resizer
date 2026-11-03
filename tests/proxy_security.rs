@@ -270,10 +270,13 @@ fn browser_requests_from_another_origin_never_reach_the_upstream() {
             ));
         }
     }
+    // A fresh synthetic RFC 6455 nonce; no copied credential-shaped literal.
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let websocket_nonce = STANDARD.encode([0_u8; 16]);
     let websocket = status_line(
         port,
         &format!(
-            "GET /v1/realtime?model=m HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: https://attacker.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+            "GET /v1/realtime?model=m HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: https://attacker.example\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: {websocket_nonce}\r\n\r\n"
         ),
     );
     if !websocket.starts_with("HTTP/1.1 403") {

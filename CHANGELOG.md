@@ -1,8 +1,16 @@
 # Changelog
 
-## [0.2.7] - préparation du 2026-10-31
+## [0.2.7] - préparation du 2026-11-02
 
 La 0.2.6 est publiée (tag `v0.2.6`, 12 octobre). Cette version change le rendu des lanceurs de tests, qui sortent bruts même en échec, ajoute une vue JSON compacte et réversible, et garde exact le texte d'un fichier lu par `git show <rév>:<chemin>`, `head` ou `tail`.
+
+### Préparation de publication (2 novembre)
+- Les contrats de flux courts sont identiques sur les plateformes : corps brut, statut et provenance JSON conservés, archive exacte, aucune duplication du flux vivant. Les assertions historiques contradictoires sont remplacées par ces invariants ; les tests de statistiques restent inchangés.
+- Le registre de filtres approuvés peut être créé puis réécrit sous Windows. L'aide présente un exemple propre à la plateforme avant la liste des commandes.
+- Une ligne isolée `Terminated` est conservée par les vues de diagnostic ; une phrase ordinaire contenant ce mot ne devient pas une erreur.
+- Démonstration synthétique reproductible, contrôle du texte, des archives et de l'OCR. Les anciens JWT d'exemple sont remplacés par des formes synthétiques sans identité ; les empreintes des rapports de similarité portent un champ `sha256` explicite. Aucun résultat mesuré n'est modifié par ce changement de représentation.
+- Retrait des illustrations montrant une compression automatique des tests et des chiffres non rejouables. README recentré sur une mesure fournie et ses limites.
+- Publication encore conditionnée aux validations de plateforme, aux artefacts signés et à l'historique neuf ; voir `docs/PUBLICATION.md`.
 
 ### Statistiques d’activité cohérentes (1er novembre)
 - CLI, MCP `lm_resizer_stats` et HTTP `/stats` exposent le même rapport : `entries` et `empty` restent propres au CCR (`entries_scope: "ccr_store"`), et `has_activity` indique l’activité enregistrée, même sans entrée CCR. Le filtre `--project` conserve sa portée sur les seules commandes. Le contrat CCR existant est conservé.
@@ -49,7 +57,7 @@ La 0.2.6 est publiée (tag `v0.2.6`, 12 octobre). Cette version change le rendu 
 - **Comptes de jetons.**
   - Le coût BPE est borné : un long texte sans coupure passe par une estimation déclarée comme telle (R-02).
   - Dans le proxy, une sortie d'outil d'une seule ligne de plus de 4 096 octets garde des comptes exacts et reste compressée.
-  - Dans `stats`, l'historique estimé est séparé des mesures exactes et des sorties non mesurées. `stats` précise que les octets économisés ne sont pas un gain net.
+  - Dans `stats`, l'historique estimé est séparé des mesures exactes et des sorties non mesurées. `stats` expose désormais le gain net signé, augmentations comprises.
   - Le JSON de `smart --ast` donne des jetons exacts et n'a plus besoin de la base (P-05).
 - **Images.** Un PNG corrompu est refusé sans dimensions inventées (R-03).
 - **Arguments.** `compress` et `trust-filters` acceptent le chemin en argument positionnel comme en option nommée (U-03).

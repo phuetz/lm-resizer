@@ -220,7 +220,7 @@ def main():
     policies = policy_matches(local, upstream)
     small = small_functions(local, upstream)
     result = dict(small_function_violations=small, small_function_threshold=SHORT_LIMIT, policy_violations=policies, source_sha256=digest,
-                  local_sha256={p: hashlib.sha256(s.encode()).hexdigest() for p, s in sorted(local.items())},
+                  local_sha256={p: {'sha256': hashlib.sha256(s.encode()).hexdigest()} for p, s in sorted(local.items())},
                   local_files=len(local), oracle_files=len(upstream),
                   window=WINDOW, rejection_threshold=LIMIT, matches=matches,
                   violations=[m for m in matches if m['tokens'] >= LIMIT])

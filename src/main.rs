@@ -146,6 +146,14 @@ const NATIVE_TOOLS: &[&str] = &[
 #[command(name = "lm-resizer")]
 #[command(about = "Rust-native context compression for LLM agents")]
 #[command(version)]
+#[cfg_attr(
+    windows,
+    command(before_help = "First try:\n  lm-resizer exec -- cmd.exe /d /c echo hello")
+)]
+#[cfg_attr(
+    not(windows),
+    command(before_help = "First try:\n  lm-resizer exec -- echo hello")
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -2653,10 +2661,17 @@ fn open_private_append(path: &Path) -> std::io::Result<std::fs::File> {
     }
 }
 
-/// Remplace le contenu de `path` par `bytes`, avec les contrôles d'[`open_private_append`] :
-/// créé en 0600, jamais à travers un lien, mode trop ouvert resserré.
+/// Remplace le contenu de `path` par `bytes`. Sous Unix, applique les contrôles
+/// d'[`open_private_append`] : 0600 et refus des liens. Sous Windows, ouvre en
+/// écriture (pas en ajout seul) pour permettre la troncature du registre.
 fn write_private_state(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    #[cfg(unix)]
     let mut file = open_private_append(path)?;
+    #[cfg(not(unix))]
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .write(true)
+        .open(path)?;
     file.set_len(0)?;
     file.write_all(bytes)
 }
@@ -16238,6 +16253,10 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
                 "plugins/claude-code/tests/test_hook.py",
                 "plugins/claude-code/tests/test_execution.py",
                 "scripts/check-doc-links.py",
+                "scripts/check-public-tree.py",
+                "scripts/demo.py",
+                "bench/public-checks/replay-failures.py",
+                "tests/corpus_failures/rejouer.py",
                 "bench/public-checks/check_public_captures.py",
                 "bench/public-checks/reprise-doc-test.py",
                 "bench/public-checks/check_windows_contract.py",

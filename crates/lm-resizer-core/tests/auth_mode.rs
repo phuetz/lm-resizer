@@ -35,8 +35,8 @@ fn api_key_classified_payg() {
 
 #[test]
 fn oauth_jwt_classified_oauth() {
-    // Codex / Cursor OAuth bearer: classic 3-segment JWT.
-    let jwt = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0In0.signaturepart";
+    // Synthetic three-segment shape: classify does not validate JWT claims.
+    let jwt = "header.payload.signature";
     let h = headers(&[("authorization", &format!("Bearer {}", jwt))]);
     assert_eq!(classify(&h), AuthMode::OAuth);
 }
@@ -97,7 +97,7 @@ fn openai_payg_sk_classified_payg() {
 #[test]
 fn gemini_x_goog_api_key_classified_payg() {
     // Google Gemini API key as `x-goog-api-key`.
-    let h = headers(&[("x-goog-api-key", "AIzaSyDUMMYKEY1234567890")]);
+    let h = headers(&[("x-goog-api-key", "fixture")]);
     assert_eq!(classify(&h), AuthMode::Payg);
 }
 

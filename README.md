@@ -1,14 +1,10 @@
 # LM Resizer
 
-![LM Resizer — protect the context window, keep the useful signal](docs/infographic-lm-resizer.webp)
+LM Resizer is a local Rust CLI that reduces noisy command output before it enters an AI agent's context. It runs commands, builds compact views of supported output and stores the original bytes for later retrieval. It also offers MCP tools and an HTTP proxy. The CLI works without an account or a language model.
 
-**Shorten noisy command output before it reaches your coding agent — and never lose a failure.** LM Resizer is a fast, local Rust CLI for developers who drive tests, builds, Git, containers and other tools through an AI coding agent such as Claude Code, Codex, Cursor, Gemini CLI, an MCP client or a custom pipeline. It runs a command, keeps a compact result for the agent, and stores the original for instant recall: the bytes and the order of each stream are exact, while the order between stdout and stderr is guaranteed only in the default mode (see [Recover the exact output](#recover-the-exact-output)).
+**Release candidate 0.2.7, unpublished.** The prebuilt installation below becomes usable after the maintainer configures the signing key and publishes the signed artifacts. The fresh-install target is under five minutes with a prebuilt binary; this duration has not been verified on a clean machine. Source compilation needs the prerequisites listed below and can take longer. Windows validation and a complete suite in an environment permitting local sockets remain pending.
 
-On a benchmark of 61 command captures it saves a mean of **20.81%** of tokens (median **0.00%**) with the raw recovery included, keeps the producer's exit code in **61/61** cases and starts in about **5 ms** (`lm-resizer --version`; an `exec` run also launches the wrapped command and takes about **20 ms**). On a second corpus of 10 JSON and mixed outputs it saves **37.42%** and keeps all 38 checked facts (benchmark with Headroom 0.41 (not included in this public export)). Zero telemetry, 100% local, deterministic.
-
-![Example of LM Resizer processing command output](docs/lm-resizer-hero.png)
-
-[Français](README.fr.md) · [Comparison benchmark](bench/native/README.md)
+[Français](README.fr.md) · [CLI reference](docs/CLI-REFERENCE.md) · [Publication gates](docs/PUBLICATION.md)
 
 ## Install
 
@@ -29,6 +25,25 @@ irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.ps1 | iex
 The installer verifies the archive's signature with the maintainer's key written in the installer (`openssl` is needed on Linux and macOS), then its SHA-256 checksum and binary version, before placing `lm-resizer` in `~/.local/bin` by default. The checksum alone, served by the same release as the archive, would not detect a replaced archive. Prepared platforms are Linux x86_64, macOS x86_64/arm64 and Windows x86_64.
 
 On Linux and macOS the installer prints the line to add when `~/.local/bin` is not on your `PATH`; to make it permanent in Bash, run `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc` (use `~/.zshrc` for zsh) and open a new terminal. The Windows installer updates the user `PATH`. `LM_RESIZER_INSTALL_DIR` selects another destination. To uninstall a prebuilt binary, remove it from that destination. [Windows: TLS fallback, PowerShell 5.1 and byte-exact recovery](docs/WINDOWS.md).
+
+## Reproduce a measured example
+
+From this checkout, with Python available for the demonstration only:
+
+~~~bash
+python3 scripts/demo.py
+~~~
+
+For a locally built CLI:
+
+~~~bash
+cargo build --locked
+python3 scripts/demo.py target/debug/lm-resizer
+~~~
+
+On Windows, use `python` and `target/debug/lm-resizer.exe`. The script uses an isolated temporary state directory and removes it afterward. It processes the synthetic `fixtures/json-synthetic/json-jobs.txt`, retrieves the original using `tee read`, compares every byte and verifies that a failing command retains its diagnostic and exit code.
+
+Measured with the command above: **36751 → 2700 bytes**, **12735 → 1340 tokens**, `tiktoken-rs/o200k_base`, `token_count_method: exact`. Recovery is byte-for-byte identical; the failure returns **7**. These numbers apply only to this fixture, not to arbitrary projects or API bills.
 
 ## See it work
 
@@ -66,145 +81,42 @@ Test runners are the opposite case. Since 0.2.7 they come back raw, on success a
 
 Reproduce any row with `lm-resizer tool-output --command '<command>' --exit-code <code> --input <file> --json`: the JSON reports `original_tokens`, `compressed_tokens` and `tokens_saved` with `token_count_method: "exact"`. `--exit-code N` declares the producer's actual status; the text is never used to guess it. `tests/readme_example.rs` replays the example and every row of this table.
 
-## Why LM Resizer? (compared with a reference CLI filter and Headroom)
-
-Two other tools are commonly used to shrink command output: a command-output filter (the pinned reference, named in [the benchmark](bench/native/README.md)) and Headroom. Their own published numbers are reproduced in [`bench/native/windows-release/delivery.md`](bench/native/windows-release/delivery.md) on the same 61 captures, tokenized with `o200k_base`, raw recovery included:
-
-| 61 command captures, `o200k_base` | LM Resizer 0.2.7 | Reference CLI filter, pinned | Headroom 0.39.1, general API |
-|---|---:|---:|---:|
-| Median tokens saved, raw recovery included | 0.00% | 15.81% | 0.00% |
-| Mean tokens saved, raw recovery included | 20.81% | 32.61% | 1.91% |
-| Producer exit code preserved | 61/61 | 52/61 | not measured |
-| Byte-exact raw recoverable | 61/61 | partial or none | no |
-
-LM Resizer’s median (0%) and mean (20.81%) are below the reference’s 15.81% / 32.61%. `git log` is shortened only in a simple direct call with a proven default format; scripts, wrappers, Git captures and test runners remain raw. All 61 originals and exit codes are preserved; 34/61 views equal the reference. Keeping test output raw lowers the previous figures (4.87% / 27.61%). **The default replay floors now follow the requested 0.2.7 policy: 0.00% / 23.09%. The measured 20.81% mean remains below that floor, so the replay still exits 1.** See the [measurements and limits](bench/native/test-output-raw-20261015.md). The now-unavailable replay script produced these figures: replayed on 19 October 2026 with the 0.2.7 binary, it gives the same median, mean, 34/61 equal views and 61/61 recoveries and exit codes as on 15 October, and exited 1 on the former 4.87% / 27.60% floors. The 30 October replay, including the mixed-search diagnostic fix, still gives 0.00% / 20.81% and exits 1 against the current 0.00% / 23.09% floors. The Headroom column (0.39.1) was not replayed for 0.2.7.
-
-### JSON and mixed outputs: the 19 October benchmark with Headroom 0.41
-
-A second, smaller corpus measures the JSON view: 10 frozen cases, 47477 `o200k_base` tokens and 38 facts ("markers", such as an identifier, a time or an error code) that must still be in the output. Seven cases are synthetic (two JSON API responses, `rg --json`, container logs, a vitest failure, a build failure, a CSV file, a short prose file); three are real outputs from another project (dependencies, `git log`, `rg`). Headroom 0.41.0 (`headroom-ai`, versions pinned in `python-lock.txt`) is only executed, in two modes. This is a different Headroom version (0.41.0, here) from the 61-capture table above (0.39.1). Replayed on 19 October 2026 with the 0.2.7 binary (results not included in this public export):
-
-| 10 cases, 47477 tokens | Output tokens | Saved | Markers kept |
-|---|---:|---:|---:|
-| LM Resizer 0.2.7 (`tool-output`) | 29709 | 37.42% | 38/38 |
-| Headroom 0.41.0, agent mode | 32685 | 31.16% | 38/38 |
-| Headroom 0.41.0, history mode without ML | 21545 | 54.62% | 36/38 |
-
-| Case | Original | LM Resizer | Headroom agent | Headroom history |
-|---|---:|---:|---:|---:|
-| `json-jobs` (API response) | 12735 | 1340 | 3662 | 4111 |
-| `json-search` (`rg --json`) | 8105 | 1912 | 2386 | 3619 |
-| `logs-incident` (`docker logs`) | 12626 | 12626 | 12626 | 184, 2 markers lost |
-| `vitest-failure` | 3790 | 3790 | 3790 | 3790 |
-| `build-failure` (`npm run build`, exit 2) | 3545 | 3557 | 3545 | 3545 |
-| `csv-quotas` | 3517 | 3517 | 3517 | 3517 |
-| `dense-prose` | 39 | 39 | 39 | 39 |
-| `real-deps` | 704 | 612 | 704 | 612 |
-| `real-git-history` | 998 | 998 | 998 | 998 |
-| `real-structural-search` (`rg -n`) | 1418 | 1318 | 1418 | 1130 |
-
-All of LM Resizer's lead comes from the two JSON cases, whose views are reversible: `tee read` returned both originals byte for byte (`tee-recovery.json`). It saves nothing on five cases (logs, test failure, CSV, prose, `git log`): the output comes back unchanged. On `build-failure` it costs 12 tokens more than the original, the `[FAIL] Command failed (exit code: 2)` header. Headroom's history mode compresses more overall (54.62%) and more on `real-structural-search` (1130 tokens against 1318), but it turns the 12626 tokens of logs into 184 and loses 2 of the 38 markers there (`14:43 UTC`, `B-615`). These results hold for this corpus only.
-
-The original benchmark corpora and replay scripts are not included in this public export; the historical results above cannot be replayed from this tree.
-
-## Try it on your project
-
-`exec` runs a command, gives the agent the shortened view and keeps the original. The examples below assume the wrapped tools are present: `git` and a current directory inside a Git repository (outside one, Git itself fails with exit 128 and there is nothing to shorten), and a Rust project with Cargo for `cargo metadata`. If a wrapped command is not installed, `exec` says `cannot execute <name>: command not found` and exits 127.
-
-Check the install works anywhere, with no repository needed:
-
-On Windows, use `lm-resizer exec -- cmd.exe /d /c echo hello` for the first example.
+## Use it
 
 ~~~bash
-lm-resizer --version
 lm-resizer exec -- echo hello
+lm-resizer exec -- git log -20
+lm-resizer stats --json
 lm-resizer tee list
 ~~~
 
-On Windows `echo` is a built-in of `cmd` and PowerShell, not a program, so `exec` cannot launch it: use `lm-resizer exec -- cmd /c echo hello`.
-
-Then, from a Git repository and from a Rust project:
-
-~~~bash
-lm-resizer exec -- git log -100
-lm-resizer exec -- cargo metadata --format-version 1 --no-deps
-lm-resizer gain --history --project
-~~~
-
-`gain` can start negative: on a tiny output the view and the recovery line cost more tokens than the original. Real outputs turn the total positive. `git log` keeps each commit's header, author, date, title and three body lines: a history of short messages has nothing to shorten and is returned unchanged (0 tokens saved).
-
-For any producer, `lm-resizer err|test|summary -- <command>` keeps diagnostics or test totals with adjacent context and a failure status header. `exec` and `tool-output` apply a dedicated view where one exists; any other program, script, wrapper, shell line or recipe runner is returned raw, and the summary applies only on request (`summary`). Every output remains recoverable with `tee read`. `gain` shows measured command and token totals; `gain --json` returns the full counters. See the [CLI reference](docs/CLI-REFERENCE.md).
-
-For scripts, use `lm-resizer gain --json`.
-
-`exec` preserves the producer's status (128 + signal on Unix). With `--stream` or `--raw-on-failure`, stdout and stderr are captured separately. Before filtering, the text contains stdout, then a `[stderr]` boundary, then stderr. Some views, including search views, remove that boundary, so the final view does not always identify each line’s stream. When both streams are present, a final annotation says that the displayed order is not chronological. JSON `streams` reports their byte counts; its `layout` describes the text before filtering, not necessarily the final view.
-
-For the local HTTP proxy, `serve` and `wrap`, see the [CLI reference](docs/CLI-REFERENCE.md#local-http-proxy).
-
-## The diagnostic guarantee
-
-Recognised test runners return their raw body (`lossless:test-output`), regardless of status, flags or content. Blank lines, direct child output and text resembling a summary remain intact. A nonzero status may add a `[FAIL]` header without changing the body. Summarisation remains available on explicit request with `lm-resizer summary -- <command>`. Other views can omit lines: recover the original with `tee read`; see the [limits](docs/KNOWN-MISSES.md) and [CLI reference](docs/CLI-REFERENCE.md).
-
-`git show HEAD | lm-resizer tool-output --command 'git show HEAD' > view.txt` then `lm-resizer expand -i view.txt` reconstructs reversible views, including `Patch v1` and `Patch v2` histories and diffs: shared file headers and identical runs are factored without dropping source or context lines.
+On Windows, the first command is `lm-resizer exec -- cmd.exe /d /c echo hello`. Wrapped programs must be installed. An absent program returns **127**. `exec` runs a command; `tool-output --command` describes an already captured output and does not run that command.
 
 ## Recover the exact output
 
-`exec` drains output through EOF, without a 10 MiB ceiling. The tee contains the producer bytes only: it never includes the view's `[stderr]` boundary or capture annotation. By default `exec` drains one shared pipe, so the tee keeps the producer's write order. In separate-stream modes (`--stream`, `--raw-on-failure`), each stream's bytes are exact and in order, but chunks are archived in drain order: the order between stdout and stderr is not guaranteed, and a chunk of one stream can fall inside a long line of the other. For an archived non-UTF-8 capture, `err`, `test`, `summary` and `observe` display `[tee:<id>]`. `exec` applies a final non-growth check: it omits that visible reminder when the modified view would be at least as large in bytes as the displayed original. The `[non-UTF-8 capture: … exact bytes in tee]` notice stays visible, and the identifier remains in the JSON `tee_hint` field and `tee list`. An `err`, `test` or `summary` view that omits lines also displays the reminder; another text view displays it when sufficiently reduced. Read the exact bytes with `lm-resizer tee read <id>`.
+Read an identifier from the output, the JSON `tee_hint`, or `tee list`, then run `lm-resizer tee read <id>`. A JSON hint looks like `[raw: 5891b5b522d5]`; archives use `.log`. `lm-resizer --version` reports `lm-resizer 0.2.7`.
 
-`tee list` shows modification dates in UTC and orders archives from newest to oldest. Archives are content-addressed, so a reused archive's date is its file modification date, not necessarily the time of the latest command. Take the identifier from the view, `tee_hint`, or the list, then read it:
+Default capture uses a shared pipe. Separate-stream modes (`--stream`, `--raw-on-failure`) preserve each stream's bytes and order but cannot guarantee chronology between streams. For a short failure, the displayed body stays raw and the process exit code remains unchanged. JSON carries provenance in `streams`; streaming mode does not repeat output already displayed. The archive contains only producer bytes.
 
-~~~bash
-lm-resizer tee list
-lm-resizer tee read 5891b5b522d5
-~~~
+`exec` archives output until EOF, without a 10 MiB cap. With separate streams, blocks are archived in drainage order: a block can land in the middle of a long line from the other stream. The view may add a `[stderr]` boundary and an ordering annotation; these additions are absent from tee. The `streams.layout` field describes text before filtering, which may differ from the final view.
 
-`lm-resizer --version` reports `lm-resizer 0.2.7`. JSON recovery metadata uses a marker such as `[raw: 5891b5b522d5]`; the archives have a `.log` extension.
+For an archived non-UTF-8 capture, `err`, `test`, `summary` and `observe` show the `[tee:<id>]` hint. The final no-growth check in `exec` can omit that hint when the view reaches the size of the displayable original; the non-UTF-8 notice remains, and the identifier is still available in `tee_hint` and `tee list`. An explicit view that omits lines also shows the hint; other views show it when savings allow.
 
-## Agent integrations
+`tee list` sorts archives by descending UTC modification time. Since archives are content-addressed, their timestamp may differ from the latest command’s time.
 
-The CLI also offers `compress` for files or standard input and `tool-output` for already captured command output, plus opt-in MCP, HTTP and agent hook integrations. `install --client all --scope project` configures project clients and leaves the global Codex configuration untouched. See [the agent integration guide](docs/CLAUDE_CODEX.md), [the release guide](docs/RELEASE.md) and [additional agent hooks](docs/AGENT_HOOKS.md) for those workflows. Every option, command and variable shown by `--help` is listed in [the CLI reference](docs/CLI-REFERENCE.md).
+CCR means Compress-Cache-Retrieve: a separate content store addressed by keys, with a default lifetime of **30 minutes**. Tee archives have their own retention policy; see [recovery](docs/CLI-REFERENCE.md).
 
-Copyable examples from this checkout (Bash):
+## Integrations and limits
 
-~~~bash
-printf 'hello world\n' | lm-resizer compress
-lm-resizer exec -- git log -20
-~~~
+Start with the CLI. MCP exposes tools to a compatible client; `install-hooks` writes agent guidance; `init-native-hooks` installs optional automatic hooks. See [agent integrations](docs/CLAUDE_CODEX.md) and [security](SECURITY.md), including permission rules for wrapped commands. These integrations write configuration only when requested.
 
-`compress` reads text from stdin; `tool-output` filters already captured output. Its `--command` argument describes the command and does not execute it. Small output may stay unchanged.
+`install --client all --scope project` configures project clients and leaves global Codex configuration untouched. Gemini CLI uses `init --client gemini --project-dir .`. Hooks can rewrite commands: a permission rule for an original command must also cover its `lm-resizer exec -- …` form. Lines containing pipes, redirects or `&&` remain raw; see [hook permissions and limits](docs/CLAUDE_CODEX.md). The [release guide](docs/RELEASE.md) and [additional hooks](docs/AGENT_HOOKS.md) cover these uses.
 
-To configure Claude Code, Cursor and VS Code from your project root:
+Recognized test runners return their complete body on success and failure. Explicit `err`, `test` and `summary` views can omit lines; inspect the archive when complete evidence matters. Diagnostic recognition is heuristic and cannot recognize every possible failure message. Short or irregular output may not shrink. `bytes_saved` and `tokens_saved` are signed, so growth is visible.
 
-~~~bash
-lm-resizer install --client all --scope project
-~~~
+Counts over **2 MiB**, or an unbroken sequence longer than **64 KiB**, may use a declared estimate instead of BPE counting. The reference tokenizer does not measure another provider's tokenizer or billing. HTTP proxy transformations, optional model downloads and configurable filters require separate review for your use case. [Known limits](docs/KNOWN-MISSES.md) · [metric definitions](docs/TOKEN-STATISTICS.md).
 
-This writes project files; Codex configuration is global and is not changed by this project-scoped command. Gemini CLI is not covered by `install`: use `lm-resizer init --client gemini --project-dir .` ([agent hooks guide](docs/AGENT_HOOKS.md)).
-
-MCP exposes tools to a compatible client. Use `install-hooks` for guidance in AGENTS.md or CLAUDE.md and helper scripts; it relies on the agent following those instructions. Use `init-native-hooks` for supported clients that run native hooks automatically. Both hook approaches are optional.
-
-### Hooks and permissions
-
-Native agent hooks (`lm-resizer init-native-hooks`) can rewrite a supported Bash command into `lm-resizer exec -- <command>`; `install-hooks` supplies instructions and helpers for the agent to use. For Claude Code the hook only rewrites: it does not grant permission, so Claude Code asks for approval of the rewritten command like any other (checked on Claude Code 2.1.294). Only Codex requires the hook to answer `permissionDecision: allow`. For Cursor the hook answers `permission: "ask"`, never `allow`; Cursor documents `ask` as not enforced for `preToolUse`, so its effect there is unverified. The rewritten command no longer matches a permission rule written for the original: **a `deny` rule such as `Bash(cargo build)` does not stop `lm-resizer exec -- cargo build`**. Add a deny rule for the wrapped form too, for example `Bash(*exec -- cargo build*)`, or do not install the hook. Only a command that a view really reduces is rewritten, and never one that can prompt or never end (`git push|pull|fetch`, `git credential`, `npm test`, `npm run server`, `make run-server`, `docker run`, `docker compose exec -T`, `ssh`, `sudo`, Terraform without `-input=false`…): `exec` would hold its prompt or its log until it exits ([list](docs/KNOWN-MISSES.md)). See [SECURITY.md](SECURITY.md).
-
-The hook rewrites a command only when it is one simple command. With `cd <dir> && …`, a pipe such as `| tail`, a redirection or `&&`, it leaves the line raw: nothing is shortened and nothing breaks. Agents often write `cd <dir> && cargo test 2>&1 | tail`; to benefit from the hook, have them run a supported command such as bare `cargo build` from the project directory.
-
-## Reproducible token statistics
-
-CCR (Compress-Cache-Retrieve) stores recoverable content by key; its default lifetime is 30 minutes. `bytes_saved` is signed: it sums `original_bytes - compressed_bytes` for records with both counts, including expansions. `net_bytes_saved` reports the same net total.
-
-`lm-resizer stats --markdown` reports exact text token counts using the existing **tiktoken-rs / o200k_base** tokenizer (GPT-4o family). `exec`, `tool-output` and `compress` JSON expose `original_tokens`, `compressed_tokens`, signed `tokens_saved`, `tokenizer` and `token_count_method: "exact"`. Counts include the final recovery markers; a negative saving means the output uses more tokens. This reference encoding is not a claim about Claude, Llama or provider billing.
-
-New execution history records persist both counts. Stats keep existing byte counters and JSON fields, and add measured token totals and `measured_commands` / `unmeasured_commands`. Old records lack the text needed for recounting: their `estimated_tokens_saved` remains an explicitly labelled historical estimate, separate from measured totals. `discover`, `discover-sessions`, `eval` and `learn` tokenize available original and filtered text; these are prospective filter savings. For JSON compatibility, `estimated_tokens_saved` in discovery/evaluation is an alias of the exact prospective `tokens_saved`, not a byte estimate.
-
-[Counting method, compatibility and reproduction](docs/TOKEN-STATISTICS.md). The parity benchmark above uses `o200k_base`.
-
-## Native filters and current measurements
-
-The product uses its own Rust and TOML filters. Explicit inspection commands include `err`, `test`, `summary`, `json`, `deps`, `env`, `format`, `outline` and `dedup`. File reads remain literal. For a program without a native view only a whole JSON document (re-encoded as a table or compacted) and runs of at least twenty lines all prefixed with a log level are folded; other output from an unknown program and recipe runners keeps its raw body. A nonzero code may add a `[FAIL]` header, and a tee reminder may follow the output. Syntax outlines and exact repeated-message folding are opt-in.
-
-**Mean saving including tee: 20.81%.** Median saving is 0.00%; all 61 raw recoveries and producer exit codes pass, and startup measures about 5 ms for `lm-resizer --version` and about 20 ms for `lm-resizer exec -- echo hello` (median of 60 runs, Linux, release build, loaded machine). These corpus medians are not a claim about arbitrary live repositories. [Current measurements, exact differences and limitations](bench/native/windows-release/delivery.md).
-
-`env` masks names containing `PASSPHRASE` (including `PASSPHRASE_FILE`) and a `PASS` name component. This deliberately also masks benign names such as `PASS_COUNT`; filtering is conservative, based on names and credential URL shapes.
+Historical benchmark results remain in the repository as dated evidence. Some original corpora are excluded from the public tree; they are not a current reproducible performance claim.
 
 ## Install from source
 

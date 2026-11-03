@@ -10,6 +10,25 @@ fn cli(home: &Path, args: &[&str]) -> std::process::Output {
         .output()
         .unwrap()
 }
+#[test]
+fn trust_registry_can_be_created_and_rewritten() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let filter = home.join("filters.toml");
+    fs::write(&filter, "").unwrap();
+    let path = filter.to_str().unwrap();
+    for verb in ["trust-filters", "untrust-filters"] {
+        let out = cli(home, &[verb, "--path", path]);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let registry = fs::read_to_string(home.join("lm-resizer/trusted-filters.json")).unwrap();
+    let records: serde_json::Value = serde_json::from_str(&registry).unwrap();
+    assert_eq!(records.as_array().unwrap().len(), 0);
+}
 #[cfg(unix)]
 #[test]
 fn trust_filters_creates_private_state_and_refuses_symlinks() {
