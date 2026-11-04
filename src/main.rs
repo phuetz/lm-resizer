@@ -11096,19 +11096,7 @@ async fn proxy_raw_or_preview(
         )
         .await?;
         let response = req.send().await?;
-        let status = response.status();
-        let content_type = response
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .cloned();
-        let response_bytes = response.bytes().await?;
-        let mut builder = Response::builder().status(status);
-        if let Some(content_type) = content_type {
-            builder = builder.header(axum::http::header::CONTENT_TYPE, content_type);
-        }
-        return builder
-            .body(Body::from(response_bytes))
-            .map_err(|err| HttpError(anyhow::anyhow!(err)));
+        return raw_upstream_response(response).await;
     }
 
     Ok(Json(json!({
@@ -11125,6 +11113,23 @@ async fn proxy_raw_or_preview(
         }
     }))
     .into_response())
+}
+
+// Shared by the raw proxy branch and its synthetic streamed-response tests.
+async fn raw_upstream_response(response: reqwest::Response) -> Result<Response, HttpError> {
+    let status = response.status();
+    let content_type = response
+        .headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .cloned();
+    let response_bytes = read_upstream_body_bounded(response).await?;
+    let mut builder = Response::builder().status(status);
+    if let Some(content_type) = content_type {
+        builder = builder.header(axum::http::header::CONTENT_TYPE, content_type);
+    }
+    builder
+        .body(Body::from(response_bytes))
+        .map_err(|err| HttpError(anyhow::anyhow!(err)))
 }
 
 fn is_streaming_proxy_path(path: &str) -> bool {
@@ -15587,6 +15592,60 @@ Successfully tagged localhost/app:latest\n";
             "vertex-ai".parse::<ProviderKind>().unwrap(),
             ProviderKind::Vertex
         ));
+    }
+
+    #[tokio::test]
+    async fn raw_proxy_rejects_oversized_upstream_without_draining_stream() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let chunks = Arc::new(AtomicUsize::new(0));
+        let observed = chunks.clone();
+        let chunk = Bytes::from(vec![b'x'; 1024 * 1024]);
+        // No Content-Length: the bound must also work on a chunked body.
+        let stream = futures_util::stream::iter((0..130).map(move |_| {
+            observed.fetch_add(1, Ordering::SeqCst);
+            Ok::<_, std::io::Error>(chunk.clone())
+        }));
+        let response = axum::http::Response::builder()
+            .status(200)
+            .body(reqwest::Body::wrap_stream(stream))
+            .unwrap();
+        let result = raw_upstream_response(response.into()).await;
+        let Err(error) = result else {
+            panic!("raw proxy accepted a response above its 128 MiB limit");
+        };
+        assert_eq!(
+            error.into_response().status(),
+            axum::http::StatusCode::BAD_GATEWAY
+        );
+        assert_eq!(
+            chunks.load(Ordering::SeqCst),
+            129,
+            "upstream was drained past the limit"
+        );
+    }
+
+    #[tokio::test]
+    async fn raw_proxy_preserves_small_body_status_and_content_type() {
+        let response = axum::http::Response::builder()
+            .status(422)
+            .header("content-type", "application/octet-stream")
+            .body(vec![0u8, 255, 10, 42])
+            .unwrap();
+        let result = raw_upstream_response(response.into())
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.0));
+        assert_eq!(
+            result.status(),
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(result.headers()["content-type"], "application/octet-stream");
+        assert_eq!(
+            axum::body::to_bytes(result.into_body(), 4)
+                .await
+                .unwrap()
+                .as_ref(),
+            &[0, 255, 10, 42]
+        );
     }
 
     #[test]
