@@ -7473,10 +7473,11 @@ fn image_dimensions(bytes: &[u8]) -> (String, Option<u32>, Option<u32>) {
             _ => ("png".to_string(), None, None),
         };
     }
-    if bytes.len() >= 10 && bytes.starts_with(b"GIF") {
-        let width = u16::from_le_bytes([bytes[6], bytes[7]]) as u32;
-        let height = u16::from_le_bytes([bytes[8], bytes[9]]) as u32;
-        return ("gif".to_string(), Some(width), Some(height));
+    if bytes.starts_with(b"GIF") {
+        return match gif_dimensions(bytes) {
+            Some((width, height)) => ("gif".to_string(), Some(width), Some(height)),
+            None => ("gif".to_string(), None, None),
+        };
     }
     if bytes.len() >= 4 && bytes[0] == 0xff && bytes[1] == 0xd8 {
         if let Some((width, height)) = jpeg_dimensions(bytes) {
@@ -7488,55 +7489,176 @@ fn image_dimensions(bytes: &[u8]) -> (String, Option<u32>, Option<u32>) {
 }
 
 fn jpeg_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
-    let mut i = 2usize;
-    while i + 9 < bytes.len() {
-        if bytes[i] != 0xff {
-            i += 1;
-            continue;
-        }
-        while i < bytes.len() && bytes[i] == 0xff {
-            i += 1;
-        }
-        if i >= bytes.len() {
-            return None;
-        }
-        let marker = bytes[i];
-        i += 1;
-        if matches!(marker, 0xd8 | 0xd9) {
-            continue;
-        }
-        if i + 2 > bytes.len() {
-            return None;
-        }
-        let len = u16::from_be_bytes([bytes[i], bytes[i + 1]]) as usize;
-        if len < 2 || i + len > bytes.len() {
-            return None;
-        }
-        if matches!(
-            marker,
-            0xc0 | 0xc1
-                | 0xc2
-                | 0xc3
-                | 0xc5
-                | 0xc6
-                | 0xc7
-                | 0xc9
-                | 0xca
-                | 0xcb
-                | 0xcd
-                | 0xce
-                | 0xcf
-        ) {
-            if i + 7 >= bytes.len() {
-                return None;
-            }
-            let height = u16::from_be_bytes([bytes[i + 3], bytes[i + 4]]) as u32;
-            let width = u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]) as u32;
-            return Some((width, height));
-        }
-        i += len;
+    use image::GenericImageView;
+    if !bytes.starts_with(&[0xff, 0xd8]) || !bytes.ends_with(&[0xff, 0xd9]) {
+        return None;
     }
-    None
+    // A SOF header alone says nothing about the remaining image. Decode with
+    // the existing image crate's allocation limits before reporting dimensions.
+    let reader =
+        image::io::Reader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Jpeg);
+    let (width, height) = reader.decode().ok()?.dimensions();
+    (width > 0 && height > 0).then_some((width, height))
+}
+
+fn gif_take<'a>(bytes: &'a [u8], cursor: &mut usize, len: usize) -> Option<&'a [u8]> {
+    let end = cursor.checked_add(len)?;
+    let result = bytes.get(*cursor..end)?;
+    *cursor = end;
+    Some(result)
+}
+
+fn gif_sub_blocks(bytes: &[u8], cursor: &mut usize) -> Option<Vec<u8>> {
+    let mut data = Vec::new();
+    loop {
+        let len = gif_take(bytes, cursor, 1)?[0] as usize;
+        if len == 0 {
+            return Some(data);
+        }
+        data.extend_from_slice(gif_take(bytes, cursor, len)?);
+    }
+}
+
+/// Validate LZW codes and the exact pixel count without allocating a pixel
+/// buffer. Dictionary entries need only their decoded lengths, at most 4096.
+fn gif_lzw_valid(data: &[u8], min_bits: u8, pixels: usize, colors: usize) -> bool {
+    if !(2..=8).contains(&min_bits) {
+        return false;
+    }
+    let Some(total_bits) = data.len().checked_mul(8) else {
+        return false;
+    };
+    let clear = 1usize << min_bits;
+    let end = clear + 1;
+    let mut lengths = [1usize; 4096];
+    let mut next = end + 1;
+    let mut bits = min_bits as usize + 1;
+    let mut offset = 0;
+    let mut previous: Option<usize> = None;
+    let mut cleared = false;
+    let mut decoded = 0usize;
+    while total_bits.saturating_sub(offset) >= bits {
+        let byte = offset / 8;
+        let word = data[byte] as u32
+            | ((data.get(byte + 1).copied().unwrap_or(0) as u32) << 8)
+            | ((data.get(byte + 2).copied().unwrap_or(0) as u32) << 16);
+        let code = ((word >> (offset % 8)) & ((1 << bits) - 1)) as usize;
+        offset += bits;
+        if code == clear {
+            next = end + 1;
+            bits = min_bits as usize + 1;
+            previous = None;
+            cleared = true;
+            continue;
+        }
+        if code == end {
+            return cleared && decoded == pixels;
+        }
+        if !cleared || code > next || (code < clear && code >= colors) {
+            return false;
+        }
+        let length = if code == next {
+            let Some(prev) = previous else { return false };
+            lengths[prev] + 1
+        } else {
+            lengths[code]
+        };
+        if length > pixels.saturating_sub(decoded) {
+            return false;
+        }
+        decoded += length;
+        if let Some(prev) = previous {
+            if next < lengths.len() {
+                lengths[next] = lengths[prev] + 1;
+                next += 1;
+                if next == 1 << bits && bits < 12 {
+                    bits += 1;
+                }
+            }
+        }
+        previous = Some(code);
+    }
+    false // Missing LZW end code.
+}
+
+fn gif_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    let mut cursor = 0;
+    let header = gif_take(bytes, &mut cursor, 13)?;
+    if !matches!(&header[..6], b"GIF87a" | b"GIF89a") {
+        return None;
+    }
+    let le = |s: &[u8]| u16::from_le_bytes([s[0], s[1]]) as u32;
+    let width = le(&header[6..8]);
+    let height = le(&header[8..10]);
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let table_size = |packed: u8| 2usize << (packed & 7);
+    let global_colors = if header[10] & 0x80 != 0 {
+        let colors = table_size(header[10]);
+        gif_take(bytes, &mut cursor, colors * 3)?;
+        if header[11] as usize >= colors {
+            return None;
+        }
+        colors
+    } else {
+        0
+    };
+    let mut frames = 0;
+    loop {
+        match gif_take(bytes, &mut cursor, 1)?[0] {
+            0x3b => return (frames > 0 && cursor == bytes.len()).then_some((width, height)),
+            0x21 => {
+                let label = gif_take(bytes, &mut cursor, 1)?[0];
+                match label {
+                    0xf9 => {
+                        let block = gif_take(bytes, &mut cursor, 6)?;
+                        if block[0] != 4 || block[5] != 0 {
+                            return None;
+                        }
+                    }
+                    0x01 | 0xff => {
+                        let len = gif_take(bytes, &mut cursor, 1)?[0];
+                        if len != if label == 0x01 { 12 } else { 11 } {
+                            return None;
+                        }
+                        gif_take(bytes, &mut cursor, len as usize)?;
+                        gif_sub_blocks(bytes, &mut cursor)?;
+                    }
+                    _ => {
+                        gif_sub_blocks(bytes, &mut cursor)?;
+                    }
+                }
+            }
+            0x2c => {
+                let frame = gif_take(bytes, &mut cursor, 9)?;
+                let w = le(&frame[4..6]);
+                let h = le(&frame[6..8]);
+                if w == 0 || h == 0 || le(&frame[..2]) + w > width || le(&frame[2..4]) + h > height
+                {
+                    return None;
+                }
+                let colors = if frame[8] & 0x80 != 0 {
+                    let colors = table_size(frame[8]);
+                    gif_take(bytes, &mut cursor, colors * 3)?;
+                    colors
+                } else {
+                    global_colors
+                };
+                if colors == 0 {
+                    return None;
+                }
+                let min_bits = gif_take(bytes, &mut cursor, 1)?[0];
+                let data = gif_sub_blocks(bytes, &mut cursor)?;
+                let pixels = (w as usize).checked_mul(h as usize)?;
+                if !gif_lzw_valid(&data, min_bits, pixels, colors) {
+                    return None;
+                }
+                frames += 1;
+            }
+            _ => return None,
+        }
+    }
 }
 
 fn image_recommendation(bytes: u64, width: Option<u32>, height: Option<u32>) -> String {
