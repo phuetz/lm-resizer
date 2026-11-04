@@ -5632,17 +5632,43 @@ fn filter_diff_summary(raw: &str) -> String {
 }
 
 fn filter_journal(raw: &str) -> String {
-    let mut info = 0;
+    // Only recognize journalctl's short timestamp. Preserve host, unit, PID and
+    // message exactly; never merge diagnostics or unrecognized continuation lines.
+    let timestamp = Regex::new(
+        r"^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) +[0-9]{1,2} [0-9]{2}:[0-9]{2}:[0-9]{2} ",
+    )
+    .expect("journal timestamp regex");
+    let lines: Vec<_> = raw.lines().collect();
     let mut kept = Vec::new();
-    for line in raw.lines() {
-        if line.split_whitespace().nth(1) == Some("INFO") && !FAILURE_SIGNAL.is_match(line) {
-            info += 1;
-        } else {
-            kept.push(line.to_string());
+    let mut index = 0;
+    while index < lines.len() {
+        let first = lines[index];
+        let mut end = index + 1;
+        if !FAILURE_SIGNAL.is_match(first) {
+            if let Some(prefix) = timestamp.find(first) {
+                let message = &first[prefix.end()..];
+                while end < lines.len() && !FAILURE_SIGNAL.is_match(lines[end]) {
+                    let Some(next_prefix) = timestamp.find(lines[end]) else {
+                        break;
+                    };
+                    if &lines[end][next_prefix.end()..] != message {
+                        break;
+                    }
+                    end += 1;
+                }
+            }
         }
-    }
-    if info > 0 {
-        kept.push(format!("{info} INFO lines; raw: tee list"));
+        kept.push(first.to_string());
+        if end - index > 2 {
+            kept.push(format!(
+                "[{} repeated journal records; original: tee list]",
+                end - index - 2
+            ));
+        }
+        if end - index > 1 {
+            kept.push(lines[end - 1].to_string());
+        }
+        index = end;
     }
     append_omitted(kept, 0)
 }
@@ -16402,6 +16428,34 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
         let before = expansion.clone();
         append_recovery_instruction(&mut expansion, hint, &raw, false);
         assert_eq!(expansion, before);
+    }
+
+    #[test]
+    fn journal_repeated_short_records_keep_time_bounds_and_diagnostics() {
+        let raw = (0..43)
+            .map(|i| format!("Nov 04 10:00:{i:02} synthetic service[123]: Started worker.\n"))
+            .collect::<String>()
+            + "Nov 04 10:01:00 synthetic service[123]: ERROR: failure\n"
+            + "Nov 04 10:01:01 synthetic service[123]: ERROR: failure\n"
+            + "  at worker:17\n";
+        let view = filter_journal(&raw);
+        assert!(view.len() < raw.len() / 2, "{view}");
+        assert!(view.contains("Nov 04 10:00:00"));
+        assert!(view.contains("Nov 04 10:00:42"));
+        assert!(view.contains("41 repeated journal records"));
+        assert_eq!(view.matches("ERROR: failure").count(), 2);
+        assert!(view.contains("  at worker:17"));
+    }
+
+    #[test]
+    fn journal_distinct_records_and_unknown_formats_stay_visible() {
+        for raw in [
+            "Nov 04 10:00:00 host unit[1]: value=1\nNov 04 10:00:01 host unit[1]: value=2\n",
+            "Nov 04 10:00:00 host unit[1]: value=1\nNov 04 10:00:01 host unit[2]: value=1\n",
+            "arbitrary line\narbitrary line\n  stack frame\n",
+        ] {
+            assert_eq!(filter_journal(raw), raw);
+        }
     }
 
     #[test]
