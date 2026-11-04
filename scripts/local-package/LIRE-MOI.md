@@ -8,14 +8,14 @@ PowerShell 5.1 ou ultérieur et le runtime Microsoft Visual C++ x64
 (`VCRUNTIME140.dll`, plus l'UCRT du système). Ce runtime était déjà présent sur
 la machine de recette Windows 11 ; il n'est pas fourni par cette archive.
 Une machine Windows vierge sans ce runtime n'a pas été testée. Si Windows
-signale cette DLL absente, conserver l'erreur et demander à Patrice de préparer
+signale cette DLL absente, conserver l'erreur et demander au mainteneur de préparer
 le prérequis ; aucun compilateur n'est nécessaire. Les temps de recette sont
 dans le rapport du lot.
 
 **Ce n'est pas une release signée.** Le SHA-256 permet de comparer les octets à
 l'empreinte transmise séparément ; il ne garantit pas l'identité de l'auteur.
 Pas de signature Authenticode, de certificat ni de signature de distribution.
-Signature, certificat et publication restent à Patrice. Si une protection
+Signature, certificat et publication restent au mainteneur. Si une protection
 Windows refuse ce binaire ou les scripts, conserver le message et arrêter ;
 ce mode d'emploi ne demande pas de désactiver une protection.
 
