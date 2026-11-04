@@ -34,9 +34,26 @@ fn compress_to_json(content: &str, query: &str) -> String {
     })
 }
 
+#[cfg(any(target_arch = "wasm32", test))]
+/// # Safety
+/// `ptr` must point to `len` initialized bytes, or be null with `len == 0`.
+unsafe fn slice_to_str<'a>(ptr: *const u8, len: usize) -> Result<&'a str, String> {
+    if len == 0 {
+        return Ok("");
+    }
+    if len > isize::MAX as usize {
+        return Err("input length exceeds isize::MAX".to_string());
+    }
+    if ptr.is_null() {
+        return Err("null pointer with non-zero length".to_string());
+    }
+    std::str::from_utf8(std::slice::from_raw_parts(ptr, len))
+        .map_err(|err| format!("input is not valid UTF-8: {err}"))
+}
+
 #[cfg(target_arch = "wasm32")]
 mod abi {
-    use super::{compress_to_json, retrieve_to_json};
+    use super::{compress_to_json, retrieve_to_json, slice_to_str};
     use std::alloc::{alloc, dealloc, Layout};
     use std::ffi::{c_char, CString};
 
@@ -123,19 +140,6 @@ mod abi {
         }
     }
 
-    /// # Safety
-    /// `ptr` must point to `len` initialized bytes, or be null with `len == 0`.
-    unsafe fn slice_to_str<'a>(ptr: *const u8, len: usize) -> Result<&'a str, String> {
-        if len == 0 {
-            return Ok("");
-        }
-        if ptr.is_null() {
-            return Err("null pointer with non-zero length".to_string());
-        }
-        std::str::from_utf8(std::slice::from_raw_parts(ptr, len))
-            .map_err(|err| format!("input is not valid UTF-8: {err}"))
-    }
-
     fn error_report(message: &str) -> String {
         serde_json::json!({
             "error": message,
@@ -180,6 +184,29 @@ fn retrieve_to_json(hash: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn wasm_slice_rejects_length_above_isize_max_before_pointer_checks() {
+        let error =
+            unsafe { super::slice_to_str(std::ptr::null(), isize::MAX as usize + 1) }.unwrap_err();
+        assert_eq!(error, "input length exceeds isize::MAX");
+    }
+
+    #[test]
+    fn wasm_slice_preserves_empty_utf8_and_invalid_input_checks() {
+        assert_eq!(
+            unsafe { super::slice_to_str(std::ptr::null(), 0) }.unwrap(),
+            ""
+        );
+        assert!(unsafe { super::slice_to_str(std::ptr::null(), 1) }.is_err());
+        let text = "écho";
+        assert_eq!(
+            unsafe { super::slice_to_str(text.as_ptr(), text.len()) }.unwrap(),
+            text
+        );
+        let invalid = [255];
+        assert!(unsafe { super::slice_to_str(invalid.as_ptr(), invalid.len()) }.is_err());
+    }
+
     use super::{compress_to_json, retrieve_to_json};
 
     #[test]
