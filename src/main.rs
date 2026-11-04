@@ -16434,6 +16434,8 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
                 "plugins/claude-code/tests/test_hook.py",
                 "plugins/claude-code/tests/test_execution.py",
                 "scripts/check-doc-links.py",
+                "scripts/package-local.py",
+                "scripts/local-package/check-package.py",
                 "scripts/check-public-tree.py",
                 "scripts/demo.py",
                 "bench/public-checks/replay-failures.py",
