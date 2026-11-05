@@ -257,11 +257,22 @@ fn non_utf8_omissions_never_cost_more_than_the_original() {
 fn utf8_text_resembling_the_non_utf8_banner_is_left_unchanged() {
     let dir = tempfile::tempdir().unwrap();
     let text = "[non-UTF-8 capture: literal ascii text]\nhello\n";
+    #[cfg(unix)]
     let script = format!("printf '{}'", text.replace('\n', "\\n"));
-    let out = command(dir.path())
-        .args(["exec", "--json", "--", "sh", "-c", &script])
-        .output()
-        .unwrap();
+    let mut cmd = command(dir.path());
+    cmd.args(["exec", "--json", "--"]);
+    #[cfg(unix)]
+    cmd.args(["sh", "-c", &script]);
+    #[cfg(windows)]
+    cmd.args([
+        "powershell.exe",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "[Console]::Write(\"[non-UTF-8 capture: literal ascii text]`nhello`n\")",
+    ]);
+    let out = cmd.output().unwrap();
+    assert!(out.status.success(), "{out:?}");
     let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(report["output"].as_str().unwrap(), text);
     assert_eq!(report["tokens_saved"].as_i64().unwrap(), 0);
