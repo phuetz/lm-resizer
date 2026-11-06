@@ -130,12 +130,12 @@ sudo apt-get install -y --no-install-recommends ca-certificates curl git gcc g++
 
 Des compilations et installations antérieures de la candidate sont vérifiées sous Linux x86_64 et Windows x86_64 avec Rust 1.95.0. Ce parcours est distinct de l’installation signée ; voir le détail de validation ci-dessus. Les autres plateformes restent à vérifier.
 
-Pour cette candidate non publiée, utiliser un checkout existant. Après publication, les sources du tag pourront être téléchargées ainsi (Bash ou PowerShell). `lm-resizer` garde son état dans `~/lm-resizer` : clonez depuis un autre dossier (par exemple `mkdir -p ~/src && cd ~/src` sous Bash, ou `New-Item -ItemType Directory -Force "$HOME\src" | Set-Location` sous PowerShell) plutôt que depuis votre dossier personnel :
-
-~~~sh
-git clone --branch v0.2.7 https://github.com/phuetz/lm-resizer.git
-cd lm-resizer
-~~~
+Pour cette candidate non publiée, utiliser un checkout existant. Les commandes
+ci-dessous se lancent à sa racine. Les instructions de téléchargement des sources
+tagguées sont préparées dans la
+[procédure de release](docs/RELEASE.md#prepared-installation-text-after-publication)
+pour après publication. Placer les checkouts hors de `~/lm-resizer`, le dossier
+d'état par défaut, par exemple dans `~/src`.
 
 Les blocs Rust ci-dessous s'exécutent depuis la racine de ce checkout. Si vous êtes déjà dans un checkout, ne le clonez pas une deuxième fois.
 

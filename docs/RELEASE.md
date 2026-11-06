@@ -197,3 +197,14 @@ The Windows installer updates the user PATH. On Linux/macOS, add the destination
 to the shell PATH if needed. Prepared platforms are Linux x86_64, macOS
 x86_64/arm64 and Windows x86_64; a platform is validated only after its own
 installation smoke test passes. A fresh-machine duration has not been measured.
+
+Tagged sources (after publication), from a parent directory outside the default
+state directory `~/lm-resizer`, for example `~/src`:
+
+~~~sh
+git clone --branch v0.2.7 https://github.com/phuetz/lm-resizer.git
+cd lm-resizer
+~~~
+
+Then follow the platform prerequisites and source-install commands in the README.
+The unpublished candidate uses an existing checkout instead of this tag.

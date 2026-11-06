@@ -34,8 +34,16 @@ for (const file of ['README.md', 'README.fr.md']) {
       `${file}: every installer must match rust-toolchain.toml`);
   }
   assert.match(doc, /\. "\$HOME\/\.cargo\/env"/);
-  assert.match(doc, /git clone --branch v0\.2\.7 https:\/\/github\.com\/phuetz\/lm-resizer\.git/);
-  assert.match(doc, /cd lm-resizer/);
+  const unpublished = /^release_key=''$/m.test(fs.readFileSync('install.sh', 'utf8'));
+  if (unpublished) {
+    assert.match(doc, /existing checkout|checkout existant/);
+    assert.doesNotMatch(doc, /git clone --branch v0\.2\.7/);
+    assert.match(fs.readFileSync('docs/RELEASE.md', 'utf8'),
+      /git clone --branch v0\.2\.7 https:\/\/github\.com\/phuetz\/lm-resizer\.git/);
+  } else {
+    assert.match(doc, /git clone --branch v0\.2\.7 https:\/\/github\.com\/phuetz\/lm-resizer\.git/);
+    assert.match(doc, /cd lm-resizer/);
+  }
   assert.match(doc, /ca-certificates curl git gcc g\+\+ libc6-dev/);
   assert.match(doc, /rust-toolchain\.toml/);
   assert.match(doc, /lm-resizer 0\.2\.7/);
