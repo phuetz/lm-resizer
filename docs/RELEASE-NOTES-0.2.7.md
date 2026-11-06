@@ -31,29 +31,41 @@ been published by this preparation process.
 
 ## Validation and limitations
 
-The local Linux suite was exercised with offline dependencies. Nine networking
-checks cannot run in the restricted validation environment: loopback socket
-creation fails with `Operation not permitted`, before application assertions.
-The affected checks remain enabled and must be run on an unrestricted Linux host:
+Validation is platform- and revision-specific. Earlier Linux candidate checks
+exercised the suite with loopback sockets, including the networking checks in
+`api_key_hygiene`, `proxy_security` and `stats_interfaces`. These checks remain
+enabled; a restricted host that refuses loopback sockets cannot validate them.
+The earlier restricted run is not the final validation status of all Linux hosts.
 
-- `api_key_hygiene`: `key_from_environment_is_not_forwarded_in_argv`,
-  `key_from_flag_is_not_forwarded_to_the_proxy_argv`,
-  `key_file_must_be_private_and_is_not_forwarded_in_argv`.
-- `proxy_security`: `browser_requests_from_another_origin_never_reach_the_upstream`,
-  `clients_without_a_foreign_origin_still_reach_the_upstream`,
-  `upstream_redirect_is_not_followed_with_the_api_key`,
-  `request_with_a_foreign_host_header_is_refused`,
-  `non_loopback_listen_requires_an_explicit_flag`.
-- `stats_interfaces`: `http_stats_matches_cli_with_exec_history`.
+The 6 November publication preparation replayed the corrected portable byte
+control on Linux: all eight cases passed. Its full workspace run recorded
+1626 passed, nine failures at denied socket creation, and two ignored tests.
+`check-release.sh` stopped while fetching the pinned comparison archive because
+DNS was unavailable. It has not passed through to the signing gate on this host;
+the signing-key check, run separately, rejects the intentionally empty key.
 
-Large failing Vitest output is deliberately not reduced automatically. A
-synthetic 215,374-byte fixture retained all bytes and its failure exit code;
-this does not constitute a real Vitest execution or a compression improvement.
+Windows x86_64 candidate validation on 5 November used Rust 1.95.0/MSVC:
+
+- The author recorded 441 passed tests, no failures, plus source installation.
+- An independent replay recorded 440 passed and one failure: ripgrep was absent
+  from that replay's PATH. This is a prerequisite limitation, not a fully green
+  independent Windows suite. Git and ripgrep must be available for the full run.
+- Native PowerShell/cmd producers, accented paths, CRLF, exit-code propagation
+  and byte-for-byte tee recovery were exercised. The portable Python byte
+  contract still needs its own native-Windows replay after the control fix.
+
+Portable checks on Linux do not constitute native Windows execution. Re-run the
+full release checks on the exact final publication tree and each claimed platform;
+prior results do not certify a later tree or a signed download.
+
+Large failing Vitest output is deliberately not reduced automatically. Synthetic
+fixtures exercise preservation of bytes and failure exit codes; they do not
+constitute a real Vitest execution or a compression improvement.
 Journal grouping currently handles English short timestamps only; other formats
 and nonidentical messages may remain unreduced.
 
-The local source archive is **unsigned**. No Windows build or runtime was
-validated in this final preparation; **macOS was not executed**. Installer
+The local source archive is **unsigned**. Windows source validation is described
+above; **macOS was not executed**. Installer
 signature verification requires the maintainer's release key and signed release
 assets. The source archive is not an installer or a validated binary package.
 The local proxy does not authenticate local clients; see [SECURITY](../SECURITY.md).

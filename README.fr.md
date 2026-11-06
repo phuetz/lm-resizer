@@ -2,7 +2,7 @@
 
 LM Resizer est un CLI Rust local qui réduit les sorties de commande bruyantes avant leur entrée dans le contexte d'un agent IA. Il lance les commandes, construit des vues compactes des formats reconnus et conserve les octets originaux pour les relire. Il propose aussi des outils MCP et un proxy HTTP. Le CLI fonctionne sans compte ni modèle de langage. Sur la démonstration JSON synthétique fournie, il réduit 36751 octets à 2700 et 12735 jetons à 1340 (`o200k_base`, comptage exact), avec récupération identique à l’octet. Ces mesures décrivent uniquement cette fixture ; elles se reproduisent avec `python3 scripts/demo.py` (voir plus bas).
 
-**Version candidate 0.2.7, non publiée.** L'installation précompilée ci-dessous devient utilisable après configuration de la clé de signature et publication des artefacts signés par le mainteneur. L'objectif d'une première installation est inférieur à cinq minutes avec un binaire précompilé ; cette durée n'a pas été vérifiée sur une machine vierge. La compilation exige les prérequis indiqués plus bas et peut prendre davantage de temps. La suite Linux complète avec sockets locales ainsi que le build, les tests ciblés et l’installation depuis les sources sous Windows ont réussi. L’installation précompilée signée et la validation macOS restent à faire.
+**Version candidate 0.2.7, non publiée.** L'installation précompilée sera disponible après configuration de la clé de signature et publication des artefacts signés par le mainteneur. L'objectif d'une première installation est inférieur à cinq minutes avec un binaire précompilé ; cette durée n'a pas été vérifiée sur une machine vierge. La compilation exige les prérequis indiqués plus bas et peut prendre davantage de temps. La validation antérieure de la candidate a exercé la suite Linux avec sockets locales ainsi que le build, les tests et l’installation depuis les sources sous Windows. Le contrôle actuel de release est bloqué par les restrictions réseau de la machine de validation. La revue Windows a relevé le prérequis ripgrep manquant ; voir [le détail de validation](docs/RELEASE-NOTES-0.2.7.md#validation-and-limitations). L’installation précompilée signée et la validation macOS restent à faire.
 
 [English](README.md) · [Référence CLI](docs/CLI-REFERENCE.md) · [Conditions de publication](docs/PUBLICATION.md)
 
@@ -10,23 +10,11 @@ LM Resizer est un CLI Rust local qui réduit les sorties de commande bruyantes a
 
 Avant publication de la release signée, les URL de téléchargement versionnées sont indisponibles. Pour cette candidate, suivre la section **Compiler depuis les sources** dans un checkout existant.
 
-Binaire précompilé pour Linux et macOS (après publication) :
-
-~~~sh
-curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.sh -o install.sh && sh install.sh
-export PATH="$HOME/.local/bin:$PATH"
-lm-resizer --version
-~~~
-
-Windows PowerShell :
-
-~~~powershell
-irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.ps1 | iex
-~~~
-
-L'installeur vérifie la signature de l'archive avec la clé du mainteneur écrite dans l'installeur (`openssl` est nécessaire sous Linux et macOS), puis sa somme SHA-256 et la version du binaire, avant de poser `lm-resizer` dans `~/.local/bin` par défaut. La somme seule, servie par la même release que l'archive, ne verrait pas une archive remplacée. Plateformes préparées : Linux x86_64, macOS x86_64/arm64 et Windows x86_64.
-
-Sur Linux et macOS, l'installeur affiche la ligne à ajouter quand `~/.local/bin` n'est pas dans le `PATH` ; pour la rendre permanente sous Bash, lancez `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc` (`~/.zshrc` pour zsh) puis ouvrez un nouveau terminal. L'installeur Windows met à jour le `PATH` utilisateur. `LM_RESIZER_INSTALL_DIR` permet de choisir un autre répertoire. Pour désinstaller un binaire précompilé, retirez-le de ce répertoire. [Windows : repli TLS, PowerShell 5.1 et récupération exacte](docs/WINDOWS.md).
+Suivre [Compiler depuis les sources](#install-from-source) avec les prérequis ci-dessous.
+Les téléchargements signés ne sont pas disponibles pour cette candidate. La
+[procédure de release](docs/RELEASE.md#prepared-installation-text-after-publication)
+contient le texte d'installation prêt pour la publication.
+[Windows : repli TLS, PowerShell 5.1 et récupération exacte (FR)](docs/WINDOWS.md).
 
 ## Reproduire un exemple mesuré
 
@@ -122,6 +110,8 @@ Au-delà de **2 Mio**, ou pour une séquence sans coupure de plus de **64 Kio**,
 
 Les résultats des anciens bancs restent dans le dépôt comme preuves datées. Certains corpus originaux sont exclus de l'arbre public ; ils ne constituent pas une promesse actuelle de performance reproductible.
 
+<a id="install-from-source"></a>
+
 ## Compiler depuis les sources
 
 Le CLI requiert Rust **1.91 ou plus récent** ; `rust-toolchain.toml` épingle **1.95.0**, avec rustfmt et clippy. Utilisez rustup officiel si le compilateur de la distribution est trop ancien.
@@ -138,9 +128,9 @@ sudo apt-get install -y --no-install-recommends ca-certificates curl git gcc g++
 - **macOS** : installez les outils de ligne de commande Xcode (`xcode-select --install`) ; ils fournissent Git, Clang/Clang++, les en-têtes et le SDK. Terminez la boîte de dialogue d'installation avant de poursuivre.
 - **Windows x86_64** : installez [Git for Windows](https://git-scm.com/downloads/win) et [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022) avec **Développement Desktop en C++**, les outils **MSVC C++ x64/x86** et le **SDK Windows**. Si ces composants sont déjà présents, conservez-les. Exécutez le bloc source dans Developer PowerShell avec l’environnement MSVC x64 et SDK Windows chargé. Une erreur de lien `kernel32.lib` indique un chemin de bibliothèque du SDK Windows manquant ; vérifiez `LIB` ainsi que le compilateur sur `PATH`.
 
-La compilation et l’installation depuis les sources sont vérifiées sous Linux x86_64 et Windows x86_64 avec Rust 1.95.0. Les autres plateformes restent à vérifier.
+Des compilations et installations antérieures de la candidate sont vérifiées sous Linux x86_64 et Windows x86_64 avec Rust 1.95.0. Ce parcours est distinct de l’installation signée ; voir le détail de validation ci-dessus. Les autres plateformes restent à vérifier.
 
-Téléchargez les sources du tag public (Bash ou PowerShell). `lm-resizer` garde son état dans `~/lm-resizer` : clonez depuis un autre dossier (par exemple `mkdir -p ~/src && cd ~/src` sous Bash, ou `New-Item -ItemType Directory -Force "$HOME\src" | Set-Location` sous PowerShell) plutôt que depuis votre dossier personnel :
+Pour cette candidate non publiée, utiliser un checkout existant. Après publication, les sources du tag pourront être téléchargées ainsi (Bash ou PowerShell). `lm-resizer` garde son état dans `~/lm-resizer` : clonez depuis un autre dossier (par exemple `mkdir -p ~/src && cd ~/src` sous Bash, ou `New-Item -ItemType Directory -Force "$HOME\src" | Set-Location` sous PowerShell) plutôt que depuis votre dossier personnel :
 
 ~~~sh
 git clone --branch v0.2.7 https://github.com/phuetz/lm-resizer.git

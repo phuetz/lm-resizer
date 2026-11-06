@@ -285,7 +285,7 @@ enum Commands {
     Smart {
         /// Source file to summarize.
         input: PathBuf,
-        /// Résumer la structure syntaxique localement, avec signatures et lignes.
+        /// Summarize syntactic structure locally with signatures and line ranges.
         #[arg(long)]
         ast: bool,
         /// User query used by relevance-aware compressors.
@@ -10831,8 +10831,7 @@ fn host_name(value: &str) -> &str {
 }
 
 /// `Origin` désigne le proxy lui-même : `http`, port et adresse d'écoute
-/// exacte. Une autre adresse de boucle locale sur le même port est un autre service (contre-revue
-/// du 21/10/2026) ; `null` (iframe sandboxée, fichier local) n'est jamais le proxy.
+/// exacte. Une autre adresse de boucle locale sur le même port est un autre service ; `null` (iframe sandboxée, fichier local) n'est jamais le proxy.
 fn is_own_origin(origin: &axum::http::HeaderValue, bind: SocketAddr) -> bool {
     let Some(uri) = origin
         .to_str()
@@ -14931,7 +14930,7 @@ Successfully tagged localhost/app:latest\n";
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 
-    /// Revue indépendante B2 et contre-audit Grok du 9 octobre : `docker compose exec -T` (sans
+    /// Régression de capture interactive : `docker compose exec -T` (sans
     /// pseudo-terminal, mais l'entrée reste ouverte), `git credential fill`, `npm run server`,
     /// `php -S`, `make run-server` et `docker run` étaient enveloppés ; `exec` retenait l'invite ou
     /// le journal jusqu'à la fin. Règle prudente : n'est enveloppée qu'une commande qu'une vue réduit
@@ -15007,7 +15006,7 @@ Successfully tagged localhost/app:latest\n";
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 
-    /// Contre-audit Grok n° 2 (10 octobre) : `tsc -w`, `npx vitest`, `python3 -m pytest -f`,
+    /// Régression de détection des veilles : `tsc -w`, `npx vitest`, `python3 -m pytest -f`,
     /// `pytest -fv`… étaient enveloppés et restaient muets à une seconde, alors que `tsc --watch`,
     /// `vitest` et `pytest -f` partaient directement. La détection de la sortie en direct passe par la
     /// même lecture que la reconnaissance des lanceurs (enveloppes retirées, nom normalisé) et lit les
@@ -15083,7 +15082,7 @@ Successfully tagged localhost/app:latest\n";
                 }
             }
         }
-        // Lignes exactes du tableau du contre-audit, en plus des combinaisons ci-dessus.
+        // Autres variantes explicites, en plus des combinaisons ci-dessus.
         for line in [
             "bash -lc 'tsc -w'",
             "bash -lc 'npx vitest'",

@@ -31,11 +31,13 @@ with tempfile.TemporaryDirectory(prefix='windows contract été ') as folder:
     for name, raw, code, flags in [
         ('oem850', 'fichier-été.txt\r\n'.encode('cp850'), 0, []),
         ('crlf', b'line 1\r\nline 2\r\n', 0, []),
+        ('short-failure', b'ERROR short\r\n', 23, ['--raw-on-failure']),
         ('long-failure', journal.encode(), 23, ['--raw-on-failure']),
         ('long-success', journal.encode(), 0, []),
     ]:
-        # Since the generic views, a failing producer's view starts with one status line.
-        shown = (f'[FAIL] Command failed (exit code: {code})\n'.encode() + raw) if code else raw
+        # --raw-on-failure preserves the body; status stays in JSON and the exit code.
+        shown = raw if '--raw-on-failure' in flags or not code else (
+            f'[FAIL] Command failed (exit code: {code})\n'.encode() + raw)
         source = root/'résumé avec espaces.bin'
         source.write_bytes(raw)
         report = json.loads(run(['exec', '--json', *flags, '--', sys.executable, str(emitter), str(source), str(code)], code=code))
@@ -49,7 +51,8 @@ with tempfile.TemporaryDirectory(prefix='windows contract été ') as folder:
         assert '\ufffd' not in report['output']
         if flags:
             assert report['output'].encode() == shown
-            assert not report['compression_steps']
+            assert report['filter'] == 'raw_on_failure'
+            assert all(step == 'passthrough_larger' for step in report['compression_steps'])
         results.append(dict(case=name, bytes=len(raw), exit=code, recovered_exact=True))
     source = root/'journal.txt'
     source.write_bytes(journal.encode())

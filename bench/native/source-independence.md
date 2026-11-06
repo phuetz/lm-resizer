@@ -1,6 +1,6 @@
 # Reprise de conception des vues natives
 
-Le contre-audit a identifié de vraies transcriptions dans la livraison précédente. Elles ne sont pas défendues au motif que les sorties étaient bonnes. Cette reprise supprime les routes mortes et change les modèles de traitement ; elle ne se limite pas à renommer les fonctions.
+Cette conception remplace des modèles de traitement trop proches du code de comparaison, supprime les routes mortes et ajoute une barrière de similarité. L'égalité des sorties ne suffit pas à établir l'indépendance d'une implémentation.
 
 | Passage | Traitement |
 |---|---|
@@ -14,7 +14,7 @@ Le contre-audit a identifié de vraies transcriptions dans la livraison précéd
 
 ## Barrière reproductible
 
-`python3 bench/public-checks/check_source_similarity.py` lit **l'archive** RTK 0.50.0, après contrôle de son SHA-256 épinglé dans `bench/rtk-parity/reference.json`. Aucun arbre amont modifiable ne sert de référence. L'archive est téléchargée puis vérifiée par `bench/public-checks/ensure_oracle_source.py` si elle manque (l'ancien `bench/real/build_oracle.py` n'est pas inclus dans cet export public). La barrière est appelée par `scripts/check-release.sh` avec ses sept tests de détection.
+`python3 bench/public-checks/check_source_similarity.py` lit **l'archive** RTK 0.50.0, après contrôle de son SHA-256 épinglé dans `bench/rtk-parity/reference.json`. Aucun arbre amont modifiable ne sert de référence. L'archive est téléchargée puis vérifiée par `bench/public-checks/ensure_oracle_source.py` si elle manque. La barrière est appelée par `scripts/check-release.sh` avec ses sept tests de détection.
 
 Toutes les fonctions des fichiers Rust de `src/` sont examinées, même après un module de tests. Les corps de tests et les déclarations sont exclus : des entrées et sorties de test communes sont autorisées. Les commentaires disparaissent, identifiants locaux, nombres et chaînes deviennent des jetons génériques ; les méthodes et mots-clefs Rust restent significatifs. Fenêtre de recherche : 32 jetons ; rejet à **56 jetons contigus**. Aucun fichier du produit n'est exempté. Le rapport liste aussi les rapprochements sous le seuil, pour relecture.
 
@@ -34,7 +34,7 @@ La [reprise suivante](patch-revision.md) ajoute une signature de sélection au n
 
 Le test d'intégration `git_history_with_patches_keeps_each_commit_and_its_complete_patch` crée deux commits, exige une réduction de taille en direct et via `exec`, reconstruit avec `expand`, puis compare aux octets de `git log -p` et relit `tee read`. Le banc dédié exige aussi un gain de jetons, sur deux historiques distincts (répétitions et lignes uniques). Les tests du codec couvrent CRLF/LF, fin sans saut de ligne, chemins avec espaces et Unicode, directives littérales, plus de 200 lignes uniques et plus de 20 lignes de contexte, et rejettent les répétitions malformées ou démesurées. Les tests des dates et du lecteur binaire restent inchangés.
 
-L'historique antérieur n'a pas été réécrit. Sa reconstruction avant publication appartient au pilote.
+L'historique antérieur n'a pas été réécrit. L'export à historique neuf avant publication relève du mainteneur ; voir [la procédure](../../docs/PUBLICATION.md).
 
 
 ## Petites fonctions complètes

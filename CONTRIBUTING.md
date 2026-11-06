@@ -1,8 +1,9 @@
 # Contributing
 
-This project is a Rust-only port. Keep contributions aligned with that boundary:
-no Python runtime surface, package manifest, helper script, or required Python
-tooling should be added.
+The native CLI and library have a Rust-only runtime. Do not add a Python runtime
+dependency or package manifest. Offline verification, packaging and demonstration
+scripts may use Python 3 and its standard library; Python is not required to run
+the native CLI.
 
 ## Local Verification
 

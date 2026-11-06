@@ -41,11 +41,9 @@ enregistrement `!0` ou `!1` porte le LF final, comme pour LMR-LINES.
 Toutes les définitions restent lisibles dans l'en-tête. Les URL complètes et
 identifiants originaux sont reconstruits, sans troncature.
 
-## Contrôles actuels
+## Contrôles disponibles
 
-`bench/real/run.py` (non inclus dans cet export public) contrôle les faits dans la vue **sans appeler son décodeur**.
-Le décodeur indépendant reste pour les tests des archives et les quatre
-mutations de `test_oracle.py`. `check_views.py` exige l’égalité littérale pour
-les fixtures et les 80 cas adverses. `capture_visible.py` ajoute des exécutions
-réelles de Docker, tsc, ESLint, Jest, pytest et Cargo, avec leurs échecs attendus.
-Voir les résultats et limites (non inclus dans cet export public).
+Les tests Rust de `tests/` vérifient la récupération et les formats historiques.
+`python3 bench/public-checks/replay-failures.py <binaire>` rejoue les diagnostics
+fournis, et `cargo test --test readme_example` vérifie le tableau public courant.
+Ces contrôles ne prétendent pas rejouer les anciens corpus externes.

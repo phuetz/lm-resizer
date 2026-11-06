@@ -1036,7 +1036,7 @@ mod tests {
         let outcome = process_upstream_line(&resp, &pending, &store, &pipeline);
         assert_eq!(outcome, ProcessOutcome::Unmodified);
 
-        // 1051-byte already-compact / uncompressible response (Astra's measurement)
+        // 1051-byte already-compact / uncompressible response (regression fixture)
         let req2 = json!({
             "jsonrpc": "2.0",
             "id": 101,

@@ -6,6 +6,12 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Core lm-resizer compression transforms and CCR storage."
+authors.workspace = true
+homepage = "https://github.com/phuetz/lm-resizer"
+readme = "README.md"
+keywords = ["llm", "compression", "context", "tokenizer", "mcp"]
+categories = ["text-processing", "development-tools"]
+include = ["src/", "build.rs", "config/", "README.md"]
 
 [lib]
 crate-type = ["rlib", "cdylib", "staticlib"]

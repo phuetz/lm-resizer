@@ -60,8 +60,10 @@ PowerShell 5.1, utiliser cmd.exe, ou une capture binaire par subprocess :
 cmd.exe /d /c "lm-resizer tee read IDENTIFIANT > original.bin"
 ```
 
-`--raw-on-failure` évite toute compression après un échec ; la capture séparée
-stdout/stderr de ce mode reste explicitement signalée. Les hashes CCR affichés
+`--raw-on-failure` conserve le corps brut après un échec, sans ajouter de ligne
+`[FAIL]` ; le statut reste dans le JSON et le code de sortie du processus. La
+capture séparée stdout/stderr de ce mode reste explicitement signalée ; une
+frontière `[stderr]` peut apparaître dans la vue, jamais dans le tee. Les hashes CCR affichés
 par `compress` désignent maintenant l’entrée avant les transformations.
 
 ## Recette reproductible

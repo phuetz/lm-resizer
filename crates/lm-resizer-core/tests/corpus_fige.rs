@@ -6,7 +6,7 @@
 //! rien. Les cas ci-dessous sont écrits une fois et ne bougent plus : quand un
 //! chiffre change, c'est le code qui a changé, pas l'échantillon.
 //!
-//! La liste vient d'une contre-revue d'Astra, qui demandait exactement cela :
+//! Le corpus couvre les propriétés suivantes :
 //! sorties courtes et longues, succès et erreurs, Unicode et séquences ANSI, et
 //! un gros diff dont le défaut n'est que dans la partie finale — le cas où une
 //! compression naïve garde le début et jette précisément ce qui comptait.

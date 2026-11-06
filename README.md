@@ -2,31 +2,19 @@
 
 LM Resizer is a local Rust CLI that reduces noisy command output before it enters an AI agent's context. It runs commands, builds compact views of supported output and stores the original bytes for later retrieval. It also offers MCP tools and an HTTP proxy. The CLI works without an account or a language model. On the bundled synthetic JSON demonstration, it reduced 36751 bytes to 2700 and 12735 tokens to 1340 (`o200k_base`, exact count), with byte-for-byte recovery. These measurements describe this fixture only; reproduce them with `python3 scripts/demo.py` (see below).
 
-**Release candidate 0.2.7, unpublished.** The prebuilt installation below becomes usable after the maintainer configures the signing key and publishes the signed artifacts. The fresh-install target is under five minutes with a prebuilt binary; this duration has not been verified on a clean machine. Source compilation needs the prerequisites listed below and can take longer. The full Linux suite with local sockets and the Windows build, targeted tests and source installation have passed. Signed prebuilt installation and macOS validation remain pending.
+**Release candidate 0.2.7, unpublished.** Signed binary installation will be available after the maintainer configures the signing key and publishes the signed artifacts. The fresh-install target is under five minutes with a prebuilt binary; this duration has not been verified on a clean machine. Source compilation needs the prerequisites listed below and can take longer. Earlier candidate validation exercised the Linux suite with local sockets and the Windows build, tests and source installation. The current release check is blocked by the validation host's network restrictions. The Windows review found a missing-ripgrep prerequisite; see [validation details](docs/RELEASE-NOTES-0.2.7.md#validation-and-limitations). Signed prebuilt installation and macOS validation remain pending.
 
-[Français](README.fr.md) · [CLI reference](docs/CLI-REFERENCE.md) · [Publication gates](docs/PUBLICATION.md)
+[Français](README.fr.md) · [CLI reference (FR)](docs/CLI-REFERENCE.md) · [Publication gates (FR)](docs/PUBLICATION.md)
 
 ## Install
 
 Before the signed release is published, the versioned download URLs are unavailable. For this candidate, use the **Install from source** section in an existing checkout.
 
-Prebuilt binary for Linux and macOS (after publication):
-
-~~~sh
-curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.sh -o install.sh && sh install.sh
-export PATH="$HOME/.local/bin:$PATH"
-lm-resizer --version
-~~~
-
-Windows PowerShell:
-
-~~~powershell
-irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.ps1 | iex
-~~~
-
-The installer verifies the archive's signature with the maintainer's key written in the installer (`openssl` is needed on Linux and macOS), then its SHA-256 checksum and binary version, before placing `lm-resizer` in `~/.local/bin` by default. The checksum alone, served by the same release as the archive, would not detect a replaced archive. Prepared platforms are Linux x86_64, macOS x86_64/arm64 and Windows x86_64.
-
-On Linux and macOS the installer prints the line to add when `~/.local/bin` is not on your `PATH`; to make it permanent in Bash, run `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc` (use `~/.zshrc` for zsh) and open a new terminal. The Windows installer updates the user `PATH`. `LM_RESIZER_INSTALL_DIR` selects another destination. To uninstall a prebuilt binary, remove it from that destination. [Windows: TLS fallback, PowerShell 5.1 and byte-exact recovery](docs/WINDOWS.md).
+Use [Install from source](#install-from-source) with the prerequisites below.
+Signed binary downloads are not available for this candidate. The maintainer's
+[release checklist](docs/RELEASE.md#prepared-installation-text-after-publication)
+contains the installation text prepared for publication.
+[Windows: TLS fallback, PowerShell 5.1 and byte-exact recovery (FR)](docs/WINDOWS.md).
 
 ## Reproduce a measured example
 
@@ -106,13 +94,13 @@ For an archived non-UTF-8 capture, `err`, `test`, `summary` and `observe` show t
 
 `tee list` sorts archives by descending UTC modification time. Since archives are content-addressed, their timestamp may differ from the latest command’s time.
 
-CCR means Compress-Cache-Retrieve: a separate content store addressed by keys, with a default lifetime of **30 minutes**. Tee archives have their own retention policy; see [recovery](docs/CLI-REFERENCE.md).
+CCR means Compress-Cache-Retrieve: a separate content store addressed by keys, with a default lifetime of **30 minutes**. Tee archives have their own retention policy; see [recovery (FR)](docs/CLI-REFERENCE.md).
 
 ## Integrations and limits
 
-Start with the CLI. MCP exposes tools to a compatible client; `install-hooks` writes agent guidance; `init-native-hooks` installs optional automatic hooks. See [agent integrations](docs/CLAUDE_CODEX.md) and [security](SECURITY.md), including permission rules for wrapped commands. These integrations write configuration only when requested.
+Start with the CLI. MCP exposes tools to a compatible client; `install-hooks` writes agent guidance; `init-native-hooks` installs optional automatic hooks. See [agent integrations (FR)](docs/CLAUDE_CODEX.md) and [security](SECURITY.md), including permission rules for wrapped commands. These integrations write configuration only when requested.
 
-`install --client all --scope project` configures project clients and leaves global Codex configuration untouched. Gemini CLI uses `init --client gemini --project-dir .`. Hooks can rewrite commands: a permission rule for an original command must also cover its `lm-resizer exec -- …` form. Lines containing pipes, redirects or `&&` remain raw; see [hook permissions and limits](docs/CLAUDE_CODEX.md). The [release guide](docs/RELEASE.md) and [additional hooks](docs/AGENT_HOOKS.md) cover these uses.
+`install --client all --scope project` configures project clients and leaves global Codex configuration untouched. Gemini CLI uses `init --client gemini --project-dir .`. Hooks can rewrite commands: a permission rule for an original command must also cover its `lm-resizer exec -- …` form. Lines containing pipes, redirects or `&&` remain raw; see [hook permissions and limits (FR)](docs/CLAUDE_CODEX.md). The [release guide](docs/RELEASE.md) and [additional hooks (FR)](docs/AGENT_HOOKS.md) cover these uses.
 
 Recognized test runners return their complete body on success and failure. Explicit `err`, `test` and `summary` views can omit lines; inspect the archive when complete evidence matters. Diagnostic recognition is heuristic and cannot recognize every possible failure message. Short or irregular output may not shrink. `bytes_saved` and `tokens_saved` are signed, so growth is visible.
 
@@ -136,9 +124,9 @@ sudo apt-get install -y --no-install-recommends ca-certificates curl git gcc g++
 - **macOS**: install Xcode Command Line Tools (`xcode-select --install`), which provide Git, Clang/Clang++, headers and the SDK. Finish the installation dialog before continuing.
 - **Windows x86_64**: install [Git for Windows](https://git-scm.com/downloads/win) and [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022) with **Desktop development with C++**, **MSVC C++ x64/x86 tools** and the **Windows SDK**. Keep existing installations if these components are already available. Run the source block in Developer PowerShell with the x64 MSVC and Windows SDK environment loaded. A `kernel32.lib` linker error means the Windows SDK library path is missing; check `LIB` as well as the compiler on `PATH`.
 
-The build and source installation were checked on Linux x86_64 and Windows x86_64 with Rust 1.95.0. Other platforms have not been reverified.
+Earlier candidate builds and source installation were checked on Linux x86_64 and Windows x86_64 with Rust 1.95.0. This is separate from signed installation; see the validation details above. Other platforms have not been reverified.
 
-Download the public tagged sources (Bash or PowerShell). `lm-resizer` keeps its state in `~/lm-resizer`, so clone from another directory (for example `mkdir -p ~/src && cd ~/src` in Bash, or `New-Item -ItemType Directory -Force "$HOME\src" | Set-Location` in PowerShell) rather than from your home folder:
+For this unpublished candidate, use an existing checkout. After publication, the tagged sources can be downloaded as follows (Bash or PowerShell). `lm-resizer` keeps its state in `~/lm-resizer`, so clone from another directory (for example `mkdir -p ~/src && cd ~/src` in Bash, or `New-Item -ItemType Directory -Force "$HOME\src" | Set-Location` in PowerShell) rather than from your home folder:
 
 ~~~sh
 git clone --branch v0.2.7 https://github.com/phuetz/lm-resizer.git

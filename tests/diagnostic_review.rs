@@ -1,4 +1,4 @@
-//! Grok3: preserve values, panic bodies and locations, not just the verdict.
+//! Diagnostic contract: preserve values, panic bodies and locations, not just the verdict.
 use std::process::Command;
 
 #[test]
