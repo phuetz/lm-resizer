@@ -1,0 +1,51 @@
+{
+  "version": "0.3.0",
+  "queries": [
+    "Where are the Windows contract, native surface and demo checks, their baseline JSON, and Windows-specific test helpers?",
+    "check_windows_contract",
+    "check_native_surface",
+    "api_key_hygiene",
+    "windows cfg test platform",
+    "check_native_surface strings",
+    "python scripts tests",
+    "stats_interfaces",
+    "proxy_security",
+    "install_verification",
+    "repository_has_no_python_runtime_surface",
+    "legacy_text_and_json_remain_byte_identical_to_baseline",
+    "LM_RESIZER_NO_CODE_EXPLORER",
+    "no Code Explorer index",
+    "advice-stale",
+    "open_private_log",
+    "BTreeSet perf",
+    "quote_program"
+  ],
+  "query_count": 18,
+  "fully_avoided_file_opens_demonstrated": 0,
+  "analyze_calls": 1,
+  "initially_not_indexed": true,
+  "false_answers_established": [],
+  "incomplete_answers": [
+    {
+      "query": "Where are the Windows contract, native surface and demo checks, their baseline JSON, and Windows-specific test helpers?",
+      "actual": "No graph snapshot found",
+      "expected": "Repository must first be indexed"
+    },
+    {
+      "query": "LM_RESIZER_NO_CODE_EXPLORER",
+      "actual": "No results",
+      "expected": "String occurs in tests/smart_contract.rs and tests/smart_ast.rs; rg required"
+    },
+    {
+      "query": "advice-stale",
+      "actual": "No results",
+      "expected": "String occurs in src/advice_cli.rs; rg required"
+    },
+    {
+      "query": "BTreeSet perf",
+      "actual": "First result set_child is unrelated",
+      "expected": "BTreeSet import and cfg(unix) use in bench/perf/run.rs; rg required"
+    }
+  ],
+  "index_disposition": "Moved to .flotte/codeexplorer-index before final tests to avoid ancestor-index interference"
+}
