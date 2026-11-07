@@ -285,7 +285,7 @@ enum Commands {
     Smart {
         /// Source file to summarize.
         input: PathBuf,
-        /// Résumer la structure syntaxique localement, avec signatures et lignes.
+        /// Summarize syntactic structure locally with signatures and line ranges.
         #[arg(long)]
         ast: bool,
         /// User query used by relevance-aware compressors.
@@ -2670,6 +2670,7 @@ fn write_private_state(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     #[cfg(not(unix))]
     let mut file = std::fs::OpenOptions::new()
         .create(true)
+        .truncate(false)
         .write(true)
         .open(path)?;
     file.set_len(0)?;
@@ -10831,8 +10832,7 @@ fn host_name(value: &str) -> &str {
 }
 
 /// `Origin` désigne le proxy lui-même : `http`, port et adresse d'écoute
-/// exacte. Une autre adresse de boucle locale sur le même port est un autre service (contre-revue
-/// du 21/10/2026) ; `null` (iframe sandboxée, fichier local) n'est jamais le proxy.
+/// exacte. Une autre adresse de boucle locale sur le même port est un autre service ; `null` (iframe sandboxée, fichier local) n'est jamais le proxy.
 fn is_own_origin(origin: &axum::http::HeaderValue, bind: SocketAddr) -> bool {
     let Some(uri) = origin
         .to_str()
@@ -14931,7 +14931,7 @@ Successfully tagged localhost/app:latest\n";
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 
-    /// Revue indépendante B2 et contre-audit Grok du 9 octobre : `docker compose exec -T` (sans
+    /// Régression de capture interactive : `docker compose exec -T` (sans
     /// pseudo-terminal, mais l'entrée reste ouverte), `git credential fill`, `npm run server`,
     /// `php -S`, `make run-server` et `docker run` étaient enveloppés ; `exec` retenait l'invite ou
     /// le journal jusqu'à la fin. Règle prudente : n'est enveloppée qu'une commande qu'une vue réduit
@@ -15007,7 +15007,7 @@ Successfully tagged localhost/app:latest\n";
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 
-    /// Contre-audit Grok n° 2 (10 octobre) : `tsc -w`, `npx vitest`, `python3 -m pytest -f`,
+    /// Régression de détection des veilles : `tsc -w`, `npx vitest`, `python3 -m pytest -f`,
     /// `pytest -fv`… étaient enveloppés et restaient muets à une seconde, alors que `tsc --watch`,
     /// `vitest` et `pytest -f` partaient directement. La détection de la sortie en direct passe par la
     /// même lecture que la reconnaissance des lanceurs (enveloppes retirées, nom normalisé) et lit les
@@ -15083,7 +15083,7 @@ Successfully tagged localhost/app:latest\n";
                 }
             }
         }
-        // Lignes exactes du tableau du contre-audit, en plus des combinaisons ci-dessus.
+        // Autres variantes explicites, en plus des combinaisons ci-dessus.
         for line in [
             "bash -lc 'tsc -w'",
             "bash -lc 'npx vitest'",
@@ -16472,7 +16472,7 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
         for entry in WalkDir::new(&root).into_iter().filter_entry(|entry| {
             !matches!(
                 entry.file_name().to_str(),
-                Some("target" | "_qa" | "node_modules" | ".git")
+                Some("target" | "_qa" | "node_modules" | ".git" | ".flotte")
             )
         }) {
             let entry = entry.expect("repo walk should succeed");
@@ -16502,6 +16502,7 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
                 "bench/public-checks/test_source_similarity.py",
                 "bench/public-checks/ensure_oracle_source.py",
                 "bench/public-checks/test_check_public_captures.py",
+                "bench/public-checks/test_check_native_surface.py",
             ]
             .iter()
             .any(|relative| path == root.join(relative))

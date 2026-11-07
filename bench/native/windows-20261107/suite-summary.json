@@ -1,0 +1,21 @@
+{
+  "suite-initial": {
+    "passed": 1471,
+    "failed": 2,
+    "ignored": 2,
+    "target_summaries": 84,
+    "failed_methods": [
+      "legacy_text_and_json_remain_byte_identical_to_baseline",
+      "tests::repository_has_no_python_runtime_surface"
+    ],
+    "warning_diagnostics": 5
+  },
+  "suite-final": {
+    "passed": 1473,
+    "failed": 0,
+    "ignored": 2,
+    "target_summaries": 84,
+    "failed_methods": [],
+    "warning_diagnostics": 0
+  }
+}

@@ -208,7 +208,7 @@ fn git(dir: &Path, args: &[&str]) -> Vec<u8> {
     out.stdout
 }
 
-/// Contre-revue du 9 octobre 2026 sur `de2ff41` : un vrai test réussi écrit `git log --format=%s`
+/// Régression de sortie brute : un vrai test réussi écrit `git log --format=%s`
 /// par `std::io::stdout().write_all`, sans drapeau d'affichage ; `cargo test` émet l'historique et la
 /// vue n'en gardait que `1 passed, 0 failed`. Le code 0 rend la sortie intacte, entrée vide comprise.
 #[test]
@@ -296,8 +296,7 @@ fn relay() {
     assert!(view.contains(&direct), "{view:?}");
 }
 
-/// Formes relevées par les revues du 9 octobre 2026 (revue indépendante B1, contre-audit Grok) et
-/// voisines. Chacune lance des tests ; à code 0, sa sortie doit passer intacte.
+/// Formes de lanceurs et enveloppes voisines. Chacune lance des tests ; à code 0, sa sortie doit passer intacte.
 const RUNNER_FORMS: &[(&str, &str)] = &[
     ("cargo", "cargo test"),
     ("cargo", "cargo.cmd test"),
@@ -390,8 +389,8 @@ fn tool_output(state: &Path, command: &str, code: &str, raw: &str) -> Value {
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
-/// Une seule reconnaissance des lanceurs : toutes les formes restent brutes à tout statut. Revue indépendante B1 (`npm exec --yes jest`, `npx --no-install jest`,
-/// `cargo.cmd test`, `cargo.EXE test`, `pytest.cmd -q`, `npx.cmd jest`) et contre-audit Grok
+/// Une seule reconnaissance des lanceurs : toutes les formes restent brutes à tout statut. Formes enveloppées (`npm exec --yes jest`, `npx --no-install jest`,
+/// `cargo.cmd test`, `cargo.EXE test`, `pytest.cmd -q`, `npx.cmd jest`) et formes Python
 /// (`python3.11 -m pytest`, `python3.12 -m pytest`) : à code 0, les avertissements disparaissaient.
 #[test]
 fn every_test_runner_form_is_raw_on_success_and_failure() {
@@ -523,7 +522,7 @@ fn mcp_tool_output_keeps_a_successful_launcher_form_raw() {
     }
 }
 
-/// Contre-audit Grok du 9 octobre : en échec, la vue `cargo test` ne gardait que les blocs
+/// Régression de conservation des diagnostics : en échec, la vue `cargo test` ne gardait que les blocs
 /// `---- … stdout ----` et le bilan ; le CVE, le `Permission denied`, un `warning:` et un `error:`
 /// écrits hors des blocs disparaissaient. Aucune ligne, même de grammaire apparente, n’est retirée.
 #[test]

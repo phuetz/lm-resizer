@@ -201,7 +201,7 @@ fn code_explorer_n_est_qu_un_producteur_parmi_d_autres() {
 #[test]
 fn un_conseil_perime_ne_protege_plus_rien() {
     use lm_resizer_core::transforms::source_compressor::AstSymbol;
-    // Le defaut que la contre-verification d'Astra a fait apparaitre : un
+    // Regression observee : un
     // conseil calcule sur une version anterieure du fichier protegerait les
     // mauvaises lignes, avec le meme aplomb que s'il etait juste.
     let c = SourceCompressor::default();

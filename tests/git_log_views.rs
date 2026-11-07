@@ -1271,7 +1271,7 @@ fn exec_relay(
     )
 }
 
-/// Décision du 9 octobre et contre-revue de f396bd5 : un vrai `cargo test` dont le test
+/// Régression de sortie de test : un vrai `cargo test` dont le test
 /// réussi imprime `git log` gardait le seul bilan (`1 passed, 0 failed`), 23 commits perdus. Quand
 /// l'argv demande d'afficher la sortie des tests (`--nocapture`, `--show-output`, aussi derrière
 /// `sh -c`), la sortie est brute : chaque `git log` du dépôt piège y figure d'un seul tenant.

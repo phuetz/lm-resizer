@@ -55,7 +55,9 @@ with that existing tag and `confirm=PREPARE_DRAFT`. The workflow builds four
 platform archives, verifies their checksums, and creates a draft with the
 archives and sidecars. Sign the draft outside GitHub (next section), then
 review its assets before publishing the draft manually.
-The installer URLs in the README become usable only after that publication.
+The prepared installer URLs below become usable only after that publication.
+Only then move this installation text into both READMEs and the website, and
+remove the unpublished-candidate notices together.
 Do not reuse the asset-free `v0.2.2` tag. The generated `dist` evidence and
 checksums (`dist/SHA256SUMS`, `dist/release-evidence.json`, archives) are build
 artifacts: `.gitignore` excludes them, `git ls-files dist` must print nothing,
@@ -165,3 +167,44 @@ GitHub Actions:
 4. Approve the `npm-production` environment deployment.
 5. Prefer npm trusted publishing/OIDC. `NPM_TOKEN` remains supported as a
    fallback for repositories that have not enabled trusted publishing yet.
+
+## Prepared installation text after publication
+
+**Maintainer template, unavailable for the unpublished candidate.** Copy this
+text to both READMEs and the website only after the public signing key, tag and
+signed release assets are available and the download/install checks pass.
+While the key is empty, the entry points must offer an existing-checkout source
+installation instead. Do not substitute a test key.
+
+Linux and macOS:
+
+~~~sh
+curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.sh -o install.sh && sh install.sh
+export PATH="$HOME/.local/bin:$PATH"
+lm-resizer --version
+~~~
+
+Windows PowerShell:
+
+~~~powershell
+irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.ps1 | iex
+~~~
+
+The installer checks the archive signature with the embedded maintainer key,
+then its SHA-256 and binary version. Linux/macOS require `openssl`.
+`LM_RESIZER_INSTALL_DIR` selects the destination (default `~/.local/bin`).
+The Windows installer updates the user PATH. On Linux/macOS, add the destination
+to the shell PATH if needed. Prepared platforms are Linux x86_64, macOS
+x86_64/arm64 and Windows x86_64; a platform is validated only after its own
+installation smoke test passes. A fresh-machine duration has not been measured.
+
+Tagged sources (after publication), from a parent directory outside the default
+state directory `~/lm-resizer`, for example `~/src`:
+
+~~~sh
+git clone --branch v0.2.7 https://github.com/phuetz/lm-resizer.git
+cd lm-resizer
+~~~
+
+Then follow the platform prerequisites and source-install commands in the README.
+The unpublished candidate uses an existing checkout instead of this tag.

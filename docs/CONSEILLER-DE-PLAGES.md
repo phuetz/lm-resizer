@@ -30,10 +30,6 @@ main — n'importe quoi peut en produire un. Code Explorer devient le meilleur
 producteur au lieu d'être le seul, et la mécanique de rétention se construit et
 se teste aujourd'hui.
 
-Cette forme vient de la contre-lecture de Fable 5.1, qui connaît l'intérieur de
-Code Explorer. Ma première version disait « Code Explorer décide ». La sienne
-est meilleure.
-
 ## Le format
 
 ```json
@@ -89,10 +85,8 @@ Ce qui est retiré reste récupérable par le mécanisme CCR existant, comme pou
 les sorties de commandes. Une compression effective dépose sa clé ; une
 compression qui n'a rien gagné n'en dépose pas.
 
-C'est ce qui rend un taux de compression défendable. Une mesure d'Astra rappelle
-pourquoi : une synthèse de diff avait omis 511 lignes, dont des corps
-d'implémentation et de tests. Elle servait à naviguer, pas à valider. Ce que
-lm-resizer retire doit rester récupérable, et le résumé doit le dire.
+Un résumé de diff sert à naviguer, pas à valider les corps omis. Toute
+suppression doit donc annoncer un moyen de récupérer l'original.
 
 ## Ce qui reste à faire
 
@@ -101,7 +95,7 @@ est un mauvais indicateur d'importance et doit être remplacé. Le vrai signal
 serait le degré entrant et sortant dans le graphe, que Code Explorer n'expose
 pas sous forme machine aujourd'hui.
 
-D'où la demande faite à Astra : une commande neuve et étroite,
+Une interface possible serait une commande étroite,
 `code-explorer symbols <fichier> --json`, rendant nom, genre, plage de lignes et
 degrés. Plus petite et plus stable qu'un `--format json` greffé sur `query`,
 dont le classement change avec `--rerank`.

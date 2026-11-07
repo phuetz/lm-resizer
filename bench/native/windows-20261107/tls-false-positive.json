@@ -1,0 +1,14 @@
+{
+  "binary_sha256": "94a006402044d4482e82d2b2f0b48bcb5ea4fe14e80c26052eca8309c1d6abe1",
+  "occurrences": [
+    {
+      "offset": "0x111ba8d",
+      "context": "shakeAuthSignatureAlgorithmsCertKeyShareTransportParametersNext"
+    },
+    {
+      "offset": "0x111bbb6",
+      "context": "CertifiedKeycertkeyocspRsaSigner"
+    }
+  ],
+  "cause": "Case-insensitive rtk substring inside TLS identifiers, not a product label"
+}

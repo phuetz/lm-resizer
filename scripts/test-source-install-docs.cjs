@@ -1,6 +1,8 @@
 // Guard the source install paths for both shells; no downloads or builds.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 for (const file of ['README.md', 'README.fr.md', 'docs/CLAUDE_CODEX.md']) {
   const doc = fs.readFileSync(file, 'utf8');
   const blocks = [...doc.matchAll(/(?:```|~~~)powershell\r?\n([\s\S]*?)(?:```|~~~)/g)].map(m => m[1]);
@@ -32,8 +34,16 @@ for (const file of ['README.md', 'README.fr.md']) {
       `${file}: every installer must match rust-toolchain.toml`);
   }
   assert.match(doc, /\. "\$HOME\/\.cargo\/env"/);
-  assert.match(doc, /git clone --branch v0\.2\.7 https:\/\/github\.com\/phuetz\/lm-resizer\.git/);
-  assert.match(doc, /cd lm-resizer/);
+  const unpublished = /^release_key=''$/m.test(fs.readFileSync('install.sh', 'utf8'));
+  if (unpublished) {
+    assert.match(doc, /existing checkout|checkout existant/);
+    assert.doesNotMatch(doc, /git clone --branch v0\.2\.7/);
+    assert.match(fs.readFileSync('docs/RELEASE.md', 'utf8'),
+      /git clone --branch v0\.2\.7 https:\/\/github\.com\/phuetz\/lm-resizer\.git/);
+  } else {
+    assert.match(doc, /git clone --branch v0\.2\.7 https:\/\/github\.com\/phuetz\/lm-resizer\.git/);
+    assert.match(doc, /cd lm-resizer/);
+  }
   assert.match(doc, /ca-certificates curl git gcc g\+\+ libc6-dev/);
   assert.match(doc, /rust-toolchain\.toml/);
   assert.match(doc, /lm-resizer 0\.2\.7/);
@@ -41,8 +51,17 @@ for (const file of ['README.md', 'README.fr.md']) {
   assert.match(doc, /\.log/);
   for (const m of doc.matchAll(/(?:```|~~~)(?:bash|sh)\r?\n([\s\S]*?)(?:```|~~~)/g)) {
     if (process.platform !== 'win32') {
-      const check = require('node:child_process').spawnSync('bash', ['-n'], { input: m[1], encoding: 'utf8' });
-      assert.equal(check.status, 0, `${file}: invalid shell example: ${check.stderr}`);
+      // A file avoids a synchronous stdin pipe hanging on restricted hosts.
+      const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'lmr-shell-syntax-'));
+      try {
+        const sample = path.join(scratch, 'sample.sh');
+        fs.writeFileSync(sample, m[1], { mode: 0o600 });
+        const check = require('node:child_process').spawnSync('bash', ['-n', sample],
+          { encoding: 'utf8', timeout: 10000 });
+        assert.equal(check.status, 0, `${file}: invalid shell example: ${check.error || check.stderr}`);
+      } finally {
+        fs.rmSync(scratch, { recursive: true, force: true });
+      }
     }
   }
 }

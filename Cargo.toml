@@ -37,6 +37,11 @@ license.workspace = true
 repository.workspace = true
 authors.workspace = true
 description = "Rust-native context compression layer for LLM agents."
+homepage = "https://github.com/phuetz/lm-resizer"
+readme = "README.md"
+keywords = ["cli", "llm", "compression", "mcp", "context"]
+categories = ["command-line-utilities", "development-tools"]
+exclude = ["bench/", "docs/", "fixtures/", "packages/", "scripts/", "skills/", "tests/", ".github/", ".claude-plugin/", ".oss-scanner/", ".mcp.json"]
 
 [features]
 default = []

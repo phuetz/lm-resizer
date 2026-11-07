@@ -194,7 +194,7 @@ fn install_hooks_refuses_native_only_clients_without_writing() {
     }
 }
 
-/// Contre-audit Grok du 9 octobre : `--client Cursor` et `--client CURSOR` ne prenaient pas la
+/// Régression de la casse du client : `--client Cursor` et `--client CURSOR` ne prenaient pas la
 /// branche Cursor et renvoyaient le format Claude (`hookSpecificOutput`), qu'une réponse hors
 /// schéma fait bloquer par Cursor. Le nom du client est lu sans tenir compte de la casse.
 #[test]

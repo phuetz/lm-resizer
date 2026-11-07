@@ -1,4 +1,4 @@
-# Known misses in the Sol comparison (30 September 2026)
+# Known misses in the historical comparison (30 September 2026)
 
 Scope: the 22 versioned fixtures in `bench/cases.json`. A saving counts only when the declared oracle is fully retained. Two cases lose to RTK; none had a technical execution error, and Headroom won none of these cases. The six code fixtures with zero saving were ties, not losses. These figures describe this corpus, not general performance. The current three-tool replay was run from merge commit `df30334`; its measurements are in `bench/resultats.json` and `bench/RAPPORT.md`. `bench/resultats-avant.json` uses an older corpus and is not comparable for these captures (`bench/README.md:22`).
 

@@ -244,7 +244,7 @@ fn browser_requests_from_another_origin_never_reach_the_upstream() {
             "Origin: http://localhost:3000\r\nContent-Type: text/plain",
         ),
         // Autre adresse de boucle locale, même port : un autre service local, pas le proxy
-        // (contre-revue Qwen3.8 du 21/10).
+        // (régression des origines navigateur).
         (
             "/v1/messages",
             "Origin: http://127.0.0.7:{port}\r\nContent-Type: text/plain",

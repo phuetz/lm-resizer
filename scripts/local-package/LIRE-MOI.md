@@ -9,8 +9,8 @@ PowerShell 5.1 ou ultérieur et le runtime Microsoft Visual C++ x64
 la machine de recette Windows 11 ; il n'est pas fourni par cette archive.
 Une machine Windows vierge sans ce runtime n'a pas été testée. Si Windows
 signale cette DLL absente, conserver l'erreur et demander au mainteneur de préparer
-le prérequis ; aucun compilateur n'est nécessaire. Les temps de recette sont
-dans le rapport du lot.
+le prérequis ; aucun compilateur n'est nécessaire. La durée d'installation sur
+une machine vierge n'a pas été mesurée.
 
 **Ce n'est pas une release signée.** Le SHA-256 permet de comparer les octets à
 l'empreinte transmise séparément ; il ne garantit pas l'identité de l'auteur.

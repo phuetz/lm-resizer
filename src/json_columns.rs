@@ -1390,7 +1390,7 @@ mod tests {
 
     #[test]
     fn a_saved_view_read_back_is_not_ours() {
-        // Contre-revue du 19/10 : une sortie brute qui contient une ancienne vue (relue par `cat`,
+        // Régression de récupération : une sortie brute qui contient une ancienne vue (relue par `cat`,
         // copiée dans un journal) ne doit jamais voir son identifiant réécrit.
         let raw = serde_json::to_string(&vec![json!({"k": "v", "n": 1}); 30]).unwrap();
         let saved = encode(&raw).unwrap();

@@ -209,7 +209,7 @@ fn uninstall_all_keeps_a_hand_edited_cursor_hook() {
     assert!(project.join(".cursor/hooks.json").exists());
 }
 
-/// Contre-audit Grok du 9 octobre : un crochet installé par un binaire et désinstallé par une
+/// Régression de désinstallation : un crochet installé par un binaire et désinstallé par une
 /// copie à un autre chemin restait en place (`Removed 0`), avec sa commande vers le premier chemin.
 /// Le fichier est reconnu s'il est identique au contenu généré pour le chemin qu'il contient.
 #[cfg(unix)]
@@ -268,7 +268,7 @@ fn uninstall_from_another_binary_path_removes_the_generated_hooks() {
     assert!(left.is_empty(), "crochets restants : {left:?}");
 }
 
-/// Même contre-audit : installer en portée globale puis désinstaller en portée projet laissait
+/// Régression de portée : installer en portée globale puis désinstaller en portée projet laissait
 /// `~/.mcp.json` et `~/.cursor/mcp.json`. `--scope all` retire les deux portées.
 #[test]
 fn uninstall_with_scope_all_removes_project_and_global_entries() {
@@ -344,7 +344,7 @@ fn uninstall_with_scope_all_removes_project_and_global_entries() {
     }
 }
 
-/// Revue DeepSeek du 10 octobre : `uninstall-hooks` annonçait « Removed 0 lm-resizer hook
+/// Régression du bilan : `uninstall-hooks` annonçait « Removed 0 lm-resizer hook
 /// blocks » alors qu'il retirait ensuite les fichiers de crochets natifs. Le bilan compte chaque
 /// sorte de fichier.
 #[test]
