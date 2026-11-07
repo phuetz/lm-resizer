@@ -1,9 +1,10 @@
+#![cfg(unix)]
+
 use std::io::Write;
 use std::process::{Command, Stdio};
 use tempfile::tempdir;
 
 #[test]
-#[cfg(unix)]
 fn test_exec_stdin_normal() {
     let temp_dir = tempdir().unwrap();
     let state_dir = temp_dir.path().join("state");
@@ -38,7 +39,6 @@ fn test_exec_stdin_normal() {
 }
 
 #[test]
-#[cfg(unix)]
 fn test_exec_stdin_stream() {
     let temp_dir = tempdir().unwrap();
     let state_dir = temp_dir.path().join("state");
@@ -74,7 +74,6 @@ fn test_exec_stdin_stream() {
 }
 
 #[test]
-#[cfg(unix)]
 fn test_exec_stdin_null() {
     let temp_dir = tempdir().unwrap();
     let state_dir = temp_dir.path().join("state");

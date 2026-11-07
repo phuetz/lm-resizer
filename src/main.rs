@@ -2670,6 +2670,7 @@ fn write_private_state(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     #[cfg(not(unix))]
     let mut file = std::fs::OpenOptions::new()
         .create(true)
+        .truncate(false)
         .write(true)
         .open(path)?;
     file.set_len(0)?;
@@ -16471,7 +16472,7 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
         for entry in WalkDir::new(&root).into_iter().filter_entry(|entry| {
             !matches!(
                 entry.file_name().to_str(),
-                Some("target" | "_qa" | "node_modules" | ".git")
+                Some("target" | "_qa" | "node_modules" | ".git" | ".flotte")
             )
         }) {
             let entry = entry.expect("repo walk should succeed");
@@ -16501,6 +16502,7 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
                 "bench/public-checks/test_source_similarity.py",
                 "bench/public-checks/ensure_oracle_source.py",
                 "bench/public-checks/test_check_public_captures.py",
+                "bench/public-checks/test_check_native_surface.py",
             ]
             .iter()
             .any(|relative| path == root.join(relative))

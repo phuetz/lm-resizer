@@ -69,6 +69,18 @@ pub fn config(exe: &str, client: &str) -> Option<Value> {
     })
 }
 
+/// Chemin du programme tel qu'il est écrit dans une ligne de commande de hook. Entre guillemets
+/// doubles (format historique, seul accepté par `cmd.exe`) ; sous Unix, un chemin qui contient
+/// `"`, `$`, un accent grave, `\` ou `!` serait réinterprété par le shell : il est alors cité en
+/// apostrophes.
+pub fn quote_program(exe: &str) -> String {
+    if cfg!(unix) && exe.contains(['"', '$', '`', '\\', '!', '\n']) {
+        format!("'{}'", exe.replace('\'', "'\\''"))
+    } else {
+        format!("\"{exe}\"")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -162,18 +174,6 @@ mod tests {
             config("lm-resizer", "cursor").unwrap()["hooks"]["preToolUse"][0]["matcher"],
             "^Shell$"
         );
-    }
-}
-
-/// Chemin du programme tel qu'il est écrit dans une ligne de commande de hook. Entre guillemets
-/// doubles (format historique, seul accepté par `cmd.exe`) ; sous Unix, un chemin qui contient
-/// `"`, `$`, un accent grave, `\` ou `!` serait réinterprété par le shell : il est alors cité en
-/// apostrophes.
-pub fn quote_program(exe: &str) -> String {
-    if cfg!(unix) && exe.contains(['"', '$', '`', '\\', '!', '\n']) {
-        format!("'{}'", exe.replace('\'', "'\\''"))
-    } else {
-        format!("\"{exe}\"")
     }
 }
 
