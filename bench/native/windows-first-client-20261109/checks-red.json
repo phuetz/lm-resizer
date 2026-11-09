@@ -1,0 +1,22 @@
+[
+  {
+    "name": "archive-name",
+    "command": [
+      "node",
+      "bench/public-checks/test-comparison-name.cjs"
+    ],
+    "exit": 1,
+    "duration_ms": 419.44,
+    "head": "8a1a2ad878b25d2fe4f514022ddfb2285974fbc4"
+  },
+  {
+    "name": "archive-path",
+    "command": [
+      "node",
+      "scripts/test-binary-path-scan.cjs"
+    ],
+    "exit": 1,
+    "duration_ms": 123.08,
+    "head": "8a1a2ad878b25d2fe4f514022ddfb2285974fbc4"
+  }
+]
