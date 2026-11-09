@@ -37,7 +37,8 @@ function inArchive(archive) {
   const list = spawnSync('tar', ['-tf', archive], { encoding: 'utf8', maxBuffer: 64 << 20 });
   if (list.status !== 0) throw new Error(`tar -tf ${archive}: ${list.stderr}`);
   const hits = [];
-  for (const name of list.stdout.split('\n').filter(entry => entry && !entry.endsWith('/'))) {
+  // Native Windows tar emits CRLF; the terminator is not part of a member name.
+  for (const name of list.stdout.split(/\r?\n/).filter(entry => entry && !entry.endsWith('/'))) {
     if (NAME.test(name)) hits.push(`${path.basename(archive)}:${name}: file name`);
     const body = spawnSync('tar', ['-xOf', archive, name], { maxBuffer: 1 << 30 });
     if (body.status !== 0) throw new Error(`tar -xOf ${archive} ${name}: ${body.stderr}`);
