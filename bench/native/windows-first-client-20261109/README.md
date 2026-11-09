@@ -22,6 +22,11 @@ aucun code Rust du binaire n'a changé.
 | Contrats Windows existants | 8 cas réussis |
 | Skills, MCP Claude stdio réel, gestionnaires de hooks Claude/Codex | Installation, exercice local et retrait réussis |
 
+Ces résultats sont historiques : les journaux Rust précèdent le rangement des
+recettes Python dans ce dossier au commit `c3c32e73`. Ils ne valident donc pas
+cette tête ; une reprise doit relancer la suite sur son dernier commit, après
+l'ajout de tous les fichiers de preuve.
+
 `first-client.json` donne les commandes réelles, durées, compteurs, SHA-256,
 codes de sortie et la nature de chaque comparaison. Pour Cargo, la comparaison
 porte sur l'archive de l'exécution ; une seconde exécution de tests aurait des
@@ -49,11 +54,20 @@ sous `.flotte/qa`, jamais dans un vrai profil. `env.ps1` consigne l'environnemen
 de cette machine : adapter les chemins de la toolchain et du SDK sur une autre
 machine, sans installer de composant. Pour reprendre dans ce checkout :
 
+La suite exige aussi **ripgrep (`rg.exe`)** : `tests/search_diagnostics.rs`
+l'invoque réellement. Dans un terminal hors Codex, vérifier `rg.exe --version`.
+Si son dossier n'est pas dans le PATH, fournir le chemin d'une copie déjà
+disponible avec `-RipgrepDirectory` comme ci-dessous (adapter ce chemin).
+Sans ce paramètre, un `rg.exe` déjà dans le PATH suffit. `env.ps1` vérifie
+sa présence et son code de sortie avant le build ; il échoue explicitement
+s'il manque et ne télécharge rien. Le PATH ainsi préparé est hérité par
+PowerShell, cmd.exe et les tests Cargo.
+
 ```powershell
 New-Item -ItemType Directory -Force -Path .flotte/qa | Out-Null
 Copy-Item -Path bench/native/windows-first-client-20261109/*.py -Destination .flotte/qa
 Copy-Item -LiteralPath bench/native/windows-first-client-20261109/env.ps1 -Destination .flotte/qa/env.ps1
-. .flotte/qa/env.ps1
+. .flotte/qa/env.ps1 -RipgrepDirectory 'C:\tools\ripgrep'
 # Le cache Cargo doit être présent ; ce parcours interdit les téléchargements.
 node scripts/build-release-artifact.cjs native
 if ($LASTEXITCODE -ne 0) { throw 'Build interrompu' }

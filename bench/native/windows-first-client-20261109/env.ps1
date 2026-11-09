@@ -1,3 +1,19 @@
+param([string]$RipgrepDirectory)
+
+# cargo test exercises the real rg command; do not depend on an agent's PATH.
+if ($RipgrepDirectory) {
+  if (-not (Test-Path -LiteralPath (Join-Path $RipgrepDirectory 'rg.exe') -PathType Leaf)) {
+    throw 'RipgrepDirectory doit contenir rg.exe ; aucun téléchargement automatique.'
+  }
+  $env:PATH = "$RipgrepDirectory;$env:PATH"
+}
+$ripgrep = Get-Command rg.exe -CommandType Application -ErrorAction SilentlyContinue
+if (-not $ripgrep) {
+  throw 'ripgrep (rg.exe) requis : ajouter son dossier au PATH ou utiliser -RipgrepDirectory avec env.ps1.'
+}
+& $ripgrep.Source --version | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'rg.exe --version a échoué ; vérifier ripgrep avant cargo test.' }
+
 $qaRoot = $PSScriptRoot
 $env:HOME = Join-Path $qaRoot 'home'
 $env:USERPROFILE = $env:HOME
