@@ -9,15 +9,16 @@ practical ways:
 3. project hook instructions in `CLAUDE.md` or `AGENTS.md`
 4. experimental native hook config and an offline-testable hook handler;
    activation depends on the agent version and event protocol
-5. a drop-in **skill** (`.claude/skills/lm-resizer`, `.codex/skills/lm-resizer`)
+5. a drop-in **skill** (the bundled `skills/lm-resizer` folder)
    that teaches the agent when to wrap, how to recover raw output, and how to
-   report savings — copy the folder into your repo or your home skills dir
+   report savings — copy it to `.claude/skills/lm-resizer` or
+   `.codex/skills/lm-resizer` in your project, or your home skills directory
 
 Choose MCP for explicit tool calls, `install-hooks` for project instructions that guide an agent, and `init-native-hooks` for native event hooks where the client supports them. Native hook behavior depends on the client version.
 
 ## Install
 
-Follow the [README](../README.md) for the exact clone command, official Rustup setup and native build prerequisites. Its prebuilt installer is usable only after v0.2.7 is published. Once the repository is cloned and Rustup is on PATH, build and
+Follow the [README](../README.md) for official Rustup setup and native build prerequisites. This unpublished candidate requires an existing checkout; its prebuilt installer is usable only after v0.2.7 is published. Once you are in that checkout and Rustup is on PATH, build and
 install from its root. Source builds require Rust 1.91 or newer for the CLI (core/wasm: 1.86; pinned toolchain: 1.95.0), Git and native C/C++ build tools (MSVC C++ tools and Windows SDK in Visual Studio Build Tools on Windows):
 
 Linux/macOS (Bash):
@@ -78,6 +79,20 @@ the normal compression pipeline.
 
 ## Add Project Instructions
 
+To copy the bundled skill in Windows PowerShell, run from the source checkout
+or the extracted release archive. Set `$project` to your project directory;
+the destination skill folder must not already exist. No Bash is required:
+
+```powershell
+$project = 'C:\your-project'
+$skills = Join-Path $project '.codex\skills'
+New-Item -ItemType Directory -Force -Path $skills | Out-Null
+Copy-Item -LiteralPath '.\skills\lm-resizer' -Destination $skills -Recurse
+```
+
+Use `.claude\skills` instead for Claude Code. Copying the skill only installs
+instructions; it does not activate MCP or automatic hooks.
+
 Install reversible agent instructions and generate the helper docs and scripts:
 
 ```bash
@@ -134,6 +149,11 @@ A divergent hand-edited
 file is left alone; restore or delete it yourself if needed. Repeating
 `install-hooks` or `init` with identical content is a no-op success.
 The generated config wires `lm-resizer hook` on two `Bash` events:
+
+On Windows, these `Bash` events do not establish automatic wrapping of
+PowerShell or cmd.exe commands. Use explicit `lm-resizer exec -- ...` wrapping
+in those shells; installing the skill or hook files alone does not prove
+that the running agent will invoke them.
 
 - `PreToolUse` — if the command is supported (git, cargo build, tsc, rg, …),
   the hook emits `updatedInput` rewriting it to `lm-resizer exec -- <cmd>`, so
