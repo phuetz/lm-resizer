@@ -1,0 +1,2 @@
+# Preserve captured bytes and manifest hashes across Windows and Unix checkouts.
+* -text

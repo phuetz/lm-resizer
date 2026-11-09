@@ -56,7 +56,7 @@ v1.0.148 v1.0.148 v1.0.148 8b291c4c5620476d6834c69fbfb24d13a24d4596 8b291c4c5620
 v1.0.147 v1.0.147 v1.0.147 62d6e8d6158ccc1608fb57d9a8a73cc8d15f5b2a 62d6e8d6158ccc1608fb57d9a8a73cc8d15f5b2a MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTQ3
 ~~~
 
-The JSON reports **1585** original tokens and **967** in the view, header included. The view holds the same data, not the same bytes: `lm-resizer tee read e66f04e5ad57` returns the original byte for byte (`lm-resizer tee read e66f04e5ad57 | cmp - fixtures/json-real/github-tags.json` prints nothing).
+The JSON reports **1585** original tokens and **967** in the view, header included. The view holds the same data, not the same bytes: `lm-resizer tee read e66f04e5ad57` returns the original byte for byte (`lm-resizer tee read e66f04e5ad57 | cmp - fixtures/json-real/github-tags.json` prints nothing in Bash with `cmp` installed). For Windows binary capture without `cmp`, see [Windows recovery](docs/WINDOWS.md#commandes-et-octets).
 
 Test runners are the opposite case. Since 0.2.7 they come back raw, on success and on failure, because a test can print anything (a relayed `git log`, a security warning) that a summary would hide. Bundled captures, replayed with the 0.2.7 binary and `o200k_base`:
 
@@ -205,7 +205,19 @@ rm -rf "$HOME/lm-resizer"
 
 The last line removes the default directory only. If `lm-resizer config` prints another `state_directory`, remove exactly that path, never its parent (`XDG_STATE_HOME` or `LOCALAPPDATA` hold other programs' data). If `LM_RESIZER_STORE` is set, the CCR database is that file: remove it too.
 
+Windows (PowerShell): run `lm-resizer tee purge --all` and `lm-resizer config`,
+then copy the printed `state_directory` into the literal path below. Check it
+before removing it; `rm -rf` is a Bash command.
+
+~~~powershell
+Get-Item -LiteralPath 'C:\replace-with-the-printed-state-directory'
+Remove-Item -LiteralPath 'C:\replace-with-the-printed-state-directory' -Recurse -Force
+~~~
+
 4. The binary: `cargo uninstall` as shown in "Install from source", or delete `~/.local/bin/lm-resizer`.
+
+   For a manually copied Windows binary, remove the installed `lm-resizer.exe`
+   with `Remove-Item -LiteralPath 'C:\your-install-directory\lm-resizer.exe'`.
 
 ## When not to use it
 

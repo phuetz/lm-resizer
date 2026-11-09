@@ -56,7 +56,7 @@ v1.0.148 v1.0.148 v1.0.148 8b291c4c5620476d6834c69fbfb24d13a24d4596 8b291c4c5620
 v1.0.147 v1.0.147 v1.0.147 62d6e8d6158ccc1608fb57d9a8a73cc8d15f5b2a 62d6e8d6158ccc1608fb57d9a8a73cc8d15f5b2a MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTQ3
 ~~~
 
-Le JSON compte **1585** jetons d'origine et **967** dans la vue, en-tête compris. La vue porte les mêmes données, pas les mêmes octets : `lm-resizer tee read e66f04e5ad57` rend l'original octet pour octet (`lm-resizer tee read e66f04e5ad57 | cmp - fixtures/json-real/github-tags.json` n'affiche rien).
+Le JSON compte **1585** jetons d'origine et **967** dans la vue, en-tête compris. La vue porte les mêmes données, pas les mêmes octets : `lm-resizer tee read e66f04e5ad57` rend l'original octet pour octet (`lm-resizer tee read e66f04e5ad57 | cmp - fixtures/json-real/github-tags.json` n'affiche rien sous Bash avec `cmp` installé). Pour une capture binaire Windows sans `cmp`, voir [la récupération Windows](docs/WINDOWS.md#commandes-et-octets).
 
 Les lanceurs de tests sont le cas inverse. Depuis la 0.2.7, ils sortent bruts, succès comme échec, car un test peut imprimer n'importe quoi (un `git log` relayé, un avertissement de sécurité) qu'un résumé cacherait. Captures fournies, rejouées avec le binaire 0.2.7 et `o200k_base` :
 
@@ -210,7 +210,19 @@ rm -rf "$HOME/lm-resizer"
 
 La dernière ligne ne retire que le dossier par défaut. Si `lm-resizer config` affiche un autre `state_directory`, supprimez exactement ce chemin, jamais son parent (`XDG_STATE_HOME` ou `LOCALAPPDATA` contiennent les données d'autres programmes). Si `LM_RESIZER_STORE` est défini, la base CCR est ce fichier : supprimez-le aussi.
 
+Windows (PowerShell) : lancez `lm-resizer tee purge --all` et `lm-resizer config`,
+puis recopiez le `state_directory` affiché dans le chemin littéral ci-dessous.
+Vérifiez-le avant suppression ; `rm -rf` est une commande Bash.
+
+~~~powershell
+Get-Item -LiteralPath 'C:\replace-with-the-printed-state-directory'
+Remove-Item -LiteralPath 'C:\replace-with-the-printed-state-directory' -Recurse -Force
+~~~
+
 4. Le binaire : `cargo uninstall` comme indiqué dans « Compiler depuis les sources », ou supprimez `~/.local/bin/lm-resizer`.
+
+   Pour un binaire Windows copié manuellement, retirez le `lm-resizer.exe`
+   installé avec `Remove-Item -LiteralPath 'C:\your-install-directory\lm-resizer.exe'`.
 
 ## Quand ne pas l'utiliser
 

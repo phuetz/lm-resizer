@@ -5,10 +5,38 @@ Depuis un checkout, le script local `install.ps1` est utilisable dès que
 l’archive, son fichier `.sha256` et sa signature `.sig` sont disponibles, et
 que le script porte la clé de release (celui d’un tag publié la porte).
 
+## Binaire compilé localement, avant publication
+
+La candidate non publiée ne porte pas encore de clé : `install.ps1` refuse
+avec `RELEASE_KEY_NOT_CONFIGURED`, même avec un dossier d’archives local.
+Il n’accepte pas un simple `.exe` non signé. Pour compiler depuis ce checkout,
+suivre les prérequis et le bloc PowerShell du [README](../README.fr.md#install-from-source).
+Si le binaire Release est déjà construit, une copie manuelle évite une seconde
+compilation et ne modifie que le PATH du terminal courant :
+
+```powershell
+$installBin = Join-Path $env:USERPROFILE '.local\bin'
+New-Item -ItemType Directory -Force -Path $installBin | Out-Null
+Copy-Item -LiteralPath '.\target\release\lm-resizer.exe' -Destination $installBin
+$env:PATH = "$installBin;$env:PATH"
+lm-resizer --version
+```
+
+Cette copie n’est pas une installation signée ni une installation Cargo ;
+la désinstallation consiste à supprimer le fichier copié. Le binaire se
+construit avec `cargo build --release --locked` ; `--offline` interdit les
+téléchargements si toutes les dépendances sont déjà en cache. La fabrication
+des artefacts de publication utilise `node scripts/build-release-artifact.cjs native`
+(Node.js requis, chemins de compilation remappés), puis `scripts/package-release.ps1`.
+Les skills restent dans `skills/lm-resizer` du checkout ou de l’archive ; voir
+leur [copie dans un projet agent](CLAUDE_CODEX.md#add-project-instructions).
+
 ## HTTPS et PowerShell 5.1
 
 Si le téléchargement PowerShell échoue avec une erreur Schannel, Node.js peut
 télécharger le script avec son propre moteur TLS. Dans PowerShell ou cmd.exe :
+
+Node.js doit déjà être installé pour ce repli ; LM Resizer ne l’installe pas.
 
 ```text
 node -e "require('https').get('https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.ps1',{rejectUnauthorized:true},r=>{if(r.statusCode!==200)throw Error('HTTP '+r.statusCode);r.pipe(require('fs').createWriteStream('lm-install-0.2.7.ps1',{flags:'wx'}));}).on('error',e=>{throw e;})"
