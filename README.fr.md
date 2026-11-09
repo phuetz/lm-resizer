@@ -215,14 +215,14 @@ puis recopiez le `state_directory` affiché dans le chemin littéral ci-dessous.
 Vérifiez-le avant suppression ; `rm -rf` est une commande Bash.
 
 ~~~powershell
-Get-Item -LiteralPath 'C:\remplacer-par-le-state_directory-affiché'
-Remove-Item -LiteralPath 'C:\remplacer-par-le-state_directory-affiché' -Recurse -Force
+Get-Item -LiteralPath 'C:\replace-with-the-printed-state-directory'
+Remove-Item -LiteralPath 'C:\replace-with-the-printed-state-directory' -Recurse -Force
 ~~~
 
 4. Le binaire : `cargo uninstall` comme indiqué dans « Compiler depuis les sources », ou supprimez `~/.local/bin/lm-resizer`.
 
    Pour un binaire Windows copié manuellement, retirez le `lm-resizer.exe`
-   installé avec `Remove-Item -LiteralPath 'C:\votre-dossier-installation\lm-resizer.exe'`.
+   installé avec `Remove-Item -LiteralPath 'C:\your-install-directory\lm-resizer.exe'`.
 
 ## Quand ne pas l'utiliser
 
