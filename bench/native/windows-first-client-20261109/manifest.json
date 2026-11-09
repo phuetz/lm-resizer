@@ -78,10 +78,10 @@
   },
   {
     "file": "env.ps1",
-    "bytes": 1482,
-    "sha256": "0ce40246fffeb6354e722caa31011a160a730f0ba84a310b0c2847883a0fbc54",
-    "raw_bytes": 1482,
-    "raw_sha256": "0ce40246fffeb6354e722caa31011a160a730f0ba84a310b0c2847883a0fbc54"
+    "bytes": 2209,
+    "sha256": "cb46fc176a8d718b56c6a463c4a34061f9235405af5f636b402ec5d96d652f30",
+    "raw_bytes": 2209,
+    "raw_sha256": "cb46fc176a8d718b56c6a463c4a34061f9235405af5f636b402ec5d96d652f30"
   },
   {
     "file": "checks.py",
