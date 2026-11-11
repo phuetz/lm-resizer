@@ -344,6 +344,7 @@ enum Commands {
     /// reports `compression générique annulée, elle omettait « … »`. A
     /// `[tee:<id>]` line may follow when the saving pays for it. `tool-output`
     /// applies the same pipeline guard silently.
+    #[command(override_usage = "lm-resizer exec [OPTIONS] -- <COMMAND>...")]
     Exec {
         /// User query used by relevance-aware compressors.
         #[arg(short, long, default_value = "")]
