@@ -344,6 +344,7 @@ enum Commands {
     /// reports `compression générique annulée, elle omettait « … »`. A
     /// `[tee:<id>]` line may follow when the saving pays for it. `tool-output`
     /// applies the same pipeline guard silently.
+    #[command(override_usage = "lm-resizer exec [OPTIONS] -- <COMMAND>...")]
     Exec {
         /// User query used by relevance-aware compressors.
         #[arg(short, long, default_value = "")]
@@ -3329,7 +3330,12 @@ fn run_inspected_command(
     } else {
         drop_unrecoverable_json_view(&mut output, &raw, captured.code);
     }
-    if mode.is_none() && !has_launch_error && output != raw && output.len() >= raw.len() {
+    if mode.is_none()
+        && !(non_utf8 && tee_hint.is_some())
+        && !has_launch_error
+        && output != raw
+        && output.len() >= raw.len()
+    {
         output = raw.clone();
         compression_steps = vec!["passthrough_larger".to_string()];
         cache_keys.clear();
@@ -3491,7 +3497,11 @@ fn run_exec_command(
     }
     prepend_failure_status(&mut final_output, exit_code);
 
-    if !failed_to_launch && final_output != raw && final_output.len() >= raw.len() {
+    if !failed_to_launch
+        && !(non_utf8 && tee_hint.is_some() && !(raw_on_failure && exit_code != 0))
+        && final_output != raw
+        && final_output.len() >= raw.len()
+    {
         final_output = raw.clone();
         compressed.steps_applied = vec!["passthrough_larger".to_string()];
         compressed.cache_keys.clear();
@@ -16375,8 +16385,8 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
 
     #[test]
     fn non_utf8_recovery_helper_appends_id_before_exec_size_guard() {
-        // This tests the helper only. exec can remove the trailer in its final size guard;
-        // tests/exec_streams.rs covers that complete path and JSON recovery.
+        // Non-UTF-8 captures always append the recovery trailer when archived;
+        // tests/exec_streams.rs covers the complete CLI and JSON recovery paths.
         let raw = "[non-UTF-8 capture: invalid bytes shown as \\xNN, not literal text; exact bytes in tee]\n\\xFF\n";
         let mut output = raw.to_string();
         append_recovery_instruction(&mut output, "[raw: 012345abcdef]", raw, true);

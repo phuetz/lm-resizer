@@ -164,10 +164,13 @@ fn non_utf8_bytes_survive_tee_in_captured_and_streamed_execution() {
             .unwrap()
             .strip_suffix(']')
             .unwrap();
-        // Pilot decision (2026-11-01): keep the target's non-growth contract.
-        // Small exec views keep the decoding notice and JSON key, without a paid trailer.
+        // Non-UTF-8 captures escape invalid bytes as \xNN: the displayed text is
+        // not the original byte sequence, so exec keeps the visible [tee:<id>] line.
         assert!(view.contains("exact bytes in tee]"));
-        assert!(!view.contains("[tee:"));
+        assert!(
+            view.contains(&format!("[tee:{hash}] lm-resizer tee read {hash}")),
+            "missing tee id in non-UTF-8 view: {view}"
+        );
         let recovered = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
             .env("LM_RESIZER_STATE_DIR", state.path())
             .args(["tee", "read", hash])
@@ -236,4 +239,33 @@ fn find_non_utf8_filename_is_recoverable_without_replacement() {
         .unwrap();
     assert!(recovered.status.success());
     assert_eq!(recovered.stdout, b"./caf\xe9_budget.txt\n");
+}
+
+#[test]
+fn exec_plain_non_utf8_prints_tee_read_command_and_recovers_exact_bytes() {
+    let state = tempfile::tempdir().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
+        .env("LM_RESIZER_STATE_DIR", state.path())
+        .args(["exec", "--", "sh", "-c", "printf '\\000\\377MARQUEUR'"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.contains("\\xFFMARQUEUR"), "{stdout}");
+    let line = stdout
+        .lines()
+        .find(|row| row.starts_with("[tee:") && row.contains("lm-resizer tee read "))
+        .unwrap_or_else(|| panic!("missing [tee:<id>] recovery line in:\n{stdout}"));
+    let id = line
+        .strip_prefix("[tee:")
+        .and_then(|rest| rest.split_once(']'))
+        .map(|(id, _)| id)
+        .unwrap();
+    let recovered = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
+        .env("LM_RESIZER_STATE_DIR", state.path())
+        .args(["tee", "read", id])
+        .output()
+        .unwrap();
+    assert!(recovered.status.success(), "{recovered:?}");
+    assert_eq!(recovered.stdout, b"\x00\xffMARQUEUR");
 }

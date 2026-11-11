@@ -90,7 +90,7 @@ Default capture uses a shared pipe. Separate-stream modes (`--stream`, `--raw-on
 
 `exec` archives output until EOF, without a 10 MiB cap. With separate streams, blocks are archived in drainage order: a block can land in the middle of a long line from the other stream. The view may add a `[stderr]` boundary and an ordering annotation; these additions are absent from tee. The `streams.layout` field describes text before filtering, which may differ from the final view.
 
-For an archived non-UTF-8 capture, `err`, `test`, `summary` and `observe` show the `[tee:<id>]` hint. The final no-growth check in `exec` can omit that hint when the view reaches the size of the displayable original; the non-UTF-8 notice remains, and the identifier is still available in `tee_hint` and `tee list`. An explicit view that omits lines also shows the hint; other views show it when savings allow.
+For an archived non-UTF-8 capture, `exec`, `err`, `test`, `summary` and `observe` show the `[tee:<id>]` hint because invalid bytes are escaped in the displayed text; the identifier is also available in `tee_hint` and `tee list`. An explicit view that omits lines also shows the hint; other views show it when savings allow.
 
 `tee list` sorts archives by descending UTC modification time. Since archives are content-addressed, their timestamp may differ from the latest command’s time.
 
