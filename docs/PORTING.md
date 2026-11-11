@@ -64,11 +64,10 @@ lists them by name.
   printed text is not reduced: `echo hello` exiting 4 prints `hello` with no
   `[tee:<id>]` line and still sets `tee_hint`. The visible `[tee:<id>]` line is
   added only when the reduction still saves at least 30% of the tokens
-  once the trailer is included. For archived non-UTF-8 captures, `err`, `test`, `summary`
-  and `observe` display the reminder. `exec` then applies its final non-growth check:
-  if the modified view is at least as large in bytes as the displayed original, it returns
-  that original without the visible reminder. The `[non-UTF-8 capture: … exact bytes in tee]`
-  notice stays visible; the JSON `tee_hint` field and `tee list` keep the identifier.
+  once the trailer is included. For archived non-UTF-8 captures, `exec`, `err`, `test`,
+  `summary` and `observe` display the `[tee:<id>]` reminder alongside the
+  `[non-UTF-8 capture: … exact bytes in tee]` notice because escaped `\xNN` text does not carry
+  the original bytes; the JSON `tee_hint` field and `tee list` also keep the identifier.
   `err`, `test` and `summary` views that omit lines also display the reminder (when the line
   would cost more than the omitted lines, those views return the complete output instead).
   On a non-zero exit, `--raw-on-failure` keeps the raw body, archives it and sets `tee_hint`;

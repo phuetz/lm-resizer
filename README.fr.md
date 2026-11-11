@@ -92,7 +92,7 @@ La capture par défaut utilise un tube commun. Les modes à flux séparés (`--s
 
 `exec` archive la sortie jusqu’à EOF, sans plafond de 10 Mio. En modes à flux séparés, les blocs sont archivés dans l’ordre de leur drainage : un bloc peut tomber au milieu d’une longue ligne de l’autre flux. La vue peut ajouter une frontière `[stderr]` et une annotation sur cet ordre ; ces ajouts ne font pas partie du tee. Le champ `streams.layout` décrit le texte avant filtrage, pas forcément la vue finale.
 
-Pour une capture non UTF-8 archivée, les vues `err`, `test`, `summary` et `observe` affichent le rappel `[tee:<id>]`. Le contrôle final de non-croissance d’`exec` peut omettre ce rappel si la vue atteint la taille de l’original affichable ; la notice non UTF-8 reste visible et l’identifiant reste dans `tee_hint` et `tee list`. Une vue explicite qui omet des lignes affiche aussi le rappel ; les autres vues l’affichent lorsque le gain le permet.
+Pour une capture non UTF-8 archivée, `exec`, `err`, `test`, `summary` et `observe` affichent le rappel `[tee:<id>]`, car les octets invalides sont échappés dans le texte affiché ; l’identifiant figure aussi dans `tee_hint` et `tee list`. Une vue explicite qui omet des lignes affiche aussi le rappel ; les autres vues l’affichent lorsque le gain le permet.
 
 `tee list` trie les archives par date de modification UTC décroissante. Une archive étant identifiée par son contenu, sa date n’est pas forcément celle de la dernière commande.
 
