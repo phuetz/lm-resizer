@@ -1,4 +1,6 @@
 $ErrorActionPreference = "Stop"
+# Repository sources and generated inventories are UTF-8 on every platform.
+$env:PYTHONUTF8 = "1"
 
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
 python (Join-Path $root "scripts/check-public-tree.py") --source $root
