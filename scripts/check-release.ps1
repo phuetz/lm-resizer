@@ -18,7 +18,7 @@ if ($LASTEXITCODE -ne 0) { throw "npm pack filename regressions failed" }
 Set-Location $root
 
 # dist/ holds generated evidence and checksums only; a tracked copy goes stale.
-if (Get-Command git -ErrorAction SilentlyContinue) {
+if ((Test-Path (Join-Path $root ".git")) -and (Get-Command git -ErrorAction SilentlyContinue)) {
   $trackedDist = git ls-files dist 2>$null
   if ($LASTEXITCODE -eq 0 -and $trackedDist) {
     throw "dist/ must not be tracked by Git (generated files go stale): $trackedDist"
