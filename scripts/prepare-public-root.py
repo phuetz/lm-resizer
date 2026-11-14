@@ -49,7 +49,7 @@ def prepare(output):
     for name in paths:
         git(public, '-c', 'core.autocrlf=false', 'add', '--', name, env=env)
     git(public, '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=' + os.devnull,
-        'commit', '--quiet', '-m', 'Initial public source tree', env=env)
+        'commit', '--quiet', '-m', 'Racine publique initiale assainie', env=env)
     head = git(public, 'rev-parse', 'HEAD', env=env).decode().strip()
     tree = git(public, 'rev-parse', 'HEAD^{tree}', env=env).decode().strip()
     if tree != source_tree:
