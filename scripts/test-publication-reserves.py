@@ -5,6 +5,8 @@ import io
 import json
 from pathlib import Path
 import subprocess
+import hashlib
+import shutil
 import tarfile
 import tempfile
 import unittest
@@ -76,6 +78,46 @@ class ArchiveHeaders(unittest.TestCase):
                         output.addfile(member, io.BytesIO(data))
                 with self.assertRaisesRegex(ValueError, 'owner'):
                     module.check_artifact(ROOT, archive)
+
+
+def notice_fixture(destination, module):
+    for name in [*module.COPIES, module.MANIFEST, 'Cargo.lock',
+                 'crates/lm-resizer-core/Cargo.toml', 'crates/lm-resizer-wasm/Cargo.toml',
+                 'packages/wasm/package.json', 'scripts/package-release.sh',
+                 'scripts/package-release.ps1', 'scripts/package-local.py']:
+        target = destination / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(ROOT / name, target)
+
+
+def replace_section(root, module, name, license_id, body):
+    manifest = json.loads((root / module.MANIFEST).read_text())
+    entry = next(e for e in manifest['packages'] if e['name'] == name)
+    text = (root / module.COPIES[0]).read_bytes().decode('utf-8')
+    marker = f"===== {name} {entry['version']} =====\n"
+    start = text.index(marker)
+    end = text.find('===== ', start + len(marker))
+    if end == -1:
+        end = len(text)
+    section = marker + f'License: {license_id}\nSource: fixture\n\n--- LICENSE ---\n{body}\n\n'
+    data = (text[:start] + section + text[end:]).encode()
+    entry['license'] = license_id
+    entry['section_sha256'] = hashlib.sha256(section.encode()).hexdigest()
+    manifest['notices_sha256'] = hashlib.sha256(data).hexdigest()
+    (root / module.MANIFEST).write_text(json.dumps(manifest))
+    for copy in module.COPIES:
+        (root / copy).write_bytes(data)
+
+
+class NoticeSections(unittest.TestCase):
+    def test_flattened_license_pointer_is_rejected(self):
+        module = load('notice_sections', 'check-third-party-notices.py')
+        with tempfile.TemporaryDirectory() as folder:
+            fixture = Path(folder)
+            notice_fixture(fixture, module)
+            replace_section(fixture, module, 'plotters', 'MIT', '../LICENSE')
+            with self.assertRaisesRegex(ValueError, 'license text'):
+                module.check(fixture)
 
 
 if __name__ == '__main__':

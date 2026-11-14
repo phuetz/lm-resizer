@@ -57,6 +57,13 @@ def locked(root):
     return sorted((p for p in tomllib.loads((root / 'Cargo.lock').read_text())['package']
                    if 'source' in p), key=lambda p: (p['name'], p['version']))
 
+def require_license_text(name, texts):
+    # A flattened upstream symlink such as ../LICENSE is not a license.
+    # The shortest complete upstream text in this lockfile is over 700 bytes.
+    if not any(len(text.strip()) >= 200 for text in texts):
+        raise ValueError(f'no substantial upstream license text: {name}')
+
+
 def generate(root, registries):
     supplements = json.loads((root / 'third-party/supplement-sources.json').read_text())
     chunks = [INTRO]
@@ -79,8 +86,7 @@ def generate(root, registries):
         for extra in supplements:
             if (extra['package'], extra['version']) == (name, version):
                 files.append((extra['url'], (root / extra['file']).read_bytes()))
-        if not files:
-            raise ValueError(f'no upstream license text: {name} {version}')
+        require_license_text(name, [data.decode('utf-8') for _, data in files])
         url = f'https://static.crates.io/crates/{name}/{name}-{version}.crate'
         section = f'===== {name} {version} =====\nLicense: {license_id}\nSource: {url}\n'
         for label, data in files:
@@ -116,6 +122,7 @@ def check(root):
         following = manifest['packages'][index + 1:index + 2]
         end = text.index(f"===== {following[0]['name']} {following[0]['version']} =====\n", start + len(marker)) if following else -1
         section = text[start:end if end != -1 else len(text)]
+        require_license_text(entry['name'], re.split(r'\n--- [^\n]+ ---\n', section)[1:])
         if digest(section.encode()) != entry['section_sha256']:
             raise ValueError(f"incomplete dependency notice: {entry['name']}")
     # Cargo allowlists and npm must actually carry the self-contained notice.
