@@ -13,6 +13,22 @@ if ! tar --version 2>/dev/null | grep -q 'GNU tar'; then
     exit 1
   fi
 fi
+# Source exports have no commit metadata. Require an explicit timestamp rather
+# than accidentally discovering an enclosing checkout's history.
+if [ "${SOURCE_DATE_EPOCH+x}" = x ]; then
+  commit_date="$SOURCE_DATE_EPOCH"
+elif [ -e "$root/.git" ] && commit_date="$(git -C "$root" show -s --format=%ct HEAD)"; then
+  :
+else
+  printf >&2 '%s\n' 'SOURCE_DATE_EPOCH is required when packaging a source export without Git metadata'
+  exit 1
+fi
+case "$commit_date" in
+  ''|*[!0-9]*)
+    printf >&2 '%s\n' 'SOURCE_DATE_EPOCH must be a non-negative integer (Unix seconds)'
+    exit 1
+    ;;
+esac
 python3 "$root/scripts/check-third-party-notices.py"
 version="$(cargo metadata --format-version 1 --no-deps | sed -n 's/.*"name":"lm-resizer","version":"\([^"]*\)".*/\1/p')"
 if [ -z "$version" ]; then
@@ -60,7 +76,6 @@ cp -R "$root/skills" "$stage/"
 cp "$root/scripts/install-grok-skill.sh" "$stage/scripts/"
 cp "$root/dist/release-evidence.json" "$stage/"
 
-commit_date="$(git -C "$root" show -s --format=%ct HEAD)"
 tarball="$stage.tar.gz"
 rm -f "$tarball"
 "$archive_tar" --owner=0 --group=0 --numeric-owner --sort=name --mtime="@$commit_date" -C "$dist" -czf "$tarball" "$(basename "$stage")"

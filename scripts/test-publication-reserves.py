@@ -63,7 +63,7 @@ class RootGate(unittest.TestCase):
 
 
 class PackageTar(unittest.TestCase):
-    def preflight(self, tar, gtar=None):
+    def preflight(self, tar, gtar=None, epoch='1700000000', source_root=ROOT):
         # Exercise the actual recipe's preflight with real archive tools, before
         # any build or staging. The complete recipe is also run in release QA.
         script = (ROOT / 'scripts/package-release.sh').read_text()
@@ -71,13 +71,17 @@ class PackageTar(unittest.TestCase):
         preflight = script.split('python3 "$root/scripts/check-third-party-notices.py"', 1)[0]
         with tempfile.TemporaryDirectory(dir=ROOT / '_qa') as folder:
             folder = Path(folder)
-            for name in ['dirname', 'grep']:
+            for name in ['dirname', 'grep', 'git']:
                 (folder / name).symlink_to(shutil.which(name))
             (folder / 'tar').symlink_to(tar)
             if gtar:
                 (folder / 'gtar').symlink_to(gtar)
             env = dict(os.environ, PATH=str(folder))
-            return subprocess.run(['/bin/sh', '-c', preflight + '\nprintf "selected=%s\\n" "$archive_tar"'],
+            env.pop('SOURCE_DATE_EPOCH', None)
+            if epoch is not None:
+                env['SOURCE_DATE_EPOCH'] = epoch
+            return subprocess.run(['/bin/sh', '-c', preflight + '\nprintf "selected=%s epoch=%s\\n" "$archive_tar" "${commit_date:-unset}"',
+                                   str(source_root / 'scripts/package-release.sh')],
                                   env=env, text=True, capture_output=True)
 
     def tools(self):
@@ -109,6 +113,38 @@ class PackageTar(unittest.TestCase):
         result = self.preflight(gnu)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('selected=tar', result.stdout)
+
+
+    def test_source_export_accepts_explicit_epoch_without_git(self):
+        _, gnu = self.tools()
+        with tempfile.TemporaryDirectory(dir=ROOT / '_qa') as folder:
+            result = self.preflight(gnu, epoch='1700000000', source_root=Path(folder))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('epoch=1700000000', result.stdout)
+
+    def test_git_checkout_defaults_to_commit_date(self):
+        _, gnu = self.tools()
+        result = self.preflight(gnu, epoch=None)
+        expected = subprocess.check_output(['git', '-C', str(ROOT), 'show', '-s', '--format=%ct', 'HEAD'], text=True).strip()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('epoch=' + expected, result.stdout)
+
+    def test_source_export_requires_epoch_instead_of_parent_git_date(self):
+        _, gnu = self.tools()
+        # This directory has no .git but is inside a checkout. Git discovery
+        # must not accidentally borrow the enclosing repository's date.
+        with tempfile.TemporaryDirectory(dir=ROOT / '_qa') as folder:
+            result = self.preflight(gnu, epoch=None, source_root=Path(folder))
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('SOURCE_DATE_EPOCH', result.stderr)
+
+    def test_invalid_epoch_refuses_before_build(self):
+        _, gnu = self.tools()
+        for epoch in ['', '-1', '1.5', 'yesterday']:
+            with self.subTest(epoch=epoch):
+                result = self.preflight(gnu, epoch=epoch)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('SOURCE_DATE_EPOCH', result.stderr)
 
 
 class ArchiveHeaders(unittest.TestCase):
