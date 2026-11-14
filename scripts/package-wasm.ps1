@@ -13,13 +13,15 @@ if (-not (Test-Path $wasm)) { throw "missing WASM artifact: $wasm" }
 
 Push-Location (Join-Path $root "packages\wasm")
 try {
-  npm pack --pack-destination $dist | Out-Host
+  $packJson = npm pack --json --pack-destination $dist | Out-String
   if ($LASTEXITCODE -ne 0) { throw "npm pack failed" }
 } finally {
   Pop-Location
 }
 
-$version = (Get-Content (Join-Path $root "packages/wasm/package.json") -Raw | ConvertFrom-Json).version
-python (Join-Path $root "scripts/check-third-party-notices.py") --artifact (Join-Path $dist "phuetz-lm-resizer-$version.tgz")
+$packJson | Write-Host
+$archiveName = $packJson | node (Join-Path $root "scripts/npm-pack-filename.cjs")
+if ($LASTEXITCODE -ne 0) { throw "npm archive filename check failed" }
+python (Join-Path $root "scripts/check-third-party-notices.py") --artifact (Join-Path $dist ($archiveName.Trim()))
 if ($LASTEXITCODE -ne 0) { throw "npm archive notices check failed" }
 Write-Host "WASM npm package artifact written to $dist"

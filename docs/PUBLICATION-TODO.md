@@ -10,6 +10,12 @@ actualiser aussi les variantes SSH, les métadonnées Cargo/npm, les installeurs
 les liens de compétences, les workflows et les exemples. Si le nom du paquet npm
 change, traiter son scope séparément. Régénérer cet inventaire après réunion du
 lot documentaire ; aucune URL n’a été changée dans ce lot.
+Commande : `python3 scripts/publication-urls.py` ; vérification sans modification :
+`python3 scripts/publication-urls.py --check`. L’inventaire distingue les URLs
+des lignes de référence exactes, dont les regex échappées de contrôle et les
+profils auteur/propriétaire. Ces expressions demandent une relecture avant
+remplacement. Les recettes WASM utilisent le nom d’archive renvoyé par
+`npm pack --json`, y compris après changement de scope.
 
 ## Notices et données publiques des dépendances
 
@@ -39,6 +45,16 @@ artefacts de la racine neuve. Aucun octet de notice ou de vocabulaire n’est re
 Les coordonnées d’auteurs des notices tierces restent publiques et sont comptées
 séparément par le scanner, seulement pour les fichiers dont les empreintes
 correspondent à l’inventaire généré. Le copyright autorisé reste permis.
+Le scanner d’arbre respecte les chemins anonymes contractuels `/home/user` et
+`/Users/user` ; la route REST minuscule `/users/...` ne désigne pas un dossier
+macOS. Les captures historiques gzip restent intactes et leurs empreintes sont
+vérifiées contre `results.json.gz`.
+
+Pour le lot artefacts : ne pas appliquer les prénoms courts du scanner de source
+directement aux octets ELF/PE. La revue a relevé d’autres entrées BPE ordinaires
+avec ces motifs courts. Utiliser le contrôle de chemins binaires et une
+classification avec provenance des tokens et notices, puis scanner chaque
+artefact final ; le classement du CLI de référence ne suffit pas à le certifier.
 
 ## Racine neuve locale
 

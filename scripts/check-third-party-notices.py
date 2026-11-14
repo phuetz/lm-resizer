@@ -134,10 +134,16 @@ def check(root):
 def check_artifact(root, artifact):
     if zipfile.is_zipfile(artifact):
         with zipfile.ZipFile(artifact) as archive:
-            members = {n: archive.read(n) for n in archive.namelist() if not n.endswith('/')}
+            items = [(n, archive.read(n)) for n in archive.namelist() if not n.endswith(('/', '\\'))]
     else:
         with tarfile.open(artifact) as archive:
-            members = {m.name: archive.extractfile(m).read() for m in archive.getmembers() if m.isfile()}
+            items = [(m.name, archive.extractfile(m).read()) for m in archive.getmembers() if m.isfile()]
+    members = {}
+    for name, data in items:
+        normalized = PurePosixPath(name.replace('\\', '/'))
+        if normalized.is_absolute() or '..' in normalized.parts or str(normalized) in members:
+            raise ValueError('unsafe or duplicate archive member')
+        members[str(normalized)] = data
     notices = [n for n in members if PurePosixPath(n).name == 'THIRD-PARTY-NOTICES']
     if not notices:
         raise ValueError('artifact omits third-party notices')
@@ -150,6 +156,21 @@ def check_artifact(root, artifact):
         raise ValueError('artifact has no recognized product payload')
     for name in payloads:
         parent = PurePosixPath(name).parent
+        if PurePosixPath(name).name == 'Cargo.toml':
+            package = tomllib.loads(members[name].decode('utf-8')).get('package', {})
+            if package.get('publish') is False:
+                # Internal source-only crates may use the enclosing workspace's
+                # licenses. A standalone crate archive still needs its own pair.
+                covered = False
+                for ancestor in parent.parents:
+                    manifest_name = str(ancestor / 'Cargo.toml')
+                    manifest = tomllib.loads(members.get(manifest_name, b'').decode('utf-8'))
+                    if ('workspace' in manifest and str(ancestor / 'LICENSE') in members
+                            and str(ancestor / 'THIRD-PARTY-NOTICES') in notices):
+                        covered = True
+                        break
+                if covered:
+                    continue
         if str(parent / 'THIRD-PARTY-NOTICES') not in notices or str(parent / 'LICENSE') not in members:
             raise ValueError(f'payload lacks adjacent license/notices: {name}')
     print(f'OK: artifact {artifact.name}, {len(notices)} complete notice copies')

@@ -41,6 +41,9 @@ def check_repository():
         if name.endswith(".gz"):
             data = gzip.decompress(data)
         text = data.decode("utf-8", errors="replace")
+        # Same approved copyright/author identity as check-public-tree.py.
+        # Standalone private first names and identities remain rejected.
+        text = re.sub(r"P[a]trice H[u]etz|A[g]ile\s?Up", "", text)
         if PRIVATE.search(text) or (name.endswith(".gz") and CORPUS_PRIVATE.search(text)):
             failures.append(name)
     if failures:

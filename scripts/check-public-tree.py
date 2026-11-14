@@ -16,7 +16,14 @@ import sys
 
 PATTERNS = {
     'private_identifiers': r'\bp[a]trice\b|(?<!p)h[u]etz|mini[s]tar|dark[s]tar|\bc[c]as\b|\ba[l]is[eé]\b|\br[a]gchat\b|\bl[i]sa\b|\ba[m]bre\b|\bj[a]de\b',
-    'user_path': r'(?<![A-Za-z0-9_./])/(?:h[o]me|U[s]ers|d[a]ta)/[A-Za-z0-9_.-]+|[A-Za-z]:[\\/]+U[s]ers[\\/]+[A-Za-z0-9_.-]+',
+    # Unix /Users is case-sensitive: lowercase /users is also a REST route.
+    # "user" is the anonymization marker pinned by native_contract.rs.
+    # Inline flags retain this policy even when the caller uses re.I.
+    'user_path': (r'(?-i:(?<![A-Za-z0-9_./])/(?:h[o]me|U[s]ers)/'
+                  r'(?!user(?=[^A-Za-z0-9_.-]|$))[A-Za-z0-9_.-]+'
+                  r'|(?<![A-Za-z0-9_./])/d[a]ta/[A-Za-z0-9_.-]+)'
+                  r'|(?i:[A-Za-z]:[\\/]+U[s]ers[\\/]+)'
+                  r'(?-i:(?!user(?=[^A-Za-z0-9_.-]|$))[A-Za-z0-9_.-]+)'),
     'private_network': r'\b(?:192[.]168[.]\d{1,3}[.]\d{1,3}|10[.]\d{1,3}[.]\d{1,3}[.]\d{1,3}|172[.](?:1[6-9]|2\d|3[01])[.]\d{1,3}[.]\d{1,3}|100[.](?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])[.]\d{1,3}[.]\d{1,3})\b',
     'private_key': r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----\s+[A-Za-z0-9+/=\r\n]{64,}-----END ',
 }
