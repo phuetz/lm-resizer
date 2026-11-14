@@ -1,6 +1,8 @@
 $ErrorActionPreference = "Stop"
 
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
+python (Join-Path $root "scripts/check-third-party-notices.py")
+if ($LASTEXITCODE -ne 0) { throw "third-party notices check failed" }
 $dist = Join-Path $root "dist"
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
 
@@ -17,4 +19,7 @@ try {
   Pop-Location
 }
 
+$version = (Get-Content (Join-Path $root "packages/wasm/package.json") -Raw | ConvertFrom-Json).version
+python (Join-Path $root "scripts/check-third-party-notices.py") --artifact (Join-Path $dist "phuetz-lm-resizer-$version.tgz")
+if ($LASTEXITCODE -ne 0) { throw "npm archive notices check failed" }
 Write-Host "WASM npm package artifact written to $dist"

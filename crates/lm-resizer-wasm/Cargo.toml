@@ -11,7 +11,7 @@ homepage = "https://github.com/phuetz/lm-resizer"
 readme = "README.md"
 keywords = ["wasm", "llm", "compression", "context"]
 categories = ["wasm", "text-processing"]
-include = ["src/", "README.md"]
+include = ["LICENSE", "THIRD-PARTY-NOTICES", "src/", "README.md"]
 
 [lib]
 crate-type = ["cdylib"]

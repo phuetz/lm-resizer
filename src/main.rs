@@ -15251,7 +15251,7 @@ Successfully tagged localhost/app:latest\n";
 
     #[test]
     fn agent_session_candidates_cover_codex_and_claude_shapes() {
-        let home = PathBuf::from("C:/Users/example");
+        let home = PathBuf::from("C:/workspace/example");
         let codex = codex_session_candidates_from_home(&home.join(".codex"));
         assert!(codex.contains(&home.join(".codex").join("sessions")));
         assert!(codex.contains(&home.join(".codex").join("history.jsonl")));
@@ -15265,8 +15265,8 @@ Successfully tagged localhost/app:latest\n";
     fn discover_sessions_markdown_includes_paths_and_discover_summary() {
         let report = DiscoverSessionsReport {
             agent: "codex".to_string(),
-            paths: vec!["C:/Users/example/.codex/sessions".to_string()],
-            missing: vec!["C:/Users/example/.codex/history.jsonl".to_string()],
+            paths: vec!["C:/workspace/example/.codex/sessions".to_string()],
+            missing: vec!["C:/workspace/example/.codex/history.jsonl".to_string()],
             discover: DiscoverReport {
                 files_scanned: 1,
                 command_outputs: 1,

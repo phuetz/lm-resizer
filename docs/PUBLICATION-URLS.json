@@ -1,0 +1,261 @@
+{
+  "decision": "Destination pending; no repository URL changed. Regenerate after the final documentation merge.",
+  "urls": [
+    {
+      "url": "git+https://github.com/phuetz/lm-resizer.git",
+      "occurrences": [
+        {
+          "file": "packages/wasm/package.json",
+          "line": 9
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer",
+      "occurrences": [
+        {
+          "file": ".claude-plugin/plugin.json",
+          "line": 11
+        },
+        {
+          "file": "Cargo.toml",
+          "line": 15
+        },
+        {
+          "file": "Cargo.toml",
+          "line": 40
+        },
+        {
+          "file": "crates/lm-resizer-core/Cargo.toml",
+          "line": 10
+        },
+        {
+          "file": "crates/lm-resizer-core/README.md",
+          "line": 4
+        },
+        {
+          "file": "crates/lm-resizer-wasm/Cargo.toml",
+          "line": 10
+        },
+        {
+          "file": "crates/lm-resizer-wasm/README.md",
+          "line": 4
+        },
+        {
+          "file": "docs/index.html",
+          "line": 111
+        },
+        {
+          "file": "docs/index.html",
+          "line": 128
+        },
+        {
+          "file": "docs/index.html",
+          "line": 181
+        },
+        {
+          "file": "docs/index.html",
+          "line": 184
+        },
+        {
+          "file": "docs/index.html",
+          "line": 267
+        },
+        {
+          "file": "fixtures/json-real/cargo-metadata.json",
+          "line": 1
+        },
+        {
+          "file": "fixtures/json-real/cargo-metadata.json",
+          "line": 1
+        },
+        {
+          "file": "fixtures/json-real/cargo-metadata.json",
+          "line": 1
+        },
+        {
+          "file": "packages/wasm/README.md",
+          "line": 70
+        },
+        {
+          "file": "packages/wasm/README.md",
+          "line": 78
+        },
+        {
+          "file": "skills/grok/README.md",
+          "line": 3
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer#readme",
+      "occurrences": [
+        {
+          "file": "crates/lm-resizer-core/README.md",
+          "line": 10
+        },
+        {
+          "file": "packages/wasm/README.md",
+          "line": 12
+        },
+        {
+          "file": "packages/wasm/package.json",
+          "line": 33
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer.git",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE.md",
+          "line": 205
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/main/README.md#install-from-source",
+      "occurrences": [
+        {
+          "file": "docs/index.html",
+          "line": 235
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/v0.2.5/CHANGELOG.md",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE-NOTES-0.2.5.md",
+          "line": 13
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/v0.2.5/Cargo.toml",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE-NOTES-0.2.5.md",
+          "line": 13
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/v0.2.5/crates/lm-resizer-core/src/ccr/mod.rs",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE-NOTES-0.2.5.md",
+          "line": 13
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/v0.2.5/docs/TOKEN-STATISTICS.md",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE-NOTES-0.2.5.md",
+          "line": 13
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/v0.2.5/packages/wasm/README.md",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE-NOTES-0.2.5.md",
+          "line": 13
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/v0.2.6/CHANGELOG.md",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE-NOTES-0.2.6.md",
+          "line": 20
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/v0.2.6/bench/real/rejouer.sh",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE-NOTES-0.2.6.md",
+          "line": 20
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/v0.2.6/bench/real/smart-ast-measurements.json",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE-NOTES-0.2.6.md",
+          "line": 20
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/v0.2.6/docs/CLI-REFERENCE.md",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE-NOTES-0.2.6.md",
+          "line": 20
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/v0.2.6/docs/KNOWN-MISSES.md",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE-NOTES-0.2.6.md",
+          "line": 20
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/releases",
+      "occurrences": [
+        {
+          "file": "packages/wasm/README.md",
+          "line": 13
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/releases/download/v$version",
+      "occurrences": [
+        {
+          "file": "install.ps1",
+          "line": 140
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/releases/download/v$version}",
+      "occurrences": [
+        {
+          "file": "install.sh",
+          "line": 37
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/tree/main/packages/wasm",
+      "occurrences": [
+        {
+          "file": "crates/lm-resizer-wasm/README.md",
+          "line": 6
+        }
+      ]
+    },
+    {
+      "url": "https://phuetz.github.io/lm-resizer/",
+      "occurrences": [
+        {
+          "file": ".claude-plugin/plugin.json",
+          "line": 10
+        }
+      ]
+    }
+  ]
+}

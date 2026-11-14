@@ -11,7 +11,7 @@ homepage = "https://github.com/phuetz/lm-resizer"
 readme = "README.md"
 keywords = ["llm", "compression", "context", "tokenizer", "mcp"]
 categories = ["text-processing", "development-tools"]
-include = ["src/", "build.rs", "config/", "README.md"]
+include = ["LICENSE", "THIRD-PARTY-NOTICES", "src/", "build.rs", "config/", "README.md"]
 
 [lib]
 crate-type = ["rlib", "cdylib", "staticlib"]

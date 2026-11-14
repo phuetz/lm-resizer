@@ -2,6 +2,8 @@
 set -eu
 
 root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+python3 "$root/scripts/check-third-party-notices.py"
+python3 "$root/scripts/test-publication.py"
 cd "$root"
 
 # dist/ holds generated evidence and checksums only; a tracked copy goes stale

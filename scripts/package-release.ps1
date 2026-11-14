@@ -1,6 +1,8 @@
 $ErrorActionPreference = "Stop"
 
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
+python (Join-Path $root "scripts/check-third-party-notices.py")
+if ($LASTEXITCODE -ne 0) { throw "third-party notices check failed" }
 $manifest = Join-Path $root "Cargo.toml"
 $metadata = cargo metadata --format-version 1 --no-deps | ConvertFrom-Json
 $package = $metadata.packages | Where-Object { $_.name -eq "lm-resizer" } | Select-Object -First 1
@@ -26,7 +28,7 @@ New-Item -ItemType Directory -Force -Path $stage | Out-Null
 Copy-Item $target (Join-Path $stage "lm-resizer.exe")
 # Only what an end user needs: the binary, its documentation and the agent skills.
 # Development material (workflows, fixtures, examples, build scripts, WASM package) stays in the repository.
-foreach ($f in @("LICENSE", "README.md", "README.fr.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md")) {
+foreach ($f in @("LICENSE", "THIRD-PARTY-NOTICES", "README.md", "README.fr.md", "CHANGELOG.md", "CONTRIBUTING.md", "SECURITY.md")) {
   Copy-Item (Join-Path $root $f) $stage
 }
 New-Item -ItemType Directory -Force -Path (Join-Path $stage "docs") | Out-Null
@@ -55,4 +57,6 @@ if ($LASTEXITCODE -ne 0) { throw "generate-checksums.ps1 failed" }
 $hash = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLowerInvariant()
 Set-Content -Path "$zip.sha256" -Value "$hash  $([IO.Path]::GetFileName($zip))" -Encoding ASCII
 
+python (Join-Path $root "scripts/check-third-party-notices.py") --artifact $zip
+if ($LASTEXITCODE -ne 0) { throw "archive notices check failed" }
 Write-Host "Packaged $zip"

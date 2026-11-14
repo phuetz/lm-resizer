@@ -21,7 +21,8 @@
     "index.d.ts",
     "README.md",
     "LICENSE",
-    "lm_resizer_wasm.wasm"
+    "lm_resizer_wasm.wasm",
+    "THIRD-PARTY-NOTICES"
   ],
   "exports": {
     ".": {

@@ -42,7 +42,7 @@
 //! two real-world inputs. The hand-rolled parser here fixes both:
 //!
 //! - **Windows paths.** `^([^:]+):(\d+):(.*)$` captured only the drive
-//!   letter for `C:\Users\foo\bar.py:42:line`, then the `\d+` group
+//!   letter for `C:\workspace\fixture\bar.py:42:line`, then the `\d+` group
 //!   failed (next char is `\`). Result: every Windows-formatted line
 //!   silently dropped from `file_matches`. Rust parser detects
 //!   `[A-Za-z]:[\\/]` drive-prefix and starts the line-number scan
@@ -730,8 +730,12 @@ mod tests {
         // Pre-3e2 Python regex misread the drive colon as the
         // line-number-marker separator and silently dropped this line.
         assert_eq!(
-            parse_line(r"C:\Users\foo\bar.py:42:def main():"),
-            Some((r"C:\Users\foo\bar.py".into(), 42, "def main():".into()))
+            parse_line(r"C:\workspace\fixture\bar.py:42:def main():"),
+            Some((
+                r"C:\workspace\fixture\bar.py".into(),
+                42,
+                "def main():".into()
+            ))
         );
     }
 
@@ -739,8 +743,12 @@ mod tests {
     fn fixed_in_3e2_handles_windows_path_with_forward_slash() {
         // Ripgrep on Windows often emits forward-slash paths.
         assert_eq!(
-            parse_line("C:/Users/foo/bar.py:42:def main():"),
-            Some(("C:/Users/foo/bar.py".into(), 42, "def main():".into()))
+            parse_line("C:/workspace/fixture/bar.py:42:def main():"),
+            Some((
+                "C:/workspace/fixture/bar.py".into(),
+                42,
+                "def main():".into()
+            ))
         );
     }
 
