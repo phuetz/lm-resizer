@@ -33,10 +33,18 @@ EXAMPLE_DOMAINS = {'example.com', 'example.org', 'example.net', 'sub.example.io'
                    'example.iam.gserviceaccount.com', 'app.get', 'app.post', 'app.delete'}
 MEDIA = {'.png', '.webp', '.jpg', '.jpeg', '.gif', '.tif', '.tiff', '.bmp'}
 
-def scan(root):
+def scan(root, source=False):
     if not root.is_dir():
         raise ValueError('source export is absent or is not a directory')
-    paths = sorted(root.rglob('*'))
+    if source and (root / '.git').exists():
+        tracked = subprocess.check_output(['git', '-C', str(root), 'ls-files', '-z']).decode()
+        paths = [root / name for name in tracked.split('\0') if name]
+    else:
+        paths = sorted(root.rglob('*'))
+        if source:
+            # A source export has no Git metadata; exclude only generated output.
+            paths = [p for p in paths if p.relative_to(root).parts[0] not in
+                     {'.git', 'target', 'dist', '_qa', '.codeexplorer', '__pycache__'}]
     files = [p for p in paths if p.is_file()]
     if not files:
         raise ValueError('source export is empty')
@@ -90,9 +98,11 @@ def scan(root):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('export', type=Path)
+    parser.add_argument('--source', action='store_true',
+                        help='scan tracked checkout files, or source export without generated output')
     args = parser.parse_args()
     try:
-        counts, findings = scan(args.export)
+        counts, findings = scan(args.export, source=args.source)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         print(json.dumps({'error': type(exc).__name__, 'scan_complete': False}))
         sys.exit(2)

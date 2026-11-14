@@ -1,6 +1,10 @@
 $ErrorActionPreference = "Stop"
 
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
+python (Join-Path $root "scripts/check-public-tree.py") --source $root
+if ($LASTEXITCODE -ne 0) { throw "public-tree privacy check failed" }
+python (Join-Path $root "scripts/test-publication-reserves.py")
+if ($LASTEXITCODE -ne 0) { throw "publication reserve regressions failed" }
 python (Join-Path $root "scripts/check-third-party-notices.py")
 if ($LASTEXITCODE -ne 0) { throw "third-party notices check failed" }
 python (Join-Path $root "scripts/test-publication.py")
