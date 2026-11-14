@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Regressions for release privacy, archive metadata and notice review."""
 import importlib.util
+import base64
 import io
 import json
 from pathlib import Path
@@ -165,6 +166,39 @@ class MinorGuards(unittest.TestCase):
                         'check_native_surface.py target/release/lm-resizer.exe',
                         'test-install-grok-skill.sh', 'check-readme-install.sh']:
             self.assertIn(control, ps)
+
+
+class EncodedPrivacy(unittest.TestCase):
+    def scan_bytes(self, content):
+        module = load('encoded_privacy', 'check-public-tree.py')
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            (path / 'fixture.txt').write_bytes(content)
+            return module.scan(path)[0]['findings']
+
+    def test_extra_personal_path_forms(self):
+        for path in ['file://' + '/h' + 'ome/sample/src',
+                     '/export/' + 'h' + 'ome/sample/src',
+                     '/' + 'r' + 'oot/private', '/var/' + 'h' + 'ome/sample/src',
+                     '/mnt/c/' + 'U' + 'sers/sample/src',
+                     ('/h' + 'ome/sample/src').replace('/', chr(92) + '/')]:
+            with self.subTest(path=path):
+                self.assertGreater(self.scan_bytes(path.encode()), 0)
+
+    def test_encoded_email_forms(self):
+        mail = ('unit.sample' + '@' + 'unclassified-fixture.net')
+        for content in [base64.b64encode(mail.encode()), mail.encode('utf-16le'),
+                        mail.encode('utf-16be'), mail.encode('utf-16')]:
+            with self.subTest(content=content):
+                self.assertGreater(self.scan_bytes(content), 0)
+
+    def test_examples_and_lowercase_rest_routes_stay_allowed(self):
+        for content in [b'/users/sample.record', b'/api/users/sample.record',
+                        base64.b64encode(('sample' + '@' + 'example.org').encode()),
+                        ('sample' + '@' + 'example.org').encode('utf-16'),
+                        ('file://' + '/h' + 'ome/user/project').encode()]:
+            with self.subTest(content=content):
+                self.assertEqual(self.scan_bytes(content), 0)
 
 
 if __name__ == '__main__':

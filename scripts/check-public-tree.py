@@ -5,6 +5,7 @@ This is a repeatable detection gate, not a proof that every possible secret or
 person can be recognized. Run gitleaks separately with archive decoding enabled.
 """
 import argparse
+import base64
 from collections import Counter
 import gzip
 import hashlib
@@ -19,8 +20,10 @@ PATTERNS = {
     # Unix /Users is case-sensitive: lowercase /users is also a REST route.
     # "user" is the anonymization marker pinned by native_contract.rs.
     # Inline flags retain this policy even when the caller uses re.I.
-    'user_path': (r'(?-i:(?<![A-Za-z0-9_./])/(?:h[o]me|U[s]ers)/'
+    'user_path': (r'(?-i:(?<![A-Za-z0-9_./])(?:file://)?/'
+                  r'(?:(?:export/|var/)?h[o]me|U[s]ers|mnt/[A-Za-z]/U[s]ers)/'
                   r'(?!user(?=[^A-Za-z0-9_.-]|$))[A-Za-z0-9_.-]+'
+                  r'|(?<![A-Za-z0-9_./])/r[o]ot(?:/|$)'
                   r'|(?<![A-Za-z0-9_./])/d[a]ta/[A-Za-z0-9_.-]+)'
                   r'|(?i:[A-Za-z]:[\\/]+U[s]ers[\\/]+)'
                   r'(?-i:(?!user(?=[^A-Za-z0-9_.-]|$))[A-Za-z0-9_.-]+)'),
@@ -32,6 +35,29 @@ EMAIL = re.compile(r'[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})')
 EXAMPLE_DOMAINS = {'example.com', 'example.org', 'example.net', 'sub.example.io',
                    'example.iam.gserviceaccount.com', 'app.get', 'app.post', 'app.delete'}
 MEDIA = {'.png', '.webp', '.jpg', '.jpeg', '.gif', '.tif', '.tiff', '.bmp'}
+
+def text_views(data):
+    """Expose common text encodings without printing any matched data."""
+    views = [data.decode('utf-8', errors='replace')]
+    if data.startswith((b'\xff\xfe', b'\xfe\xff')):
+        views.append(data.decode('utf-16', errors='replace'))
+    elif data.count(b'\0') >= max(2, len(data) // 5):
+        views.extend(data.decode(encoding, errors='replace')
+                     for encoding in ('utf-16le', 'utf-16be'))
+    encoded = re.compile(r'(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{16,}={0,2}(?![A-Za-z0-9+/_=-])')
+    for text in tuple(views):
+        for match in encoded.finditer(text):
+            token = match[0]
+            try:
+                decoded = base64.b64decode(token + '=' * (-len(token) % 4),
+                                           altchars=b'-_', validate=True).decode('utf-8')
+            except (ValueError, UnicodeError):
+                continue
+            if '@' in decoded and all(c.isprintable() or c.isspace() for c in decoded):
+                views.append(decoded)
+    # JSON permits escaped solidus even outside a fully parseable JSON document.
+    return '\n'.join(views).replace(r'\/', '/')
+
 
 def scan(root, source=False):
     if not root.is_dir():
@@ -70,7 +96,7 @@ def scan(root, source=False):
             result = subprocess.run(['tesseract', str(path), 'stdout'], capture_output=True, check=True)
             data += b'\n' + result.stdout
             counts['ocr'] += 1
-        text = str(path.relative_to(root)) + '\n' + data.decode('utf-8', errors='replace')
+        text = str(path.relative_to(root)) + '\n' + text_views(data)
         public_notice = (path.name == 'THIRD-PARTY-NOTICES' and
                          hashlib.sha256(data).hexdigest() == public_hash)
         public_supplement = (path.is_relative_to(root / 'third-party/licenses') and
