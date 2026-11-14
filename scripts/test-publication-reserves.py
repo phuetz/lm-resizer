@@ -10,6 +10,7 @@ import shutil
 import tarfile
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -118,6 +119,52 @@ class NoticeSections(unittest.TestCase):
             replace_section(fixture, module, 'plotters', 'MIT', '../LICENSE')
             with self.assertRaisesRegex(ValueError, 'license text'):
                 module.check(fixture)
+
+
+class MinorGuards(unittest.TestCase):
+    def test_empty_product_license_is_rejected(self):
+        module = load('notice_empty', 'check-third-party-notices.py')
+        for payload in ['lm-resizer', 'bench/Cargo.toml']:
+            with self.subTest(payload=payload), tempfile.TemporaryDirectory() as folder:
+                archive = Path(folder) / 'empty.zip'
+                with zipfile.ZipFile(archive, 'w') as output:
+                    output.writestr('Cargo.toml', '[workspace]\nmembers=["bench"]\n')
+                    output.writestr('LICENSE', '  \n')
+                    output.writestr('THIRD-PARTY-NOTICES', (ROOT / 'THIRD-PARTY-NOTICES').read_bytes())
+                    output.writestr(payload, '[package]\nname="fixture"\npublish=false\n')
+                with self.assertRaisesRegex(ValueError, 'empty LICENSE'):
+                    module.check_artifact(ROOT, archive)
+
+    def test_gpl_is_refused_during_check_including_and(self):
+        module = load('notice_gpl', 'check-third-party-notices.py')
+        for license_id in ['GPL-3.0-only', '(MIT OR Apache-2.0) AND GPL-3.0-only',
+                           'MIT AND (Apache-2.0 OR LGPL-2.1-only) AND GPL-2.0-only']:
+            with self.subTest(license_id=license_id), tempfile.TemporaryDirectory() as folder:
+                fixture = Path(folder)
+                notice_fixture(fixture, module)
+                replace_section(fixture, module, 'plotters', license_id,
+                                (ROOT / 'third-party/licenses/plotters-0.3.7-LICENSE-MIT').read_text())
+                with self.assertRaisesRegex(ValueError, 'license review required'):
+                    module.check(fixture)
+
+    def test_permissive_spdx_alternatives_are_accepted(self):
+        module = load('notice_spdx', 'check-third-party-notices.py')
+        for expression in ['MIT OR GPL-3.0-only', '(GPL-3.0-only AND MIT) OR Apache-2.0',
+                           'MIT/Apache-2.0', 'Apache-2.0 WITH LLVM-exception',
+                           'MIT AND (Apache-2.0 OR GPL-3.0-only)']:
+            with self.subTest(expression=expression):
+                module.require_permitted_license('fixture', expression)
+
+    def test_windows_release_has_shared_controls(self):
+        shell = (ROOT / 'scripts/check-release.sh').read_text()
+        ps = (ROOT / 'scripts/check-release.ps1').read_text()
+        import re
+        shared = set(re.findall(r'(?:scripts|bench/public-checks)/[A-Za-z0-9_.-]+\.(?:cjs|py)', shell))
+        self.assertFalse({s for s in shared if s not in ps})
+        for control in ['check-binary-paths.cjs target/release/lm-resizer.exe',
+                        'check_native_surface.py target/release/lm-resizer.exe',
+                        'test-install-grok-skill.sh', 'check-readme-install.sh']:
+            self.assertIn(control, ps)
 
 
 if __name__ == '__main__':
