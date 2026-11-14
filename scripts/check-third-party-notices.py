@@ -137,6 +137,9 @@ def check_artifact(root, artifact):
             items = [(n, archive.read(n)) for n in archive.namelist() if not n.endswith(('/', '\\'))]
     else:
         with tarfile.open(artifact) as archive:
+            for member in archive.getmembers():
+                if member.uname or member.gname or member.uid != 0 or member.gid != 0:
+                    raise ValueError('artifact has non-neutral tar owner metadata')
             items = [(m.name, archive.extractfile(m).read()) for m in archive.getmembers() if m.isfile()]
     members = {}
     for name, data in items:

@@ -2,6 +2,7 @@
 """Regressions for release privacy, archive metadata and notice review."""
 import importlib.util
 import io
+import json
 from pathlib import Path
 import subprocess
 import tarfile
@@ -52,6 +53,29 @@ class RootGate(unittest.TestCase):
                     module.prepare(destination)
             self.assertFalse((destination / 'racine/.git').exists(),
                              'private export reached git init/commit')
+
+
+class ArchiveHeaders(unittest.TestCase):
+    def test_tar_owner_metadata_is_rejected(self):
+        module = load('notice_headers', 'check-third-party-notices.py')
+        contents = {'lm-resizer': b'fixture', 'LICENSE': b'fixture',
+                    'THIRD-PARTY-NOTICES': (ROOT / 'THIRD-PARTY-NOTICES').read_bytes()}
+        for fields in [{'uname': 'builder'}, {'gname': 'builder'}, {'uid': 1000}, {'gid': 1000}]:
+            with self.subTest(fields=fields), tempfile.TemporaryDirectory() as folder:
+                archive = Path(folder) / 'release.tar.gz'
+                with tarfile.open(archive, 'w:gz') as output:
+                    # A directory header must also be checked.
+                    member = tarfile.TarInfo('package')
+                    member.type = tarfile.DIRTYPE
+                    for key, value in fields.items():
+                        setattr(member, key, value)
+                    output.addfile(member)
+                    for name, data in contents.items():
+                        member = tarfile.TarInfo('package/' + name)
+                        member.size = len(data)
+                        output.addfile(member, io.BytesIO(data))
+                with self.assertRaisesRegex(ValueError, 'owner'):
+                    module.check_artifact(ROOT, archive)
 
 
 if __name__ == '__main__':
