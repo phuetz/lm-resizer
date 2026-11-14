@@ -2,6 +2,17 @@
 set -eu
 
 root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+# macOS ships BSD tar as tar, and GNU tar as gtar on the release runners.
+# Both archive passes need GNU metadata normalization; fail before building if
+# neither command supports it.
+archive_tar=tar
+if ! tar --version 2>/dev/null | grep -q 'GNU tar'; then
+  archive_tar=gtar
+  if ! gtar --version 2>/dev/null | grep -q 'GNU tar'; then
+    printf >&2 '%s\n' 'GNU tar is required (tar or gtar); install GNU tar before packaging'
+    exit 1
+  fi
+fi
 python3 "$root/scripts/check-third-party-notices.py"
 version="$(cargo metadata --format-version 1 --no-deps | sed -n 's/.*"name":"lm-resizer","version":"\([^"]*\)".*/\1/p')"
 if [ -z "$version" ]; then
@@ -52,12 +63,12 @@ cp "$root/dist/release-evidence.json" "$stage/"
 commit_date="$(git -C "$root" show -s --format=%ct HEAD)"
 tarball="$stage.tar.gz"
 rm -f "$tarball"
-tar --owner=0 --group=0 --numeric-owner --sort=name --mtime="@$commit_date" -C "$dist" -czf "$tarball" "$(basename "$stage")"
+"$archive_tar" --owner=0 --group=0 --numeric-owner --sort=name --mtime="@$commit_date" -C "$dist" -czf "$tarball" "$(basename "$stage")"
 "$root/scripts/release-evidence.sh"
 "$root/scripts/generate-checksums.sh"
 cp "$root/dist/release-evidence.json" "$stage/"
 rm -f "$tarball"
-tar --owner=0 --group=0 --numeric-owner --sort=name --mtime="@$commit_date" -C "$dist" -czf "$tarball" "$(basename "$stage")"
+"$archive_tar" --owner=0 --group=0 --numeric-owner --sort=name --mtime="@$commit_date" -C "$dist" -czf "$tarball" "$(basename "$stage")"
 "$root/scripts/generate-checksums.sh"
 if command -v sha256sum >/dev/null 2>&1; then
   sha256sum "$tarball" | sed "s#  $dist/#  #" > "$tarball.sha256"

@@ -3,9 +3,11 @@
 import importlib.util
 import base64
 import io
+import os
 import json
 from pathlib import Path
 import subprocess
+import sys
 import hashlib
 import shutil
 import tarfile
@@ -57,6 +59,56 @@ class RootGate(unittest.TestCase):
                     module.prepare(destination)
             self.assertFalse((destination / 'racine/.git').exists(),
                              'private export reached git init/commit')
+
+
+
+class PackageTar(unittest.TestCase):
+    def preflight(self, tar, gtar=None):
+        # Exercise the actual recipe's preflight with real archive tools, before
+        # any build or staging. The complete recipe is also run in release QA.
+        script = (ROOT / 'scripts/package-release.sh').read_text()
+        (ROOT / '_qa').mkdir(exist_ok=True)
+        preflight = script.split('python3 "$root/scripts/check-third-party-notices.py"', 1)[0]
+        with tempfile.TemporaryDirectory(dir=ROOT / '_qa') as folder:
+            folder = Path(folder)
+            for name in ['dirname', 'grep']:
+                (folder / name).symlink_to(shutil.which(name))
+            (folder / 'tar').symlink_to(tar)
+            if gtar:
+                (folder / 'gtar').symlink_to(gtar)
+            env = dict(os.environ, PATH=str(folder))
+            return subprocess.run(['/bin/sh', '-c', preflight + '\nprintf "selected=%s\\n" "$archive_tar"'],
+                                  env=env, text=True, capture_output=True)
+
+    def tools(self):
+        bsd = os.environ.get('LMR_TEST_BSDTAR') or shutil.which('bsdtar')
+        if not bsd and sys.platform == 'darwin':
+            bsd = shutil.which('tar')
+        gnu = next((tool for name in ['tar', 'gtar'] if (tool := shutil.which(name))
+                    and 'GNU tar' in subprocess.check_output([tool, '--version'], text=True)), None)
+        if not bsd or not gnu:
+            self.skipTest('real bsdtar and GNU tar required (LMR_TEST_BSDTAR may name bsdtar)')
+        return bsd, gnu
+
+    def test_bsd_tar_selects_gnu_alias(self):
+        bsd, gnu = self.tools()
+        result = self.preflight(bsd, gnu)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('selected=gtar', result.stdout)
+
+    def test_missing_or_non_gnu_alias_refuses_before_build(self):
+        bsd, _ = self.tools()
+        for gtar in [None, bsd]:
+            with self.subTest(gtar=gtar):
+                result = self.preflight(bsd, gtar)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('GNU tar is required', result.stderr)
+
+    def test_gnu_tar_works_without_alias(self):
+        _, gnu = self.tools()
+        result = self.preflight(gnu)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('selected=tar', result.stdout)
 
 
 class ArchiveHeaders(unittest.TestCase):

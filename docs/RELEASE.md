@@ -151,6 +151,10 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\publish-wasm.ps1
 
 POSIX shell:
 
+Binary archives require GNU tar. The recipe uses `tar` when it is GNU tar,
+otherwise `gtar` (the GNU tar alias on the macOS release runners). If neither
+is available, it stops before building or staging an archive.
+
 ```bash
 ./scripts/check-release.sh
 ./scripts/package-release.sh
