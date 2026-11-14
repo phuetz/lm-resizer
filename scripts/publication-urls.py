@@ -35,7 +35,7 @@ def literal_url(candidate):
     return candidate.rstrip('.,;')
 
 def generate(root):
-    repository = tomllib.loads((root / 'Cargo.toml').read_text())['workspace']['package']['repository']
+    repository = tomllib.loads((root / 'Cargo.toml').read_text(encoding='utf-8'))['workspace']['package']['repository']
     owner, repo = urlsplit(repository).path.strip('/').removesuffix('.git').split('/')
     related = re.compile(r'https?://(?:github\.com/' + re.escape(owner) + r'(?=[/#?\s"\x27),]|$)|'
                          r'raw\.githubusercontent\.com/' + re.escape(owner + '/' + repo) + r'(?=[/#?\s"\x27),]|$)|'
@@ -44,7 +44,7 @@ def generate(root):
         files = subprocess.check_output(['git','-C',str(root),'ls-files','-z']).decode().split('\0')
     else:
         excluded = {'.git','target','_qa','.codeexplorer','.omx','node_modules','__pycache__'}
-        files = [str(p.relative_to(root)) for p in root.rglob('*')
+        files = [p.relative_to(root).as_posix() for p in root.rglob('*')
                  if p.is_file() and not excluded.intersection(p.relative_to(root).parts)]
     urls, references = {}, []
     for name in sorted(files):
@@ -83,9 +83,9 @@ if __name__ == '__main__':
     expected = encoded(args.root)
     target = args.root / INVENTORY
     if args.check:
-        if not target.exists() or target.read_text() != expected:
+        if not target.exists() or target.read_text(encoding='utf-8') != expected:
             parser.exit(1,'FAIL: destination inventory is stale; run scripts/publication-urls.py\n')
     else:
-        target.write_text(expected)
+        target.write_text(expected, encoding='utf-8')
     data = json.loads(expected)
     print(f"OK: {len(data['urls'])} URLs, {len(data['references'])} destination references (literal URLs and verification patterns)")

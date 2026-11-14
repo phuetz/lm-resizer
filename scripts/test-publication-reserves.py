@@ -256,6 +256,30 @@ class MinorGuards(unittest.TestCase):
             self.assertIn(control, ps)
 
 
+
+class ExportInventory(unittest.TestCase):
+    def test_export_inventory_is_portable_and_utf8(self):
+        module = load('export_inventory', 'publication-urls.py')
+        with tempfile.TemporaryDirectory() as folder:
+            fixture = Path(folder)
+            (fixture / 'docs').mkdir()
+            repository = 'https://github.com/' + 'sample/project'
+            (fixture / 'Cargo.toml').write_text(
+                '[workspace.package]\nrepository="' + repository + '"\n', encoding='utf-8')
+            (fixture / 'docs/note.md').write_text(repository + '/releases — été\n', encoding='utf-8')
+            expected = module.encoded(fixture)
+            inventory = json.loads(expected)
+            self.assertIn('docs/note.md', {ref['file'] for ref in inventory['references']})
+            (fixture / module.INVENTORY).write_text(expected, encoding='utf-8')
+            # The generated inventory must never inventory itself, including on
+            # Windows where filesystem separators differ from inventory names.
+            self.assertEqual(module.encoded(fixture), expected)
+            result = subprocess.run([sys.executable, str(ROOT / 'scripts/publication-urls.py'),
+                                     '--root', str(fixture), '--check'], capture_output=True,
+                                    env=dict(os.environ, PYTHONUTF8='0'))
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+
 class EncodedPrivacy(unittest.TestCase):
     def scan_bytes(self, content):
         module = load('encoded_privacy', 'check-public-tree.py')
