@@ -189,6 +189,12 @@ lists them by name.
 - `batch` uses Rayon to process files in parallel.
 - The core pipeline already runs reformat and bloat estimation in parallel.
 - CCR storage is persistent SQLite with a short critical section around writes.
+- Custom Rust `CcrStore` implementations must implement `try_put` and return
+  the actual write error to participate in recoverable offloads. Its default
+  fails closed for legacy implementations; `put` remains available for API
+  compatibility. Existing APIs explicitly called without a store leave
+  persistence to their caller. Expiration and eviction can still make an
+  earlier successful write unavailable later.
 - No telemetry subscriber or dashboard is active by default.
 - `serve --dashboard` exposes a local HTML view over existing counters only
   when explicitly enabled; no background telemetry collector is started.
