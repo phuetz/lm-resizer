@@ -379,6 +379,9 @@ pub fn run_mcp_proxy(command: Vec<String>, store_path: Option<PathBuf>) -> Resul
         }
     }
 
+    if !status.success() {
+        anyhow::bail!("upstream MCP server failed ({status})");
+    }
     Ok(())
 }
 
@@ -1259,7 +1262,7 @@ mod tests {
         assert_eq!(parsed_call["error"]["code"], -32000);
 
         let status = proxy.wait().expect("proxy must exit without hanging");
-        assert!(status.success());
+        assert!(!status.success());
     }
 
     #[test]
