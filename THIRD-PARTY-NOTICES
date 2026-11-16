@@ -1,0 +1,16 @@
+Inspiré d'un outil de filtrage de sorties de commandes sous licence Apache-2.0, nommé dans bench/NOTICES.md. Aucun code de ce projet n’est inclus dans le produit.
+Inspiré de Headroom (Apache-2.0). Les stratégies de vues structurées sont réécrites indépendamment en Rust.
+
+Les plans de code Rust utilisent syn 2 et proc-macro2 (MIT OR Apache-2.0) et conservent les tranches de source originales.
+`smart --ast` embarque tree-sitter 0.25, tree-sitter-python 0.25, tree-sitter-javascript 0.25, tree-sitter-typescript 0.23 et tree-sitter-language 0.1 (MIT), ainsi que streaming-iterator 0.1 (MIT OR Apache-2.0) ; l'analyse se fait localement, sans modèle ni réseau.
+Les dépendances de comparaison et leurs licences sont documentées dans bench/.
+
+Composants embarqués : libsqlite3-sys / SQLite (domaine public, bundled), ring
+(ISC / MIT / OpenSSL, voir ses notices tierces), tiktoken-rs (MIT) et blake3
+(CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception).
+HuggingFace est optionnel (--features hf-tokenizer) : tokenizers (Apache-2.0),
+hf-hub (Apache-2.0). Le moteur fancy-regex remplace Oniguruma ; aucun C++
+esaxx n'est compilé. paste et number_prefix, transitifs optionnels, portent
+des avis de maintenance RustSec RUSTSEC-2024-0436 et RUSTSEC-2025-0119.
+La feature magika, désactivée par défaut, télécharge le runtime ONNX à la
+compilation via ort/download-binaries ; son activation est un choix explicite.

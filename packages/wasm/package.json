@@ -1,0 +1,36 @@
+{
+  "name": "@phuetz/lm-resizer",
+  "version": "0.2.7",
+  "license": "Apache-2.0",
+  "description": "Query-aware JSON compression for LLM agents, as a WebAssembly module: shrink noisy tool output before it reaches the model, keep errors and paths intact.",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/phuetz/lm-resizer.git",
+    "directory": "packages/wasm"
+  },
+  "main": "./index.js",
+  "types": "./index.d.ts",
+  "scripts": {
+    "pack:local": "npm pack --pack-destination ../../dist",
+    "publish:dry-run": "npm publish --access public --dry-run",
+    "publish:public": "npm publish --access public"
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "README.md",
+    "LICENSE",
+    "lm_resizer_wasm.wasm"
+  ],
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "homepage": "https://github.com/phuetz/lm-resizer#readme",
+  "engines": {
+    "node": ">=18"
+  }
+}

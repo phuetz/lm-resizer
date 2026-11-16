@@ -1,0 +1,22 @@
+{
+  "name": "codegraph-npm",
+  "dependencies": {
+    "@colbymchenry/codegraph": {
+      "version": "1.6.2",
+      "resolved": "https://registry.npmjs.org/@colbymchenry/codegraph/-/codegraph-1.6.2.tgz",
+      "overridden": false,
+      "dependencies": {
+        "@colbymchenry/codegraph-darwin-arm64": {},
+        "@colbymchenry/codegraph-darwin-x64": {},
+        "@colbymchenry/codegraph-linux-arm64": {},
+        "@colbymchenry/codegraph-linux-x64": {
+          "version": "1.6.2",
+          "resolved": "https://registry.npmjs.org/@colbymchenry/codegraph-linux-x64/-/codegraph-linux-x64-1.6.2.tgz",
+          "overridden": false
+        },
+        "@colbymchenry/codegraph-win32-arm64": {},
+        "@colbymchenry/codegraph-win32-x64": {}
+      }
+    }
+  }
+}

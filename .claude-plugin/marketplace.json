@@ -1,0 +1,29 @@
+{
+  "$schema": "https://code.claude.com/schemas/marketplace.json",
+  "name": "phuetz-tools",
+  "owner": {
+    "name": "LM Resizer contributors",
+    "url": "https://github.com/phuetz"
+  },
+  "description": "LM Resizer: local context compression for coding agents.",
+  "plugins": [
+    {
+      "name": "lm-resizer",
+      "displayName": "lm-resizer",
+      "description": "Filter noisy command output before it reaches the model; raw output stays recoverable. Skill + MCP server.",
+      "source": "./",
+      "version": "0.2.7",
+      "author": {
+        "name": "LM Resizer contributors"
+      },
+      "license": "Apache-2.0",
+      "keywords": [
+        "context",
+        "compression",
+        "tokens",
+        "mcp"
+      ],
+      "category": "productivity"
+    }
+  ]
+}

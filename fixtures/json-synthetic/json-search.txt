@@ -1,0 +1,1082 @@
+[
+  {
+    "file": "src/module-000.ts",
+    "symbol": "worker0",
+    "line": 10,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-001.ts",
+    "symbol": "worker1",
+    "line": 11,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-002.ts",
+    "symbol": "worker2",
+    "line": 12,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-003.ts",
+    "symbol": "worker3",
+    "line": 13,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-004.ts",
+    "symbol": "worker4",
+    "line": 14,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-005.ts",
+    "symbol": "worker5",
+    "line": 15,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-006.ts",
+    "symbol": "worker6",
+    "line": 16,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-007.ts",
+    "symbol": "worker7",
+    "line": 17,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-008.ts",
+    "symbol": "worker8",
+    "line": 18,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-009.ts",
+    "symbol": "worker9",
+    "line": 19,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-010.ts",
+    "symbol": "worker10",
+    "line": 20,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-011.ts",
+    "symbol": "worker11",
+    "line": 21,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-012.ts",
+    "symbol": "worker12",
+    "line": 22,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-013.ts",
+    "symbol": "worker13",
+    "line": 23,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-014.ts",
+    "symbol": "worker14",
+    "line": 24,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-015.ts",
+    "symbol": "worker15",
+    "line": 25,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-016.ts",
+    "symbol": "worker16",
+    "line": 26,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-017.ts",
+    "symbol": "worker17",
+    "line": 27,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-018.ts",
+    "symbol": "worker18",
+    "line": 28,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-019.ts",
+    "symbol": "worker19",
+    "line": 29,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-020.ts",
+    "symbol": "worker20",
+    "line": 30,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-021.ts",
+    "symbol": "worker21",
+    "line": 31,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-022.ts",
+    "symbol": "worker22",
+    "line": 32,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-023.ts",
+    "symbol": "worker23",
+    "line": 33,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-024.ts",
+    "symbol": "worker24",
+    "line": 34,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-025.ts",
+    "symbol": "worker25",
+    "line": 35,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-026.ts",
+    "symbol": "worker26",
+    "line": 36,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-027.ts",
+    "symbol": "worker27",
+    "line": 37,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-028.ts",
+    "symbol": "worker28",
+    "line": 38,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-029.ts",
+    "symbol": "worker29",
+    "line": 39,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-030.ts",
+    "symbol": "worker30",
+    "line": 40,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-031.ts",
+    "symbol": "worker31",
+    "line": 41,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-032.ts",
+    "symbol": "worker32",
+    "line": 42,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-033.ts",
+    "symbol": "worker33",
+    "line": 43,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-034.ts",
+    "symbol": "worker34",
+    "line": 44,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-035.ts",
+    "symbol": "worker35",
+    "line": 45,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-036.ts",
+    "symbol": "worker36",
+    "line": 46,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-037.ts",
+    "symbol": "worker37",
+    "line": 47,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-038.ts",
+    "symbol": "worker38",
+    "line": 48,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-039.ts",
+    "symbol": "worker39",
+    "line": 49,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-040.ts",
+    "symbol": "worker40",
+    "line": 50,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-041.ts",
+    "symbol": "worker41",
+    "line": 51,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-042.ts",
+    "symbol": "worker42",
+    "line": 52,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-043.ts",
+    "symbol": "worker43",
+    "line": 53,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-044.ts",
+    "symbol": "worker44",
+    "line": 54,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-045.ts",
+    "symbol": "worker45",
+    "line": 55,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-046.ts",
+    "symbol": "worker46",
+    "line": 56,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-047.ts",
+    "symbol": "worker47",
+    "line": 57,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-048.ts",
+    "symbol": "worker48",
+    "line": 58,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-049.ts",
+    "symbol": "worker49",
+    "line": 59,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-050.ts",
+    "symbol": "worker50",
+    "line": 60,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-051.ts",
+    "symbol": "worker51",
+    "line": 61,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-052.ts",
+    "symbol": "worker52",
+    "line": 62,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-053.ts",
+    "symbol": "worker53",
+    "line": 63,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-054.ts",
+    "symbol": "worker54",
+    "line": 64,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-055.ts",
+    "symbol": "worker55",
+    "line": 65,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-056.ts",
+    "symbol": "worker56",
+    "line": 66,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-057.ts",
+    "symbol": "worker57",
+    "line": 67,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-058.ts",
+    "symbol": "worker58",
+    "line": 68,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-059.ts",
+    "symbol": "worker59",
+    "line": 69,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-060.ts",
+    "symbol": "worker60",
+    "line": 70,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-061.ts",
+    "symbol": "worker61",
+    "line": 71,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-062.ts",
+    "symbol": "worker62",
+    "line": 72,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-063.ts",
+    "symbol": "worker63",
+    "line": 73,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-064.ts",
+    "symbol": "worker64",
+    "line": 74,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-065.ts",
+    "symbol": "worker65",
+    "line": 75,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-066.ts",
+    "symbol": "worker66",
+    "line": 76,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-067.ts",
+    "symbol": "worker67",
+    "line": 77,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-068.ts",
+    "symbol": "worker68",
+    "line": 78,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-069.ts",
+    "symbol": "worker69",
+    "line": 79,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-070.ts",
+    "symbol": "worker70",
+    "line": 80,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-071.ts",
+    "symbol": "worker71",
+    "line": 81,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-072.ts",
+    "symbol": "worker72",
+    "line": 82,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-073.ts",
+    "symbol": "worker73",
+    "line": 83,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-074.ts",
+    "symbol": "worker74",
+    "line": 84,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-075.ts",
+    "symbol": "worker75",
+    "line": 85,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-076.ts",
+    "symbol": "worker76",
+    "line": 86,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-077.ts",
+    "symbol": "worker77",
+    "line": 87,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-078.ts",
+    "symbol": "worker78",
+    "line": 88,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-079.ts",
+    "symbol": "worker79",
+    "line": 89,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-080.ts",
+    "symbol": "worker80",
+    "line": 90,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-081.ts",
+    "symbol": "worker81",
+    "line": 91,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-082.ts",
+    "symbol": "worker82",
+    "line": 92,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-083.ts",
+    "symbol": "worker83",
+    "line": 93,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-084.ts",
+    "symbol": "worker84",
+    "line": 94,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-085.ts",
+    "symbol": "worker85",
+    "line": 95,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-086.ts",
+    "symbol": "worker86",
+    "line": 96,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-087.ts",
+    "symbol": "worker87",
+    "line": 97,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-088.ts",
+    "symbol": "worker88",
+    "line": 98,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-089.ts",
+    "symbol": "worker89",
+    "line": 99,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-090.ts",
+    "symbol": "worker90",
+    "line": 100,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-091.ts",
+    "symbol": "worker91",
+    "line": 101,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-092.ts",
+    "symbol": "worker92",
+    "line": 102,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-093.ts",
+    "symbol": "worker93",
+    "line": 103,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-094.ts",
+    "symbol": "worker94",
+    "line": 104,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-095.ts",
+    "symbol": "worker95",
+    "line": 105,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-096.ts",
+    "symbol": "worker96",
+    "line": 106,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-097.ts",
+    "symbol": "worker97",
+    "line": 107,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-098.ts",
+    "symbol": "worker98",
+    "line": 108,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-099.ts",
+    "symbol": "worker99",
+    "line": 109,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-100.ts",
+    "symbol": "worker100",
+    "line": 110,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-101.ts",
+    "symbol": "worker101",
+    "line": 111,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-102.ts",
+    "symbol": "worker102",
+    "line": 112,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-103.ts",
+    "symbol": "worker103",
+    "line": 113,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-104.ts",
+    "symbol": "worker104",
+    "line": 114,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-105.ts",
+    "symbol": "worker105",
+    "line": 115,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-106.ts",
+    "symbol": "worker106",
+    "line": 116,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-107.ts",
+    "symbol": "worker107",
+    "line": 117,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-108.ts",
+    "symbol": "worker108",
+    "line": 118,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-109.ts",
+    "symbol": "worker109",
+    "line": 119,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-110.ts",
+    "symbol": "worker110",
+    "line": 120,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-111.ts",
+    "symbol": "worker111",
+    "line": 121,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-112.ts",
+    "symbol": "worker112",
+    "line": 122,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-113.ts",
+    "symbol": "worker113",
+    "line": 123,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-114.ts",
+    "symbol": "worker114",
+    "line": 124,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-115.ts",
+    "symbol": "worker115",
+    "line": 125,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-116.ts",
+    "symbol": "worker116",
+    "line": 126,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-117.ts",
+    "symbol": "worker117",
+    "line": 127,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-118.ts",
+    "symbol": "worker118",
+    "line": 128,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-119.ts",
+    "symbol": "worker119",
+    "line": 129,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-120.ts",
+    "symbol": "worker120",
+    "line": 130,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-121.ts",
+    "symbol": "validateTrustBoundary",
+    "line": 131,
+    "snippet": "reject when owner !== actor; reason E_OWNER_83"
+  },
+  {
+    "file": "src/module-122.ts",
+    "symbol": "worker122",
+    "line": 132,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-123.ts",
+    "symbol": "worker123",
+    "line": 133,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-124.ts",
+    "symbol": "worker124",
+    "line": 134,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-125.ts",
+    "symbol": "worker125",
+    "line": 135,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-126.ts",
+    "symbol": "worker126",
+    "line": 136,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-127.ts",
+    "symbol": "worker127",
+    "line": 137,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-128.ts",
+    "symbol": "worker128",
+    "line": 138,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-129.ts",
+    "symbol": "worker129",
+    "line": 139,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-130.ts",
+    "symbol": "worker130",
+    "line": 140,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-131.ts",
+    "symbol": "worker131",
+    "line": 141,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-132.ts",
+    "symbol": "worker132",
+    "line": 142,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-133.ts",
+    "symbol": "worker133",
+    "line": 143,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-134.ts",
+    "symbol": "worker134",
+    "line": 144,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-135.ts",
+    "symbol": "worker135",
+    "line": 145,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-136.ts",
+    "symbol": "worker136",
+    "line": 146,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-137.ts",
+    "symbol": "worker137",
+    "line": 147,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-138.ts",
+    "symbol": "worker138",
+    "line": 148,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-139.ts",
+    "symbol": "worker139",
+    "line": 149,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-140.ts",
+    "symbol": "worker140",
+    "line": 150,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-141.ts",
+    "symbol": "worker141",
+    "line": 151,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-142.ts",
+    "symbol": "worker142",
+    "line": 152,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-143.ts",
+    "symbol": "worker143",
+    "line": 153,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-144.ts",
+    "symbol": "worker144",
+    "line": 154,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-145.ts",
+    "symbol": "worker145",
+    "line": 155,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-146.ts",
+    "symbol": "worker146",
+    "line": 156,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-147.ts",
+    "symbol": "worker147",
+    "line": 157,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-148.ts",
+    "symbol": "worker148",
+    "line": 158,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-149.ts",
+    "symbol": "worker149",
+    "line": 159,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-150.ts",
+    "symbol": "worker150",
+    "line": 160,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-151.ts",
+    "symbol": "worker151",
+    "line": 161,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-152.ts",
+    "symbol": "worker152",
+    "line": 162,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-153.ts",
+    "symbol": "worker153",
+    "line": 163,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-154.ts",
+    "symbol": "worker154",
+    "line": 164,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-155.ts",
+    "symbol": "worker155",
+    "line": 165,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-156.ts",
+    "symbol": "worker156",
+    "line": 166,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-157.ts",
+    "symbol": "worker157",
+    "line": 167,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-158.ts",
+    "symbol": "worker158",
+    "line": 168,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-159.ts",
+    "symbol": "worker159",
+    "line": 169,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-160.ts",
+    "symbol": "worker160",
+    "line": 170,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-161.ts",
+    "symbol": "worker161",
+    "line": 171,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-162.ts",
+    "symbol": "worker162",
+    "line": 172,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-163.ts",
+    "symbol": "worker163",
+    "line": 173,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-164.ts",
+    "symbol": "worker164",
+    "line": 174,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-165.ts",
+    "symbol": "worker165",
+    "line": 175,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-166.ts",
+    "symbol": "worker166",
+    "line": 176,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-167.ts",
+    "symbol": "worker167",
+    "line": 177,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-168.ts",
+    "symbol": "worker168",
+    "line": 178,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-169.ts",
+    "symbol": "worker169",
+    "line": 179,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-170.ts",
+    "symbol": "worker170",
+    "line": 180,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-171.ts",
+    "symbol": "worker171",
+    "line": 181,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-172.ts",
+    "symbol": "worker172",
+    "line": 182,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-173.ts",
+    "symbol": "worker173",
+    "line": 183,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-174.ts",
+    "symbol": "worker174",
+    "line": 184,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-175.ts",
+    "symbol": "worker175",
+    "line": 185,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-176.ts",
+    "symbol": "worker176",
+    "line": 186,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-177.ts",
+    "symbol": "worker177",
+    "line": 187,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-178.ts",
+    "symbol": "worker178",
+    "line": 188,
+    "snippet": "export function worker() { return true; }"
+  },
+  {
+    "file": "src/module-179.ts",
+    "symbol": "worker179",
+    "line": 189,
+    "snippet": "export function worker() { return true; }"
+  }
+]
