@@ -619,7 +619,9 @@ impl LogCompressor {
         store: Option<&dyn CcrStore>,
     ) -> (LogCompressionResult, LogCompressorStats) {
         let mut stats = LogCompressorStats::default();
-        let lines: Vec<&str> = content.split('\n').collect();
+        // A final terminator ends the last line; it does not add an empty one.
+        // `lines` also handles CRLF and returns zero lines for empty input.
+        let lines: Vec<&str> = content.lines().collect();
         let original_line_count = lines.len();
 
         if original_line_count < self.config.min_lines_for_ccr {
@@ -1064,6 +1066,45 @@ mod tests {
 
     fn cmp() -> LogCompressor {
         LogCompressor::new(LogCompressorConfig::default())
+    }
+
+    #[test]
+    fn regression_line_counts_empty_and_terminators() {
+        for (input, expected) in [
+            ("", 0),
+            ("INFO one", 1),
+            ("INFO one\n", 1),
+            ("INFO one\r\n", 1),
+            ("\n", 1),
+            ("INFO one\n\n", 2),
+        ] {
+            let (result, _) = cmp().compress(input, 0.0);
+            assert_eq!(result.original_line_count, expected, "input={input:?}");
+            assert_eq!(result.compressed_line_count, expected);
+            assert_eq!(result.compressed, input);
+        }
+    }
+
+    #[test]
+    fn regression_line_counts_offload_200() {
+        for ending in ["", "\n", "\r\n"] {
+            let separator = if ending == "\r\n" { ending } else { "\n" };
+            let input =
+                vec!["INFO routine task completed successfully"; 200].join(separator) + ending;
+            let store = InMemoryCcrStore::new();
+            let (result, _) = cmp().compress_with_store(&input, 0.0, Some(&store));
+            assert_eq!(result.original_line_count, 200, "ending={ending:?}");
+            assert!(
+                result.compressed.contains("[200 lines omitted: 200 INFO]"),
+                "{}",
+                result.compressed
+            );
+            assert!(result.compressed.contains("[200 lines compressed to 0."));
+            assert_eq!(
+                store.get(result.cache_key.as_ref().unwrap()).as_deref(),
+                Some(input.as_str())
+            );
+        }
     }
 
     #[test]
