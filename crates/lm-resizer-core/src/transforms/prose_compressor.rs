@@ -52,6 +52,9 @@ impl OffloadTransform for ProseCompressor {
             return Err(TransformError::skipped(self.name(), "no repeated prose"));
         }
         store.put(&key, content);
+        if store.get(&key).as_deref() != Some(content) {
+            return Err(TransformError::internal(self.name(), "CCR storage failed"));
+        }
         Ok(OffloadOutput::from_lengths(content.len(), output, key))
     }
 
@@ -101,6 +104,26 @@ mod tests {
             query: String::new(),
             token_budget: None,
         }
+    }
+
+    struct RejectingStore;
+    impl CcrStore for RejectingStore {
+        fn put(&self, _: &str, _: &str) {}
+        fn get(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn len(&self) -> usize {
+            0
+        }
+    }
+
+    #[test]
+    fn failed_storage_rejects_direct_prose_offload() {
+        let input = "The rollout completed and every checked item passed.\n".repeat(12);
+        assert!(matches!(
+            ProseCompressor.apply(&input, &ctx(), &RejectingStore),
+            Err(TransformError::Internal { .. })
+        ));
     }
 
     #[test]
