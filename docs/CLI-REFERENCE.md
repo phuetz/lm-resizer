@@ -209,9 +209,8 @@ n'entraîne pas l'autre ; les deux peuvent pourtant être présents ensemble.
   `:diagnostic-guard`. Le chemin de capture par défaut d'`exec` préfixe en plus
   un nom non natif par `native:` (rejoué : `native:toml:make:diagnostic-guard`,
   étapes vides, stderr vide). `exec --stream` et `tool-output` ne préfixent
-  pas `native:`. `hook` hors `PreToolUse` / `BeforeTool` applique le même filtre : rejoué,
-  `hook --event PostToolUse` enregistre `toml:make:diagnostic-guard`. `pipe` et
-  `discover` appellent aussi ce filtre. `exec` et `tool-output` ne sont donc
+  pas `native:`. `hook --event PostToolUse` ne comptabilise aucune économie :
+  la sortie a déjà été reçue. `pipe` et `discover` appellent aussi ce filtre. `exec` et `tool-output` ne sont donc
   pas les seules commandes à le faire. `PreToolUse` réécrit la commande, il ne
   pose pas ce suffixe.
 - **Le suffixe n'est pas posé sur tous les chemins.** `exec --raw-on-failure`
