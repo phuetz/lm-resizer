@@ -1,0 +1,120 @@
+{
+  "scope": "Independent reproduction on the locally installed CLI, not a final artifact build. No notice or vocabulary byte removed. Study offsets do not transfer between binaries.",
+  "reference_binary_sha256": "91ee3ea666f0e89b232aab9f72ebbb78f6b0c5a1a589bd9103cbf03baf96de3c",
+  "reference_binary_bytes": 35811944,
+  "reference_candidate_studied_sha256": "e30451e00b96336ba0d794e9ed5384f5fc53c7f43327a217a0f9a4e5d6352867",
+  "public_address_occurrences": 9,
+  "vocabulary_occurrences": 2,
+  "entries": [
+    {
+      "type": "public_dependency_address",
+      "offset_in_reference_binary": 4915790,
+      "sha256": "074684e897dc2c785d579022bdb1a7a9bb7cc11f8c46c56ca6b812c2226e2429",
+      "upstream": {
+        "source": "webpki-roots-1.0.8/src/lib.rs",
+        "source_offset": 80740
+      },
+      "classification": "TLS root certificate contact"
+    },
+    {
+      "type": "public_dependency_address",
+      "offset_in_reference_binary": 11342372,
+      "sha256": "46434cca93b7ebb58778f471b7f6069230ab252ea6175d60cd2c5afaa51c295f",
+      "upstream": {
+        "source": "ring-0.17.14/pregenerated/aesni-gcm-x86_64-nasm.o",
+        "source_offset": 14077
+      },
+      "classification": "CRYPTOGAMS/ring author notice"
+    },
+    {
+      "type": "public_dependency_address",
+      "offset_in_reference_binary": 11342653,
+      "sha256": "46434cca93b7ebb58778f471b7f6069230ab252ea6175d60cd2c5afaa51c295f",
+      "upstream": {
+        "source": "ring-0.17.14/pregenerated/aesni-gcm-x86_64-nasm.o",
+        "source_offset": 14077
+      },
+      "classification": "CRYPTOGAMS/ring author notice"
+    },
+    {
+      "type": "public_dependency_address",
+      "offset_in_reference_binary": 11342885,
+      "sha256": "46434cca93b7ebb58778f471b7f6069230ab252ea6175d60cd2c5afaa51c295f",
+      "upstream": {
+        "source": "ring-0.17.14/pregenerated/aesni-gcm-x86_64-nasm.o",
+        "source_offset": 14077
+      },
+      "classification": "CRYPTOGAMS/ring author notice"
+    },
+    {
+      "type": "public_dependency_address",
+      "offset_in_reference_binary": 11343009,
+      "sha256": "46434cca93b7ebb58778f471b7f6069230ab252ea6175d60cd2c5afaa51c295f",
+      "upstream": {
+        "source": "ring-0.17.14/pregenerated/aesni-gcm-x86_64-nasm.o",
+        "source_offset": 14077
+      },
+      "classification": "CRYPTOGAMS/ring author notice"
+    },
+    {
+      "type": "public_dependency_address",
+      "offset_in_reference_binary": 11343785,
+      "sha256": "46434cca93b7ebb58778f471b7f6069230ab252ea6175d60cd2c5afaa51c295f",
+      "upstream": {
+        "source": "ring-0.17.14/pregenerated/aesni-gcm-x86_64-nasm.o",
+        "source_offset": 14077
+      },
+      "classification": "CRYPTOGAMS/ring author notice"
+    },
+    {
+      "type": "public_dependency_address",
+      "offset_in_reference_binary": 11345426,
+      "sha256": "46434cca93b7ebb58778f471b7f6069230ab252ea6175d60cd2c5afaa51c295f",
+      "upstream": {
+        "source": "ring-0.17.14/pregenerated/aesni-gcm-x86_64-nasm.o",
+        "source_offset": 14077
+      },
+      "classification": "CRYPTOGAMS/ring author notice"
+    },
+    {
+      "type": "public_dependency_address",
+      "offset_in_reference_binary": 11346578,
+      "sha256": "46434cca93b7ebb58778f471b7f6069230ab252ea6175d60cd2c5afaa51c295f",
+      "upstream": {
+        "source": "ring-0.17.14/pregenerated/aesni-gcm-x86_64-nasm.o",
+        "source_offset": 14077
+      },
+      "classification": "CRYPTOGAMS/ring author notice"
+    },
+    {
+      "type": "public_dependency_address",
+      "offset_in_reference_binary": 25760079,
+      "sha256": "46434cca93b7ebb58778f471b7f6069230ab252ea6175d60cd2c5afaa51c295f",
+      "upstream": {
+        "source": "ring-0.17.14/pregenerated/aesni-gcm-x86_64-nasm.o",
+        "source_offset": 14077
+      },
+      "classification": "CRYPTOGAMS/ring author notice"
+    },
+    {
+      "type": "vocabulary_token",
+      "offset_in_reference_binary": 9709802,
+      "sha256": "3b1600966ad758d03a956698e770dee71e020004370379cef3acbcd91747d346",
+      "upstream": {
+        "source": "tiktoken-rs-0.11.0/assets/o200k_base.tiktoken",
+        "line": 64986
+      },
+      "classification": "ordinary decoded vocabulary token, not a private fixture name"
+    },
+    {
+      "type": "vocabulary_token",
+      "offset_in_reference_binary": 10868247,
+      "sha256": "d9c8a88539c086237d460dd525438611ce75d7a7735c5677456a6c3aec389451",
+      "upstream": {
+        "source": "tiktoken-rs-0.11.0/assets/o200k_base.tiktoken",
+        "line": 186846
+      },
+      "classification": "ordinary decoded vocabulary token, not a private fixture name"
+    }
+  ]
+}

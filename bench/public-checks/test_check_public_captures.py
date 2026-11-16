@@ -24,6 +24,24 @@ class WithoutGit(unittest.TestCase):
         self.assertNotIn("Traceback", done.stderr)
         self.assertIn("no private identifiers", done.stdout)
 
+    def test_authorized_copyright_is_preserved(self):
+        with tempfile.TemporaryDirectory() as root:
+            scripts = Path(root) / "bench" / "public-checks"
+            scripts.mkdir(parents=True)
+            shutil.copy(SCRIPT, scripts / SCRIPT.name)
+            (Path(root) / "LICENSE").write_text("Copyright (c) 2026 " + "Pat" + "rice H" + "uetz / Ag" + "ile Up")
+            done = subprocess.run([sys.executable, "-I", str(scripts / SCRIPT.name)], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def test_private_first_name_still_fails(self):
+        with tempfile.TemporaryDirectory() as root:
+            scripts = Path(root) / "bench" / "public-checks"
+            scripts.mkdir(parents=True)
+            shutil.copy(SCRIPT, scripts / SCRIPT.name)
+            (Path(root) / "fixture.txt").write_text("customer: " + "Pat" + "rice")
+            done = subprocess.run([sys.executable, "-I", str(scripts / SCRIPT.name)], capture_output=True, text=True)
+        self.assertNotEqual(done.returncode, 0)
+
     def test_compressed_corpus_rejects_private_identity(self):
         import gzip
         with tempfile.TemporaryDirectory() as root:

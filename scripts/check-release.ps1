@@ -1,6 +1,16 @@
 $ErrorActionPreference = "Stop"
 
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
+python (Join-Path $root "scripts/check-third-party-notices.py")
+if ($LASTEXITCODE -ne 0) { throw "third-party notices check failed" }
+python (Join-Path $root "scripts/test-publication.py")
+if ($LASTEXITCODE -ne 0) { throw "publication regressions failed" }
+python (Join-Path $root "scripts/test-publication-reprise.py")
+if ($LASTEXITCODE -ne 0) { throw "publication review regressions failed" }
+python (Join-Path $root "scripts/publication-urls.py") --check
+if ($LASTEXITCODE -ne 0) { throw "publication URL inventory check failed" }
+node (Join-Path $root "scripts/test-npm-pack-filename.cjs")
+if ($LASTEXITCODE -ne 0) { throw "npm pack filename regressions failed" }
 Set-Location $root
 
 # dist/ holds generated evidence and checksums only; a tracked copy goes stale.

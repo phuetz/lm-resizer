@@ -20,6 +20,7 @@ def main():
     p.add_argument('--output', required=True, type=Path)
     args = p.parse_args()
     root = Path(__file__).resolve().parents[1]
+    subprocess.run(['python3', str(root / 'scripts/check-third-party-notices.py')], check=True)
     source = root / 'scripts/local-package'
     provenance = json.loads(args.provenance.read_text())
     provenance['package_source_head'] = subprocess.check_output(
@@ -59,6 +60,8 @@ def main():
             entry.compress_type = zipfile.ZIP_DEFLATED
             entry.external_attr = (0o100755 if name.endswith(('.sh', '.exe', '/lm-resizer')) else 0o100644) << 16
             archive.writestr(entry, data)
+    subprocess.run(['python3', str(root / 'scripts/check-third-party-notices.py'),
+                    '--artifact', str(args.output)], check=True)
     digest = sha(args.output.read_bytes())
     with args.output.with_suffix(args.output.suffix + '.sha256').open('x') as sidecar:
         sidecar.write(f'{digest}  {args.output.name}\n')

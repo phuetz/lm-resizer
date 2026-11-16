@@ -2,6 +2,7 @@
 set -eu
 
 root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+python3 "$root/scripts/check-third-party-notices.py"
 version="$(cargo metadata --format-version 1 --no-deps | sed -n 's/.*"name":"lm-resizer","version":"\([^"]*\)".*/\1/p')"
 if [ -z "$version" ]; then
   version="$(grep -m1 '^version = ' "$root/Cargo.toml" | sed 's/version = "\(.*\)"/\1/')"
@@ -37,7 +38,7 @@ mkdir -p "$stage"
 cp "$bin" "$stage/lm-resizer"
 # Only what an end user needs: the binary, its documentation and the agent skills.
 # Development material (workflows, fixtures, examples, build scripts, WASM package) stays in the repository.
-for f in LICENSE README.md README.fr.md CHANGELOG.md CONTRIBUTING.md SECURITY.md; do
+for f in LICENSE THIRD-PARTY-NOTICES README.md README.fr.md CHANGELOG.md CONTRIBUTING.md SECURITY.md; do
   cp "$root/$f" "$stage/"
 done
 mkdir -p "$stage/docs" "$stage/scripts"
@@ -62,4 +63,5 @@ if command -v sha256sum >/dev/null 2>&1; then
 else
   shasum -a 256 "$tarball" | sed "s#  $dist/#  #" > "$tarball.sha256"
 fi
+python3 "$root/scripts/check-third-party-notices.py" --artifact "$tarball"
 printf '%s\n' "Packaged $tarball"

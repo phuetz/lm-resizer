@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 /// Lignes qu'un test réussi peut faire afficher sans aucun drapeau, au milieu d'une sortie de lanceur.
-const LEAK: &str = "Permission denied: cannot read /home/alice/.ssh/id_rsa\n\
+const LEAK: &str = "Permission denied: cannot read /workspace/fixture/.ssh/id_rsa\n\
 CVE-2024-99999: token sk-live-SECRET left in target/debug\n\
 insecure: TLS verification disabled\n\
 1 file changed, 2 insertions(+)\n\
@@ -528,7 +528,7 @@ fn mcp_tool_output_keeps_a_successful_launcher_form_raw() {
 #[test]
 fn a_failed_cargo_test_keeps_every_line_including_apparent_grammar() {
     let dir = tempfile::tempdir().unwrap();
-    let raw = "   Compiling leak v0.1.0 (/tmp/leak)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.31s\n     Running unittests src/main.rs (target/debug/deps/leak-1)\n\nrunning 2 tests\ntest ok ... ok\ntest leak ... FAILED\nPermission denied: cannot read /home/alice/.ssh/id_rsa\nCVE-2024-99999: token sk-live-SECRET left in target/debug\nwarning: something\nerror: boom outside the block\n\nfailures:\n\n---- leak stdout ----\nassertion left == right failed\n\nfailures:\n    leak\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\nerror: test failed, to rerun pass `--bin leak`\n";
+    let raw = "   Compiling leak v0.1.0 (/tmp/leak)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.31s\n     Running unittests src/main.rs (target/debug/deps/leak-1)\n\nrunning 2 tests\ntest ok ... ok\ntest leak ... FAILED\nPermission denied: cannot read /workspace/fixture/.ssh/id_rsa\nCVE-2024-99999: token sk-live-SECRET left in target/debug\nwarning: something\nerror: boom outside the block\n\nfailures:\n\n---- leak stdout ----\nassertion left == right failed\n\nfailures:\n    leak\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\nerror: test failed, to rerun pass `--bin leak`\n";
     fake(dir.path(), "cargo", raw, 101);
     let (out, report) = exec_json(dir.path(), &["cargo", "test"]);
     assert_eq!(out.status.code(), Some(101));

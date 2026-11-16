@@ -7,6 +7,7 @@ person can be recognized. Run gitleaks separately with archive decoding enabled.
 import argparse
 from collections import Counter
 import gzip
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -14,7 +15,15 @@ import subprocess
 import sys
 
 PATTERNS = {
-    'private_identifiers': r'\bp[a]trice\b|(?<!p)h[u]etz|mini[s]tar|dark[s]tar|\bc[c]as\b|\ba[l]is[eé]\b|\br[a]gchat\b|\ba[g]ile\s?up\b|\bl[i]sa\b|\ba[m]bre\b|\bj[a]de\b',
+    'private_identifiers': r'\bp[a]trice\b|(?<!p)h[u]etz|mini[s]tar|dark[s]tar|\bc[c]as\b|\ba[l]is[eé]\b|\br[a]gchat\b|\bl[i]sa\b|\ba[m]bre\b|\bj[a]de\b',
+    # Unix /Users is case-sensitive: lowercase /users is also a REST route.
+    # "user" is the anonymization marker pinned by native_contract.rs.
+    # Inline flags retain this policy even when the caller uses re.I.
+    'user_path': (r'(?-i:(?<![A-Za-z0-9_./])/(?:h[o]me|U[s]ers)/'
+                  r'(?!user(?=[^A-Za-z0-9_.-]|$))[A-Za-z0-9_.-]+'
+                  r'|(?<![A-Za-z0-9_./])/d[a]ta/[A-Za-z0-9_.-]+)'
+                  r'|(?i:[A-Za-z]:[\\/]+U[s]ers[\\/]+)'
+                  r'(?-i:(?!user(?=[^A-Za-z0-9_.-]|$))[A-Za-z0-9_.-]+)'),
     'private_network': r'\b(?:192[.]168[.]\d{1,3}[.]\d{1,3}|10[.]\d{1,3}[.]\d{1,3}[.]\d{1,3}|172[.](?:1[6-9]|2\d|3[01])[.]\d{1,3}[.]\d{1,3}|100[.](?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])[.]\d{1,3}[.]\d{1,3})\b',
     'private_key': r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----\s+[A-Za-z0-9+/=\r\n]{64,}-----END ',
 }
@@ -35,6 +44,14 @@ def scan(root):
         raise ValueError('source export contains a symbolic link')
     counts = Counter(files=0, gzip=0, ocr=0, findings=0, example_addresses=0)
     findings = []
+    # Only exact generated upstream notice bytes are public third-party data.
+    # No file-name-only or address-domain exception can suppress private data.
+    manifest_path = root / 'third-party/manifest.json'
+    manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}
+    public_hash = manifest.get('notices_sha256')
+    supplement_hashes = {item['sha256'] for pkg in manifest.get('packages', [])
+                         for item in pkg.get('license_files', [])}
+
     for path in files:
         counts['files'] += 1
         data = path.read_bytes()
@@ -45,11 +62,23 @@ def scan(root):
             result = subprocess.run(['tesseract', str(path), 'stdout'], capture_output=True, check=True)
             data += b'\n' + result.stdout
             counts['ocr'] += 1
-        text = data.decode('utf-8', errors='replace')
+        text = str(path.relative_to(root)) + '\n' + data.decode('utf-8', errors='replace')
+        public_notice = (path.name == 'THIRD-PARTY-NOTICES' and
+                         hashlib.sha256(data).hexdigest() == public_hash)
+        public_supplement = (path.is_relative_to(root / 'third-party/licenses') and
+                             hashlib.sha256(data).hexdigest() in supplement_hashes)
+        if public_notice or public_supplement:
+            counts['public_notice_files'] += 1
+            counts['public_notice_addresses'] += len(EMAIL.findall(text))
+        # Approved copyright/author identity; standalone fixture names still fail.
+        text = re.sub(r'P[a]trice H[u]etz|A[g]ile\s?Up', '', text)
+
         for category, pattern in PATTERNS.items():
             if re.search(pattern, text, re.I):
                 findings.append({'file': str(path.relative_to(root)), 'category': category})
         for match in EMAIL.finditer(text):
+            if public_notice or public_supplement:
+                continue
             domain = match[1].lower()
             if domain in EXAMPLE_DOMAINS or domain.endswith(('.test', '.invalid', '.example')):
                 counts['example_addresses'] += 1
