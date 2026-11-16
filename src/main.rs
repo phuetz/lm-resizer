@@ -3051,6 +3051,19 @@ fn compress_text_with_metrics(
     if let Some(output) = compact_json_rows(content) {
         let key = lm_resizer_core::ccr::compute_key(content.as_bytes());
         store.put(&key, content);
+        if store.get(&key).as_deref() != Some(content) {
+            eprintln!("lm-resizer: stockage CCR impossible ; entrée conservée");
+            return Ok(CompressReport {
+                tokens: tokens(content),
+                content_type: "json".to_string(),
+                original_bytes: content.len(),
+                compressed_bytes: content.len(),
+                bytes_saved: 0,
+                steps_applied: Vec::new(),
+                cache_keys: Vec::new(),
+                output: content.to_string(),
+            });
+        }
         return Ok(CompressReport {
             tokens: tokens(&output),
             content_type: "json".to_string(),
@@ -3112,6 +3125,19 @@ fn compress_text_with_metrics(
     if output != content {
         let original_key = lm_resizer_core::ccr::compute_key(content.as_bytes());
         store.put(&original_key, content);
+        if store.get(&original_key).as_deref() != Some(content) {
+            eprintln!("lm-resizer: stockage CCR impossible ; entrée conservée");
+            return Ok(CompressReport {
+                tokens: tokens(content),
+                content_type: detection.content_type.as_str().to_string(),
+                original_bytes: content.len(),
+                compressed_bytes: content.len(),
+                bytes_saved: 0,
+                steps_applied: Vec::new(),
+                cache_keys: Vec::new(),
+                output: content.to_string(),
+            });
+        }
         for key in &cache_keys {
             output = output.replace(&format!("hash={key}]"), &format!("hash={original_key}]"));
         }
@@ -3465,12 +3491,19 @@ fn run_exec_command(
     if let (Some(store), false) = (store, compressed.cache_keys.is_empty()) {
         let key = lm_resizer_core::ccr::compute_key(raw.as_bytes());
         store.put(&key, &raw);
-        for intermediate in &compressed.cache_keys {
-            compressed.output = compressed
-                .output
-                .replace(&format!("hash={intermediate}]"), &format!("hash={key}]"));
+        if store.get(&key).as_deref() != Some(raw.as_str()) {
+            eprintln!("lm-resizer: stockage CCR impossible ; entrée conservée");
+            compressed.output = raw.clone();
+            compressed.steps_applied.clear();
+            compressed.cache_keys.clear();
+        } else {
+            for intermediate in &compressed.cache_keys {
+                compressed.output = compressed
+                    .output
+                    .replace(&format!("hash={intermediate}]"), &format!("hash={key}]"));
+            }
+            compressed.cache_keys = vec![key];
         }
-        compressed.cache_keys = vec![key];
     }
     // La pipeline peut réduire une sortie que le filtre n'a pas modifiée.
     // Le tee doit couvrir les omissions de toutes les étapes d'exec.
@@ -3592,10 +3625,17 @@ fn process_captured_output(
     if output != raw {
         let key = lm_resizer_core::ccr::compute_key(raw.as_bytes());
         store.put(&key, raw);
-        for intermediate in &keys {
-            output = output.replace(&format!("hash={intermediate}]"), &format!("hash={key}]"));
+        if store.get(&key).as_deref() != Some(raw) {
+            eprintln!("lm-resizer: stockage CCR impossible ; entrée conservée");
+            output = raw.to_string();
+            steps.clear();
+            keys.clear();
+        } else {
+            for intermediate in &keys {
+                output = output.replace(&format!("hash={intermediate}]"), &format!("hash={key}]"));
+            }
+            keys = vec![key];
         }
-        keys = vec![key];
     }
     // Une vue raccourcie finit par un retour à la ligne (l'invite ne se colle pas à sa dernière
     // ligne) ; une sortie rendue à l'identique garde ses octets.

@@ -163,6 +163,14 @@ impl CompressionPipeline {
             }
             match offload.apply(&current, ctx, store) {
                 Ok(out) => {
+                    if store.get(&out.cache_key).as_deref() != Some(current.as_str()) {
+                        tracing::warn!(
+                            target: "lm-resizer::pipeline",
+                            offload = offload.name(),
+                            "CCR storage failed or returned different content; offload discarded"
+                        );
+                        continue;
+                    }
                     if out.bytes_saved == 0 {
                         tracing::trace!(
                             target: "lm-resizer::pipeline",
@@ -460,6 +468,28 @@ mod tests {
             confidence_score: 0.5,
             name,
         }
+    }
+
+    #[test]
+    fn failed_store_never_accepts_an_offload() {
+        struct FailedStore;
+        impl CcrStore for FailedStore {
+            fn put(&self, _: &str, _: &str) {}
+            fn get(&self, _: &str) -> Option<String> {
+                None
+            }
+            fn len(&self) -> usize {
+                0
+            }
+        }
+        let pipeline = CompressionPipeline::builder()
+            .with_offload(test_offload("unrecoverable", 0.9))
+            .build();
+        let input = "x".repeat(100);
+        let result = pipeline.run(&input, ContentType::PlainText, &ctx(), &FailedStore);
+        assert_eq!(result.output, input);
+        assert_eq!(result.bytes_saved, 0);
+        assert!(result.cache_keys.is_empty());
     }
 
     #[test]
