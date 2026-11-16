@@ -151,8 +151,7 @@ impl OffloadTransform for JsonOffload {
         // markers in `result.compressed` stay informational — the LLM
         // retrieves the full original via this outer hash.
         let key = md5_hex_24(content);
-        store.put(&key, content);
-        if store.get(&key).as_deref() != Some(content) {
+        if store.try_put(&key, content).is_err() || store.get(&key).as_deref() != Some(content) {
             return Err(TransformError::internal(NAME, "CCR storage failed"));
         }
         let mut output = result.compressed;

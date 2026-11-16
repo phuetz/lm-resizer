@@ -43,7 +43,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::ccr::CcrStore;
+use crate::ccr::{CcrStore, CcrWriteError};
 
 /// SQLite-backed CCR store.
 pub struct SqliteCcrStore {
@@ -139,11 +139,17 @@ impl SqliteCcrStore {
 
 impl CcrStore for SqliteCcrStore {
     fn put(&self, hash: &str, payload: &str) {
+        if let Err(err) = self.try_put(hash, payload) {
+            tracing::warn!(target = "ccr.sqlite", hash = %hash, error = %err, "ccr_sqlite_put_failed");
+        }
+    }
+
+    fn try_put(&self, hash: &str, payload: &str) -> Result<(), CcrWriteError> {
         let now = Self::now_unix_seconds();
         let conn = self.conn.lock().expect("ccr sqlite mutex poisoned");
         // Upsert by PK. ON CONFLICT REPLACE matches the in-memory
         // backend's idempotent re-store semantics.
-        let res = conn.execute(
+        conn.execute(
             "INSERT INTO ccr_entries (hash, original, created_at, ttl_seconds)
              VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(hash) DO UPDATE SET
@@ -156,21 +162,9 @@ impl CcrStore for SqliteCcrStore {
                 now as i64,
                 self.default_ttl_seconds as i64,
             ],
-        );
-        // Loud-failure rule: surface as a structured warning. Caller
-        // (the live-zone dispatcher) does not need a Result for the put
-        // path because the marker has already been embedded in the
-        // compressed block — a missed put degrades gracefully to "model
-        // can't retrieve original bytes for this hash". We log, we
-        // don't panic, so the proxy keeps serving traffic.
-        if let Err(err) = res {
-            tracing::warn!(
-                target = "ccr.sqlite",
-                hash = %hash,
-                error = %err,
-                "ccr_sqlite_put_failed"
-            );
-        }
+        )
+        .map_err(|err| CcrWriteError(err.to_string()))?;
+        Ok(())
     }
 
     fn get(&self, hash: &str) -> Option<String> {

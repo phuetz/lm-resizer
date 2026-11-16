@@ -776,8 +776,9 @@ impl SmartCrusher {
             let h = hash_canonical(&canonical);
             let marker = format!("<<ccr:{h} {dropped_count}_rows_offloaded>>");
             if let Some(store) = &self.ccr_store {
-                store.put(&h, &canonical);
-                if store.get(&h).as_deref() != Some(canonical.as_str()) {
+                if store.try_put(&h, &canonical).is_err()
+                    || store.get(&h).as_deref() != Some(canonical.as_str())
+                {
                     tracing::warn!("CCR storage failed; array offload discarded");
                     return CrushArrayResult {
                         items: items.to_vec(),

@@ -51,8 +51,7 @@ impl OffloadTransform for ProseCompressor {
         if output.len() >= content.len() {
             return Err(TransformError::skipped(self.name(), "no repeated prose"));
         }
-        store.put(&key, content);
-        if store.get(&key).as_deref() != Some(content) {
+        if store.try_put(&key, content).is_err() || store.get(&key).as_deref() != Some(content) {
             return Err(TransformError::internal(self.name(), "CCR storage failed"));
         }
         Ok(OffloadOutput::from_lengths(content.len(), output, key))

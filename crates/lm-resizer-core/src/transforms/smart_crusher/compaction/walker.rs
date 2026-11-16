@@ -182,8 +182,7 @@ pub fn emit_opaque_ccr_marker(
         .map(|b| format!("{b:02x}"))
         .collect();
     if let Some(s) = store {
-        s.put(&hash, payload);
-        if s.get(&hash).as_deref() != Some(payload) {
+        if s.try_put(&hash, payload).is_err() || s.get(&hash).as_deref() != Some(payload) {
             tracing::warn!("CCR storage failed; opaque payload preserved");
             return payload.to_string();
         }

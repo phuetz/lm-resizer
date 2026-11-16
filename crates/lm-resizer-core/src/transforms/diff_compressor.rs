@@ -486,8 +486,7 @@ impl DiffCompressor {
             // (typically the Python shim) is responsible — see the
             // method-level docs.
             if let Some(s) = store {
-                s.put(&key, content);
-                if s.get(&key).as_deref() != Some(content) {
+                if s.try_put(&key, content).is_err() || s.get(&key).as_deref() != Some(content) {
                     let failed = DiffCompressorStats {
                         ccr_skipped_reason: Some("CCR storage failed".into()),
                         output_lines: original_line_count,

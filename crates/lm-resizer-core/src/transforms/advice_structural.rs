@@ -287,8 +287,7 @@ pub fn elide_bodies_with_advice(
     }
 
     if let Some(s) = store {
-        s.put(&key, input);
-        if s.get(&key).as_deref() != Some(input) {
+        if s.try_put(&key, input).is_err() || s.get(&key).as_deref() != Some(input) {
             return AdviceElision::unchanged(input, AdviceStatus::StorageFailed, language);
         }
     }

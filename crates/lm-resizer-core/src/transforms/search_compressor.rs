@@ -330,8 +330,9 @@ impl SearchCompressor {
                 stats.ccr_skip_reason = Some("compression ratio too high");
             } else if let Some(store) = store {
                 let key = md5_hex_24(content);
-                store.put(&key, content);
-                if store.get(&key).as_deref() != Some(content) {
+                if store.try_put(&key, content).is_err()
+                    || store.get(&key).as_deref() != Some(content)
+                {
                     stats.ccr_skip_reason = Some("CCR storage failed");
                     return (
                         SearchCompressionResult {

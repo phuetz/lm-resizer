@@ -204,8 +204,7 @@ pub fn compress_tool_call_result(
 
         // Point 3: Store full original in CCR backend and verify write
         let hash = compute_key(text.as_bytes());
-        store.put(&hash, text);
-        if store.get(&hash).is_none() {
+        if store.try_put(&hash, text).is_err() || store.get(&hash).as_deref() != Some(text) {
             continue;
         }
 

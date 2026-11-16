@@ -240,8 +240,9 @@ impl SourceCompressor {
                     {
                         let ccr_key = compute_key(input.as_bytes());
                         if let Some(s) = store {
-                            s.put(&ccr_key, input);
-                            if s.get(&ccr_key).as_deref() != Some(input) {
+                            if s.try_put(&ccr_key, input).is_err()
+                                || s.get(&ccr_key).as_deref() != Some(input)
+                            {
                                 return Self::storage_failure_passthrough(input);
                             }
                         }
@@ -287,8 +288,7 @@ impl SourceCompressor {
         let compressed = restored.unwrap_or(structural.compressed);
         let ccr_key = compute_key(input.as_bytes());
         if let Some(s) = store {
-            s.put(&ccr_key, input);
-            if s.get(&ccr_key).as_deref() != Some(input) {
+            if s.try_put(&ccr_key, input).is_err() || s.get(&ccr_key).as_deref() != Some(input) {
                 return Some(Self::storage_failure_passthrough(input));
             }
         }
@@ -393,8 +393,7 @@ impl SourceCompressor {
         let ccr_key = if output.len() < input.len() {
             let key = compute_key(input.as_bytes());
             if let Some(s) = store {
-                s.put(&key, input);
-                if s.get(&key).as_deref() != Some(input) {
+                if s.try_put(&key, input).is_err() || s.get(&key).as_deref() != Some(input) {
                     return Self::storage_failure_passthrough(input);
                 }
             }

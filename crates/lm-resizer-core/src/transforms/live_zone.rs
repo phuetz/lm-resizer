@@ -972,8 +972,9 @@ fn compress_one_block(
                 // never reach the wire (still correct, but wastes
                 // storage capacity).
                 if let (Some(store), Some(hash)) = (ccr_store, ccr_hash_emitted.as_deref()) {
-                    store.put(hash, content_text);
-                    if store.get(hash).as_deref() != Some(content_text) {
+                    if store.try_put(hash, content_text).is_err()
+                        || store.get(hash).as_deref() != Some(content_text)
+                    {
                         return BlockOutcome {
                             message_index,
                             block_index,

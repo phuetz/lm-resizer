@@ -3050,8 +3050,7 @@ fn compress_text_with_metrics(
     };
     if let Some(output) = compact_json_rows(content) {
         let key = lm_resizer_core::ccr::compute_key(content.as_bytes());
-        store.put(&key, content);
-        if store.get(&key).as_deref() != Some(content) {
+        if store.try_put(&key, content).is_err() || store.get(&key).as_deref() != Some(content) {
             eprintln!("lm-resizer: stockage CCR impossible ; entrée conservée");
             return Ok(CompressReport {
                 tokens: tokens(content),
@@ -3124,8 +3123,9 @@ fn compress_text_with_metrics(
     let mut cache_keys = result.cache_keys;
     if output != content {
         let original_key = lm_resizer_core::ccr::compute_key(content.as_bytes());
-        store.put(&original_key, content);
-        if store.get(&original_key).as_deref() != Some(content) {
+        if store.try_put(&original_key, content).is_err()
+            || store.get(&original_key).as_deref() != Some(content)
+        {
             eprintln!("lm-resizer: stockage CCR impossible ; entrée conservée");
             return Ok(CompressReport {
                 tokens: tokens(content),
@@ -3490,8 +3490,7 @@ fn run_exec_command(
     let phase = Instant::now();
     if let (Some(store), false) = (store, compressed.cache_keys.is_empty()) {
         let key = lm_resizer_core::ccr::compute_key(raw.as_bytes());
-        store.put(&key, &raw);
-        if store.get(&key).as_deref() != Some(raw.as_str()) {
+        if store.try_put(&key, &raw).is_err() || store.get(&key).as_deref() != Some(raw.as_str()) {
             eprintln!("lm-resizer: stockage CCR impossible ; entrée conservée");
             compressed.output = raw.clone();
             compressed.steps_applied.clear();
@@ -3624,8 +3623,7 @@ fn process_captured_output(
     }
     if output != raw {
         let key = lm_resizer_core::ccr::compute_key(raw.as_bytes());
-        store.put(&key, raw);
-        if store.get(&key).as_deref() != Some(raw) {
+        if store.try_put(&key, raw).is_err() || store.get(&key).as_deref() != Some(raw) {
             eprintln!("lm-resizer: stockage CCR impossible ; entrée conservée");
             output = raw.to_string();
             steps.clear();
