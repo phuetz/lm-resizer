@@ -11186,7 +11186,10 @@ async fn proxy_or_preview(
             .post(url.clone())
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(payload.clone());
-        if matches!(state.provider, ProviderKind::Anthropic) {
+        req = forward_provider_request_headers(req, headers);
+        if matches!(state.provider, ProviderKind::Anthropic)
+            && !headers.contains_key("anthropic-version")
+        {
             req = req.header("anthropic-version", "2023-06-01");
         }
         req = apply_provider_auth(
@@ -11206,10 +11209,15 @@ async fn proxy_or_preview(
             return raw_upstream_response(response).await;
         }
         if stream_requested {
-            let mut builder = Response::builder().status(status);
-            if let Some(content_type) = response.headers().get(reqwest::header::CONTENT_TYPE) {
-                builder = builder.header(axum::http::header::CONTENT_TYPE, content_type);
-            } else {
+            let mut builder = forward_provider_response_headers(
+                Response::builder().status(status),
+                response.headers(),
+                true,
+            );
+            if !response
+                .headers()
+                .contains_key(reqwest::header::CONTENT_TYPE)
+            {
                 builder = builder.header(axum::http::header::CONTENT_TYPE, "text/event-stream");
             }
             builder = builder.header(
@@ -11264,7 +11272,9 @@ async fn proxy_or_preview(
                 serde_json::to_value(&stats).unwrap_or_else(|_| json!({})),
             );
         }
-        return Ok(Json(value).into_response());
+        let mut result = Json(value).into_response();
+        copy_provider_response_headers(result.headers_mut(), &response_headers, false);
+        return Ok(result);
     }
 
     let preview = json!({
@@ -11295,6 +11305,12 @@ async fn proxy_raw_or_preview(
         let mut req = state.client.post(url.clone()).body(body.clone());
         if let Some(content_type) = headers.get(reqwest::header::CONTENT_TYPE) {
             req = req.header(reqwest::header::CONTENT_TYPE, content_type.clone());
+        }
+        req = forward_provider_request_headers(req, &headers);
+        if matches!(state.provider, ProviderKind::Anthropic)
+            && !headers.contains_key("anthropic-version")
+        {
+            req = req.header("anthropic-version", "2023-06-01");
         }
         req = apply_provider_auth(
             req,
@@ -11328,18 +11344,62 @@ async fn proxy_raw_or_preview(
 // Shared by the raw proxy branch and its synthetic streamed-response tests.
 async fn raw_upstream_response(response: reqwest::Response) -> Result<Response, HttpError> {
     let status = response.status();
-    let content_type = response
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .cloned();
+    let headers = response.headers().clone();
     let response_bytes = read_upstream_body_bounded(response).await?;
-    let mut builder = Response::builder().status(status);
-    if let Some(content_type) = content_type {
-        builder = builder.header(axum::http::header::CONTENT_TYPE, content_type);
-    }
+    let builder =
+        forward_provider_response_headers(Response::builder().status(status), &headers, true);
     builder
         .body(Body::from(response_bytes))
         .map_err(|err| HttpError(anyhow::anyhow!(err)))
+}
+
+// Authentication is supplied by the proxy configuration, never copied from
+// the incoming request. Hop-by-hop and framing headers are also excluded.
+fn forward_provider_request_headers(
+    mut req: reqwest::RequestBuilder,
+    headers: &HeaderMap,
+) -> reqwest::RequestBuilder {
+    for name in [
+        "anthropic-version",
+        "anthropic-beta",
+        "openai-organization",
+        "openai-project",
+        "openai-beta",
+        "x-request-id",
+    ] {
+        for value in headers.get_all(name) {
+            req = req.header(name, value.clone());
+        }
+    }
+    req
+}
+
+fn provider_response_header_allowed(name: &str, raw: bool) -> bool {
+    matches!(
+        name,
+        "retry-after" | "x-request-id" | "request-id" | "openai-request-id"
+    ) || name.starts_with("anthropic-ratelimit-")
+        || name.starts_with("x-ratelimit-")
+        || (raw && matches!(name, "content-type" | "content-encoding"))
+}
+
+fn copy_provider_response_headers(destination: &mut HeaderMap, source: &HeaderMap, raw: bool) {
+    for (name, value) in source {
+        if provider_response_header_allowed(name.as_str(), raw) {
+            destination.append(name, value.clone());
+        }
+    }
+}
+
+fn forward_provider_response_headers(
+    mut builder: axum::http::response::Builder,
+    source: &HeaderMap,
+    raw: bool,
+) -> axum::http::response::Builder {
+    if let Some(destination) = builder.headers_mut() {
+        copy_provider_response_headers(destination, source, raw);
+    }
+    builder
 }
 
 fn is_streaming_proxy_path(path: &str) -> bool {
@@ -12708,6 +12768,79 @@ mod tests {
         .unwrap_or_else(|e| e.into_response());
         server.join().unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::GATEWAY_TIMEOUT);
+    }
+
+    #[tokio::test]
+    async fn f4_transports_selected_headers_across_response_paths() {
+        use std::io::{Read, Write};
+        for mode in ["error", "json", "stream", "raw"] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let response_body = if mode == "json" { "{}" } else { "upstream" };
+            let status = if mode == "error" {
+                "429 Too Many Requests"
+            } else {
+                "200 OK"
+            };
+            let server = std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut buf = [0; 8192];
+                let n = socket.read(&mut buf).unwrap();
+                write!(socket, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nRetry-After: 7\r\nX-Request-Id: synthetic-id\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}", response_body.len()).unwrap();
+                String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase()
+            });
+            let dir = tempfile::tempdir().unwrap();
+            let mut state = test_proxy_state(
+                format!("http://{addr}"),
+                dir.path().join("ccr.db"),
+                std::time::Duration::from_secs(5),
+            );
+            Arc::get_mut(&mut state).unwrap().api_key = Some("server-key".to_string());
+            let mut headers = HeaderMap::new();
+            headers.insert("anthropic-version", "2099-01-01".parse().unwrap());
+            headers.insert("anthropic-beta", "synthetic-beta".parse().unwrap());
+            headers.insert("authorization", "Bearer client-key".parse().unwrap());
+            headers.insert("x-api-key", "client-key".parse().unwrap());
+            let result = if mode == "raw" {
+                proxy_raw_or_preview(
+                    state,
+                    "/v1/files",
+                    headers,
+                    Bytes::from_static(b"raw"),
+                    String::new(),
+                )
+                .await
+            } else {
+                proxy_or_preview(
+                    state,
+                    "/v1/messages",
+                    json!({"messages": [], "stream": mode == "stream"}),
+                    &headers,
+                )
+                .await
+            }
+            .unwrap_or_else(|e| panic!("{}", e.0));
+            assert_eq!(result.headers().get("retry-after").unwrap(), "7", "{mode}");
+            assert_eq!(
+                result.headers().get("x-request-id").unwrap(),
+                "synthetic-id",
+                "{mode}"
+            );
+            let request = server.join().unwrap();
+            assert!(
+                request.contains("anthropic-version: 2099-01-01"),
+                "{mode}: {request}"
+            );
+            assert!(
+                request.contains("anthropic-beta: synthetic-beta"),
+                "{mode}: {request}"
+            );
+            assert!(
+                request.contains("x-api-key: server-key"),
+                "{mode}: {request}"
+            );
+            assert!(!request.contains("client-key"), "{mode}: {request}");
+        }
     }
 
     #[test]

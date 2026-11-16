@@ -292,6 +292,8 @@ In stats reports, `entries` and `empty` describe only the CCR store, identified 
 
 Start `lm-resizer serve --bind 127.0.0.1:8787` for a local preview, or use `lm-resizer wrap <agent> -- <arguments>` to start the proxy and launch an agent through it. Configure an upstream explicitly to forward provider requests; without one the provider routes return a preview. The proxy has no client authentication.
 
+Provider authentication comes from the proxy configuration, not from incoming client credentials. The HTTP proxy forwards `anthropic-version`, `anthropic-beta`, `openai-organization`, `openai-project`, `openai-beta` and `x-request-id`; it supplies the default Anthropic version if none was sent. Responses retain `Retry-After`, request identifiers and provider rate-limit headers on JSON, raw and streaming paths. Connection and framing headers are not forwarded; content encoding is retained only for unmodified raw or streaming bodies.
+
 `GET /health` checks readiness; `POST /compress` compresses text, `GET /retrieve/<hash>` returns a CCR entry, and `GET /stats` reports counters. Provider routes include `POST /v1/chat/completions`, `POST /v1/responses` and `POST /v1/messages`. `/dashboard` is optional. See [API.md](API.md) for the request format.
 
 Provider requests use a live zone to protect cached prefixes: for OpenAI chat it includes trailing tool messages and the latest user message; for Anthropic it is the latest eligible user message. Older and frozen messages are left intact. A request without eligible content can therefore remain unchanged.
