@@ -1,8 +1,8 @@
 //! In-memory CCR backend.
 //!
 //! Process-local store backed by [`DashMap`] (sharded concurrent hash
-//! map). Distinct keys never contend on the read path; capacity-bound
-//! eviction is the only globally-serialized step.
+//! map). Distinct keys never contend on the read path; writes and
+//! capacity-bound eviction share a lock for a strict capacity bound.
 //!
 //! This is the **test-default** backend. Production deployments use
 //! [`super::sqlite::SqliteCcrStore`] or [`super::redis::RedisCcrStore`]
@@ -30,15 +30,12 @@ use crate::monotonic::Instant;
 /// - **Capacity**: 1000 entries by default. When `put` would push us
 ///   past capacity, the oldest entry (per insertion order) is evicted.
 /// - **Concurrency**: gets and puts on distinct keys do not contend.
-///   The only serialization point is the insertion-order queue used
-///   for capacity eviction; that mutex is held for an O(1) push or a
-///   small sweep.
+///   Writes serialize on the insertion-order queue, including eviction;
+///   readers do not take that lock.
 pub struct InMemoryCcrStore {
     map: DashMap<String, Entry>,
     /// FIFO insertion order. Stale entries (already removed from `map`
-    /// via TTL expiry) are tolerated — `pop_front` + `map.remove` is a
-    /// no-op for missing keys, and capacity-bounded sweeps loop until
-    /// they actually evict a real entry.
+    /// via TTL expiry) are removed during a capacity-bounded sweep.
     order: Mutex<VecDeque<(String, usize)>>,
     ttl: Duration,
     capacity: usize,
@@ -65,24 +62,6 @@ impl InMemoryCcrStore {
             ttl,
             capacity,
             next_generation: AtomicUsize::new(0),
-        }
-    }
-
-    /// Sweep the order queue, dropping leading entries that no longer
-    /// exist in the map (already expired or evicted), then evict
-    /// real entries until `map.len() < capacity`. Called only from
-    /// `put` on a fresh-key insert path.
-    fn evict_until_under_capacity(&self) {
-        let mut guard = self.order.lock().expect("ccr order mutex poisoned");
-        while self.map.len() >= self.capacity {
-            let Some((oldest, gen)) = guard.pop_front() else {
-                break;
-            };
-            // `remove_if` is a no-op if `oldest` was already lazy-expired
-            // or if it was overwritten by a fresh put (generation mismatch).
-            // Loop continues until we actually shrink the map.
-            self.map
-                .remove_if(&oldest, |_, entry| entry.generation == gen);
         }
     }
 }
@@ -129,6 +108,12 @@ impl Default for InMemoryCcrStore {
 
 impl CcrStore for InMemoryCcrStore {
     fn put(&self, hash: &str, payload: &str) {
+        // Serialize insertions and eviction together so concurrent writers cannot
+        // exceed capacity or leave an insertion untracked by the FIFO.
+        let mut order = self.order.lock().expect("ccr order mutex poisoned");
+        if self.capacity == 0 {
+            return;
+        }
         // Idempotent re-store fast-path: same hash → overwrite payload
         // in place, leave the order queue alone. Common when the same
         // tool output flows through multiple times in a session.
@@ -138,12 +123,22 @@ impl CcrStore for InMemoryCcrStore {
             return;
         }
 
-        // New entry. Cap-bound first (may sweep a few stale order
-        // entries), then insert and append to the FIFO queue.
-        // We evict before attempting the final insert to avoid deadlocks,
-        // because eviction requires deleting from potentially any shard.
-        if self.map.len() >= self.capacity {
-            self.evict_until_under_capacity();
+        // Expired reads can leave stale records even while the map is empty.
+        // Compact the entire queue when it reaches capacity, independently of
+        // map size, then evict live entries until there is room.
+        if order.len() >= self.capacity {
+            order.retain(|(key, generation)| {
+                self.map
+                    .get(key)
+                    .is_some_and(|entry| entry.generation == *generation)
+            });
+        }
+        while self.map.len() >= self.capacity {
+            let Some((oldest, generation)) = order.pop_front() else {
+                break;
+            };
+            self.map
+                .remove_if(&oldest, |_, entry| entry.generation == generation);
         }
 
         use dashmap::mapref::entry::Entry as DashEntry;
@@ -162,10 +157,7 @@ impl CcrStore for InMemoryCcrStore {
                     inserted: Instant::now(),
                     generation: gen,
                 });
-                self.order
-                    .lock()
-                    .expect("ccr order mutex poisoned")
-                    .push_back((hash.to_string(), gen));
+                order.push_back((hash.to_string(), gen));
             }
         }
     }
@@ -182,6 +174,34 @@ impl CcrStore for InMemoryCcrStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn repeated_expiry_keeps_queue_bounded() {
+        let store = InMemoryCcrStore::with_capacity_and_ttl(2, DEFAULT_TTL);
+        for _ in 0..10_000 {
+            store.put("k", "v");
+            assert_eq!(store.get_with_expiry("k", |_| true, || {}), None);
+        }
+        assert_eq!(store.len(), 0);
+        assert!(store.order.lock().unwrap().len() <= 2);
+    }
+
+    #[test]
+    fn concurrent_inserts_keep_capacity_and_queue_bounded() {
+        let store = std::sync::Arc::new(InMemoryCcrStore::with_capacity_and_ttl(2, DEFAULT_TTL));
+        std::thread::scope(|scope| {
+            for tid in 0..8 {
+                let store = &store;
+                scope.spawn(move || {
+                    for i in 0..500 {
+                        store.put(&format!("{tid}-{i}"), "v");
+                    }
+                });
+            }
+        });
+        assert!(store.len() <= 2, "map size {}", store.len());
+        assert!(store.order.lock().unwrap().len() <= 2);
+    }
 
     #[test]
     fn put_then_get_returns_payload() {
