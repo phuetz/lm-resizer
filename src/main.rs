@@ -16,7 +16,7 @@ use base64::Engine;
 use clap::{Parser, Subcommand, ValueEnum};
 use flate2::read::{GzDecoder, ZlibDecoder};
 use futures_util::{SinkExt, StreamExt};
-use lm_resizer_core::ccr::{from_config, CcrBackendConfig, CcrStore, InMemoryCcrStore};
+use lm_resizer_core::ccr::{from_config, CcrBackendConfig, CcrStore};
 use lm_resizer_core::compute_frozen_count;
 use lm_resizer_core::default_pipeline;
 use lm_resizer_core::transforms::{
@@ -2448,7 +2448,7 @@ async fn run(cli: Cli) -> Result<()> {
             // Le nom du client est lu sans tenir compte de la casse (`Cursor`, `CURSOR`).
             let client = client.to_ascii_lowercase();
             // PreToolUse: rewrite a supported Bash command to run through `lm-resizer exec --`
-            // (in-place output substitution, the native role). PostToolUse: measure-only telemetry.
+            // (in-place output substitution, the native role). PostToolUse cannot save output retroactively.
             if event == "Capabilities" {
                 // Side-effect-free handshake for clients requiring these contracts.
                 println!(
@@ -3050,7 +3050,19 @@ fn compress_text_with_metrics(
     };
     if let Some(output) = compact_json_rows(content) {
         let key = lm_resizer_core::ccr::compute_key(content.as_bytes());
-        store.put(&key, content);
+        if store.try_put(&key, content).is_err() || store.get(&key).as_deref() != Some(content) {
+            eprintln!("lm-resizer: stockage CCR impossible ; entrée conservée");
+            return Ok(CompressReport {
+                tokens: tokens(content),
+                content_type: "json".to_string(),
+                original_bytes: content.len(),
+                compressed_bytes: content.len(),
+                bytes_saved: 0,
+                steps_applied: Vec::new(),
+                cache_keys: Vec::new(),
+                output: content.to_string(),
+            });
+        }
         return Ok(CompressReport {
             tokens: tokens(&output),
             content_type: "json".to_string(),
@@ -3111,7 +3123,21 @@ fn compress_text_with_metrics(
     let mut cache_keys = result.cache_keys;
     if output != content {
         let original_key = lm_resizer_core::ccr::compute_key(content.as_bytes());
-        store.put(&original_key, content);
+        if store.try_put(&original_key, content).is_err()
+            || store.get(&original_key).as_deref() != Some(content)
+        {
+            eprintln!("lm-resizer: stockage CCR impossible ; entrée conservée");
+            return Ok(CompressReport {
+                tokens: tokens(content),
+                content_type: detection.content_type.as_str().to_string(),
+                original_bytes: content.len(),
+                compressed_bytes: content.len(),
+                bytes_saved: 0,
+                steps_applied: Vec::new(),
+                cache_keys: Vec::new(),
+                output: content.to_string(),
+            });
+        }
         for key in &cache_keys {
             output = output.replace(&format!("hash={key}]"), &format!("hash={original_key}]"));
         }
@@ -3464,13 +3490,19 @@ fn run_exec_command(
     let phase = Instant::now();
     if let (Some(store), false) = (store, compressed.cache_keys.is_empty()) {
         let key = lm_resizer_core::ccr::compute_key(raw.as_bytes());
-        store.put(&key, &raw);
-        for intermediate in &compressed.cache_keys {
-            compressed.output = compressed
-                .output
-                .replace(&format!("hash={intermediate}]"), &format!("hash={key}]"));
+        if store.try_put(&key, &raw).is_err() || store.get(&key).as_deref() != Some(raw.as_str()) {
+            eprintln!("lm-resizer: stockage CCR impossible ; entrée conservée");
+            compressed.output = raw.clone();
+            compressed.steps_applied.clear();
+            compressed.cache_keys.clear();
+        } else {
+            for intermediate in &compressed.cache_keys {
+                compressed.output = compressed
+                    .output
+                    .replace(&format!("hash={intermediate}]"), &format!("hash={key}]"));
+            }
+            compressed.cache_keys = vec![key];
         }
-        compressed.cache_keys = vec![key];
     }
     // La pipeline peut réduire une sortie que le filtre n'a pas modifiée.
     // Le tee doit couvrir les omissions de toutes les étapes d'exec.
@@ -3591,11 +3623,17 @@ fn process_captured_output(
     }
     if output != raw {
         let key = lm_resizer_core::ccr::compute_key(raw.as_bytes());
-        store.put(&key, raw);
-        for intermediate in &keys {
-            output = output.replace(&format!("hash={intermediate}]"), &format!("hash={key}]"));
+        if store.try_put(&key, raw).is_err() || store.get(&key).as_deref() != Some(raw) {
+            eprintln!("lm-resizer: stockage CCR impossible ; entrée conservée");
+            output = raw.to_string();
+            steps.clear();
+            keys.clear();
+        } else {
+            for intermediate in &keys {
+                output = output.replace(&format!("hash={intermediate}]"), &format!("hash={key}]"));
+            }
+            keys = vec![key];
         }
-        keys = vec![key];
     }
     // Une vue raccourcie finit par un retour à la ligne (l'invite ne se colle pas à sa dernière
     // ligne) ; une sortie rendue à l'identique garde ses octets.
@@ -6977,7 +7015,7 @@ fn run_native_hook(client: &str, event: &str) -> NativeHookRunReport {
         .and_then(|_| serde_json::from_str::<Value>(&input).ok());
     let command = value.as_ref().and_then(extract_hook_command);
     let output = value.as_ref().and_then(extract_hook_output);
-    let mut report = NativeHookRunReport {
+    let report = NativeHookRunReport {
         client: client.to_string(),
         event: event.to_string(),
         command_found: command.is_some(),
@@ -6988,45 +7026,10 @@ fn run_native_hook(client: &str, event: &str) -> NativeHookRunReport {
         error: None,
     };
 
-    let (Some(command), Some(output)) = (command, output) else {
-        return report;
-    };
-    let parts = split_command_for_filter(&command);
-    if parts.is_empty() || output.is_empty() {
-        return report;
-    }
-    let (filter, filtered) = filter_command_output(&parts, &output);
-    let store = InMemoryCcrStore::default();
-    match compress_text(&filtered, &format!("{client} {event} hook"), &store).and_then(
-        |compressed| {
-            let exec_report = ExecReport {
-                streams: None,
-                tokens: TokenCounts::measure(&output, &compressed.output),
-                command: command.clone(),
-                exit_code: extract_hook_exit_code(value.as_ref()).unwrap_or(0),
-                filter: filter.clone(),
-                original_bytes: output.len(),
-                filtered_bytes: filtered.len(),
-                compressed_bytes: compressed.compressed_bytes,
-                bytes_saved: signed_byte_savings(output.len(), compressed.compressed_bytes),
-                compression_steps: compressed.steps_applied,
-                cache_keys: compressed.cache_keys,
-                tee_hint: None,
-                output: compressed.output,
-            };
-            record_exec_history(&exec_report, Duration::ZERO)?;
-            Ok(exec_report)
-        },
-    ) {
-        Ok(exec_report) => {
-            report.recorded = true;
-            report.filter = Some(exec_report.filter);
-            report.bytes_saved = exec_report.bytes_saved.max(0) as usize;
-        }
-        Err(err) => {
-            report.error = Some(err.to_string());
-        }
-    }
+    // PostToolUse runs after the client has already received the output.  It
+    // cannot realize savings, including when an old configuration still calls it.
+    // Keep the report for compatibility, but never record prospective savings.
+
     report
 }
 
@@ -7079,6 +7082,7 @@ fn extract_hook_output(value: &Value) -> Option<String> {
     )
 }
 
+#[cfg(test)]
 fn extract_hook_exit_code(value: Option<&Value>) -> Option<i32> {
     let value = value?;
     for path in ["/tool_response/exit_code", "/exit_code", "/status"] {
@@ -8240,7 +8244,43 @@ fn init_native_hooks(
                 &agent_hooks::config(&exe_path, client).context("unknown hook schema")?,
             )?,
         };
-        write_managed_text_file(&target.path, &content, force, "native hook config")?;
+        // Migrate only an exact, unmodified configuration generated by the old
+        // version. User-edited files retain the normal overwrite protection.
+        let legacy = |exe: &str| -> Result<Option<String>> {
+            Ok(match target.client.as_str() {
+                "codex" => Some(native_hooks_json(
+                    exe,
+                    "codex",
+                    &["PreToolUse", "PostToolUse"],
+                    "Bash|exec_command",
+                )?),
+                "claude" => Some(native_hooks_json(
+                    exe,
+                    "claude",
+                    &["PreToolUse", "PostToolUse"],
+                    "Bash",
+                )?),
+                _ => None,
+            })
+        };
+        let existing = std::fs::read_to_string(&target.path).ok();
+        let migrate = if !force {
+            if let Some(old) = existing.as_ref() {
+                legacy(&exe_path)?.as_ref() == Some(old)
+                    || generated_hook_program(old)
+                        .is_some_and(|exe| legacy(&exe).ok().flatten().as_ref() == Some(old))
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        write_managed_text_file(
+            &target.path,
+            &content,
+            force || migrate,
+            "native hook config",
+        )?;
         files.push(target.path.display().to_string());
     }
     Ok(NativeHooksReport {
@@ -8289,22 +8329,16 @@ fn native_hook_targets(client: &str, project_dir: &Path) -> Result<Vec<NativeHoo
 }
 
 fn codex_native_hooks_json(exe_path: &str) -> Result<String> {
-    native_hooks_json(
-        exe_path,
-        "codex",
-        &["PreToolUse", "PostToolUse"],
-        "Bash|exec_command",
-    )
+    native_hooks_json(exe_path, "codex", &["PreToolUse"], "Bash|exec_command")
 }
 
 fn claude_native_hooks_json(exe_path: &str) -> Result<String> {
-    native_hooks_json(exe_path, "claude", &["PreToolUse", "PostToolUse"], "Bash")
+    native_hooks_json(exe_path, "claude", &["PreToolUse"], "Bash")
 }
 
 /// One hook entry per event: PreToolUse rewrites supported commands through
 /// `exec` (in-place output substitution — the active native role; never blocks:
-/// unsupported commands emit nothing and run raw), PostToolUse records
-/// command-output savings telemetry.
+/// unsupported commands emit nothing and run raw).
 fn native_hooks_json(
     exe_path: &str,
     client: &str,
@@ -8679,10 +8713,30 @@ fn uninstall_native_hook_files(client: &str, project_dir: &Path) -> Result<Vec<S
         // Contenu généré pour le binaire courant, ou pour le chemin de binaire que le fichier
         // contient (installation faite depuis un autre emplacement). Un fichier modifié à la main
         // ne correspond à aucun des deux : il reste.
-        let mut ours = generated(&exe_path)? == existing;
+        let legacy = |exe: &str| -> Result<Option<String>> {
+            Ok(match target.client.as_str() {
+                "codex" => Some(native_hooks_json(
+                    exe,
+                    "codex",
+                    &["PreToolUse", "PostToolUse"],
+                    "Bash|exec_command",
+                )?),
+                "claude" => Some(native_hooks_json(
+                    exe,
+                    "claude",
+                    &["PreToolUse", "PostToolUse"],
+                    "Bash",
+                )?),
+                _ => None,
+            })
+        };
+        let matches = |exe: &str| -> Result<bool> {
+            Ok(generated(exe)? == existing || legacy(exe)?.as_ref() == Some(&existing))
+        };
+        let mut ours = matches(&exe_path)?;
         if !ours {
             if let Some(other) = generated_hook_program(&existing) {
-                ours = generated(&other)? == existing;
+                ours = matches(&other)?;
             }
         }
         if !ours {
@@ -11130,7 +11184,11 @@ async fn proxy_or_preview(
             .post(url.clone())
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(payload.clone());
-        if matches!(state.provider, ProviderKind::Anthropic) {
+        req = forward_provider_request_headers(req, headers);
+        if matches!(state.provider, ProviderKind::Anthropic)
+            && (!headers.contains_key("anthropic-version")
+                || connection_names_header(headers, "anthropic-version"))
+        {
             req = req.header("anthropic-version", "2023-06-01");
         }
         req = apply_provider_auth(
@@ -11144,11 +11202,21 @@ async fn proxy_or_preview(
         .await?;
         let response = req.send().await?;
         let status = response.status();
+        // Error bodies are provider responses, not necessarily JSON. Relay
+        // them before decoding or annotating the successful JSON payload.
+        if !status.is_success() && !stream_requested {
+            return raw_upstream_response(response).await;
+        }
         if stream_requested {
-            let mut builder = Response::builder().status(status);
-            if let Some(content_type) = response.headers().get(reqwest::header::CONTENT_TYPE) {
-                builder = builder.header(axum::http::header::CONTENT_TYPE, content_type);
-            } else {
+            let mut builder = forward_provider_response_headers(
+                Response::builder().status(status),
+                response.headers(),
+                true,
+            );
+            if !response
+                .headers()
+                .contains_key(reqwest::header::CONTENT_TYPE)
+            {
                 builder = builder.header(axum::http::header::CONTENT_TYPE, "text/event-stream");
             }
             builder = builder.header(
@@ -11186,8 +11254,10 @@ async fn proxy_or_preview(
             &response_bytes,
             PROXY_MAX_UPSTREAM_BODY_BYTES,
             true,
-        )?;
-        let mut value = serde_json::from_slice::<Value>(&decoded_response)?;
+        )
+        .map_err(|err| UpstreamResponseError(format!("invalid upstream encoding: {err}")))?;
+        let mut value = serde_json::from_slice::<Value>(&decoded_response)
+            .map_err(|err| UpstreamResponseError(format!("invalid upstream JSON: {err}")))?;
         // The provider's own `usage` stays where it is, untouched; a copy goes
         // into our side record, clearly separated from any estimate.
         stats.provider_usage = provider_usage::from_response(&value);
@@ -11203,16 +11273,9 @@ async fn proxy_or_preview(
                 serde_json::to_value(&stats).unwrap_or_else(|_| json!({})),
             );
         }
-        if !status.is_success() {
-            // Relay the provider's status and error body. Folding every
-            // upstream failure into a 400 hid what an agent must react to: a
-            // 401 (bad key), 429 (rate limit) or 529 (overloaded) are not the
-            // same failure, and none of them is a bad request from the client.
-            let code = axum::http::StatusCode::from_u16(status.as_u16())
-                .unwrap_or(axum::http::StatusCode::BAD_GATEWAY);
-            return Ok((code, Json(value)).into_response());
-        }
-        return Ok(Json(value).into_response());
+        let mut result = Json(value).into_response();
+        copy_provider_response_headers(result.headers_mut(), &response_headers, false);
+        return Ok(result);
     }
 
     let preview = json!({
@@ -11241,8 +11304,27 @@ async fn proxy_raw_or_preview(
     if let Some(upstream) = &state.upstream {
         let url = upstream_request_url(upstream, path)?;
         let mut req = state.client.post(url.clone()).body(body.clone());
-        if let Some(content_type) = headers.get(reqwest::header::CONTENT_TYPE) {
-            req = req.header(reqwest::header::CONTENT_TYPE, content_type.clone());
+        if !connection_names_header(&headers, "content-type") {
+            if let Some(content_type) = headers.get(reqwest::header::CONTENT_TYPE) {
+                req = req.header(reqwest::header::CONTENT_TYPE, content_type.clone());
+            }
+        }
+        if connection_names_header(&headers, "content-encoding")
+            && headers.contains_key("content-encoding")
+        {
+            return Err(HttpError(anyhow::anyhow!(
+                "content-encoding cannot be connection-specific on a raw request"
+            )));
+        }
+        for value in headers.get_all(reqwest::header::CONTENT_ENCODING) {
+            req = req.header(reqwest::header::CONTENT_ENCODING, value.clone());
+        }
+        req = forward_provider_request_headers(req, &headers);
+        if matches!(state.provider, ProviderKind::Anthropic)
+            && (!headers.contains_key("anthropic-version")
+                || connection_names_header(&headers, "anthropic-version"))
+        {
+            req = req.header("anthropic-version", "2023-06-01");
         }
         req = apply_provider_auth(
             req,
@@ -11276,18 +11358,76 @@ async fn proxy_raw_or_preview(
 // Shared by the raw proxy branch and its synthetic streamed-response tests.
 async fn raw_upstream_response(response: reqwest::Response) -> Result<Response, HttpError> {
     let status = response.status();
-    let content_type = response
-        .headers()
-        .get(reqwest::header::CONTENT_TYPE)
-        .cloned();
+    let headers = response.headers().clone();
     let response_bytes = read_upstream_body_bounded(response).await?;
-    let mut builder = Response::builder().status(status);
-    if let Some(content_type) = content_type {
-        builder = builder.header(axum::http::header::CONTENT_TYPE, content_type);
-    }
+    let builder =
+        forward_provider_response_headers(Response::builder().status(status), &headers, true);
     builder
         .body(Body::from(response_bytes))
         .map_err(|err| HttpError(anyhow::anyhow!(err)))
+}
+
+// Authentication is supplied by the proxy configuration, never copied from
+// the incoming request. Hop-by-hop and framing headers are also excluded.
+fn forward_provider_request_headers(
+    mut req: reqwest::RequestBuilder,
+    headers: &HeaderMap,
+) -> reqwest::RequestBuilder {
+    for name in [
+        "anthropic-version",
+        "anthropic-beta",
+        "openai-organization",
+        "openai-project",
+        "openai-beta",
+        "x-request-id",
+    ] {
+        if connection_names_header(headers, name) {
+            continue;
+        }
+        for value in headers.get_all(name) {
+            req = req.header(name, value.clone());
+        }
+    }
+    req
+}
+
+fn connection_names_header(headers: &HeaderMap, name: &str) -> bool {
+    headers
+        .get_all(axum::http::header::CONNECTION)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|token| token.trim().eq_ignore_ascii_case(name))
+}
+
+fn provider_response_header_allowed(name: &str, raw: bool) -> bool {
+    matches!(
+        name,
+        "retry-after" | "x-request-id" | "request-id" | "openai-request-id"
+    ) || name.starts_with("anthropic-ratelimit-")
+        || name.starts_with("x-ratelimit-")
+        || (raw && matches!(name, "content-type" | "content-encoding"))
+}
+
+fn copy_provider_response_headers(destination: &mut HeaderMap, source: &HeaderMap, raw: bool) {
+    for (name, value) in source {
+        if provider_response_header_allowed(name.as_str(), raw)
+            && !connection_names_header(source, name.as_str())
+        {
+            destination.append(name, value.clone());
+        }
+    }
+}
+
+fn forward_provider_response_headers(
+    mut builder: axum::http::response::Builder,
+    source: &HeaderMap,
+    raw: bool,
+) -> axum::http::response::Builder {
+    if let Some(destination) = builder.headers_mut() {
+        copy_provider_response_headers(destination, source, raw);
+    }
+    builder
 }
 
 fn is_streaming_proxy_path(path: &str) -> bool {
@@ -12518,6 +12658,15 @@ fn should_compress_json_string(key: &str) -> bool {
     COMPRESSIBLE_JSON_STRING_KEYS.contains(&key)
 }
 
+#[derive(Debug)]
+struct UpstreamResponseError(String);
+impl std::fmt::Display for UpstreamResponseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for UpstreamResponseError {}
+
 struct HttpError(anyhow::Error);
 
 impl<E> From<E> for HttpError
@@ -12534,7 +12683,14 @@ impl axum::response::IntoResponse for HttpError {
         let status = match self.0.downcast_ref::<ProxyBodyLimit>() {
             Some(ProxyBodyLimit { upstream: false }) => axum::http::StatusCode::PAYLOAD_TOO_LARGE,
             Some(ProxyBodyLimit { upstream: true }) => axum::http::StatusCode::BAD_GATEWAY,
-            None => axum::http::StatusCode::BAD_REQUEST,
+            None if self.0.downcast_ref::<UpstreamResponseError>().is_some() => {
+                axum::http::StatusCode::BAD_GATEWAY
+            }
+            None => match self.0.downcast_ref::<reqwest::Error>() {
+                Some(err) if err.is_timeout() => axum::http::StatusCode::GATEWAY_TIMEOUT,
+                Some(_) => axum::http::StatusCode::BAD_GATEWAY,
+                None => axum::http::StatusCode::BAD_REQUEST,
+            },
         };
         let body = Json(json!({ "error": self.0.to_string() }));
         (status, body).into_response()
@@ -12545,6 +12701,242 @@ impl axum::response::IntoResponse for HttpError {
 mod tests {
     use super::*;
     use lm_resizer_core::ccr::InMemoryCcrStore;
+
+    fn test_proxy_state(
+        upstream: String,
+        store: PathBuf,
+        timeout: std::time::Duration,
+    ) -> Arc<AppState> {
+        Arc::new(AppState {
+            store_path: store,
+            upstream: Some(upstream),
+            api_key: None,
+            provider: ProviderKind::Anthropic,
+            client: Client::builder().timeout(timeout).build().unwrap(),
+            dashboard_enabled: false,
+            host_guard: None,
+            bind: "127.0.0.1:0".parse().unwrap(),
+        })
+    }
+
+    #[tokio::test]
+    async fn f3_upstream_errors_keep_status_and_body() {
+        use std::io::{Read, Write};
+        for body in [
+            "<html>unavailable</html>",
+            "",
+            "{\"error\":\"unavailable\"}",
+        ] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let payload = body.to_owned();
+            let server = std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut buf = [0; 8192];
+                let _ = socket.read(&mut buf);
+                write!(socket, "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", payload.len(), payload).unwrap();
+            });
+            let dir = tempfile::tempdir().unwrap();
+            let state = test_proxy_state(
+                format!("http://{addr}"),
+                dir.path().join("ccr.db"),
+                std::time::Duration::from_secs(5),
+            );
+            let response = proxy_or_preview(
+                state,
+                "/v1/messages",
+                json!({"messages": []}),
+                &HeaderMap::new(),
+            )
+            .await
+            .unwrap_or_else(|e| e.into_response());
+            assert_eq!(
+                response.status(),
+                axum::http::StatusCode::SERVICE_UNAVAILABLE
+            );
+            let bytes = axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .unwrap();
+            assert_eq!(bytes.as_ref(), body.as_bytes());
+            server.join().unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn f3_connection_failure_is_bad_gateway() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_proxy_state(
+            format!("http://{addr}"),
+            dir.path().join("ccr.db"),
+            std::time::Duration::from_secs(2),
+        );
+        let response = proxy_or_preview(
+            state,
+            "/v1/messages",
+            json!({"messages": []}),
+            &HeaderMap::new(),
+        )
+        .await
+        .unwrap_or_else(|e| e.into_response());
+        assert_eq!(response.status(), axum::http::StatusCode::BAD_GATEWAY);
+    }
+
+    #[tokio::test]
+    async fn f3_invalid_success_body_is_bad_gateway() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut buf = [0; 8192];
+            let _ = socket.read(&mut buf);
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 4\r\nConnection: close\r\n\r\noops").unwrap();
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_proxy_state(
+            format!("http://{addr}"),
+            dir.path().join("ccr.db"),
+            std::time::Duration::from_secs(5),
+        );
+        let response = proxy_or_preview(
+            state,
+            "/v1/messages",
+            json!({"messages": []}),
+            &HeaderMap::new(),
+        )
+        .await
+        .unwrap_or_else(|e| e.into_response());
+        server.join().unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::BAD_GATEWAY);
+    }
+
+    #[tokio::test]
+    async fn f3_timeout_is_gateway_timeout() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (_socket, _) = listener.accept().unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(400));
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_proxy_state(
+            format!("http://{addr}"),
+            dir.path().join("ccr.db"),
+            std::time::Duration::from_millis(100),
+        );
+        let response = proxy_or_preview(
+            state,
+            "/v1/messages",
+            json!({"messages": []}),
+            &HeaderMap::new(),
+        )
+        .await
+        .unwrap_or_else(|e| e.into_response());
+        server.join().unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::GATEWAY_TIMEOUT);
+    }
+
+    #[tokio::test]
+    async fn f4_transports_selected_headers_across_response_paths() {
+        use std::io::{Read, Write};
+        for mode in ["error", "json", "stream", "raw"] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let response_body = if mode == "json" { "{}" } else { "upstream" };
+            let status = if mode == "error" {
+                "429 Too Many Requests"
+            } else {
+                "200 OK"
+            };
+            let server = std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut buf = [0; 8192];
+                let n = socket.read(&mut buf).unwrap();
+                write!(socket, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nRetry-After: 7\r\nX-Request-Id: synthetic-id\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}", response_body.len()).unwrap();
+                String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase()
+            });
+            let dir = tempfile::tempdir().unwrap();
+            let mut state = test_proxy_state(
+                format!("http://{addr}"),
+                dir.path().join("ccr.db"),
+                std::time::Duration::from_secs(5),
+            );
+            Arc::get_mut(&mut state).unwrap().api_key = Some("server-key".to_string());
+            let mut headers = HeaderMap::new();
+            headers.insert("anthropic-version", "2099-01-01".parse().unwrap());
+            headers.insert("anthropic-beta", "synthetic-beta".parse().unwrap());
+            headers.insert("authorization", "Bearer client-key".parse().unwrap());
+            headers.insert("x-api-key", "client-key".parse().unwrap());
+            if mode == "raw" {
+                headers.insert("content-encoding", "gzip".parse().unwrap());
+            }
+            let result = if mode == "raw" {
+                proxy_raw_or_preview(
+                    state,
+                    "/v1/files",
+                    headers,
+                    Bytes::from_static(b"raw"),
+                    String::new(),
+                )
+                .await
+            } else {
+                proxy_or_preview(
+                    state,
+                    "/v1/messages",
+                    json!({"messages": [], "stream": mode == "stream"}),
+                    &headers,
+                )
+                .await
+            }
+            .unwrap_or_else(|e| panic!("{}", e.0));
+            assert_eq!(result.headers().get("retry-after").unwrap(), "7", "{mode}");
+            assert_eq!(
+                result.headers().get("x-request-id").unwrap(),
+                "synthetic-id",
+                "{mode}"
+            );
+            let request = server.join().unwrap();
+            assert!(
+                request.contains("anthropic-version: 2099-01-01"),
+                "{mode}: {request}"
+            );
+            assert!(
+                request.contains("anthropic-beta: synthetic-beta"),
+                "{mode}: {request}"
+            );
+            assert!(
+                request.contains("x-api-key: server-key"),
+                "{mode}: {request}"
+            );
+            assert!(!request.contains("client-key"), "{mode}: {request}");
+            if mode == "raw" {
+                assert!(request.contains("content-encoding: gzip"), "{request}");
+            }
+        }
+    }
+
+    #[test]
+    fn f4_connection_nominated_headers_are_not_forwarded() {
+        let mut incoming = HeaderMap::new();
+        incoming.insert(
+            "connection",
+            "anthropic-beta, x-request-id".parse().unwrap(),
+        );
+        incoming.insert("anthropic-beta", "private-option".parse().unwrap());
+        incoming.insert("x-request-id", "private-id".parse().unwrap());
+        let request =
+            forward_provider_request_headers(Client::new().post("http://127.0.0.1/"), &incoming)
+                .build()
+                .unwrap();
+        assert!(!request.headers().contains_key("anthropic-beta"));
+        assert!(!request.headers().contains_key("x-request-id"));
+        let mut output = HeaderMap::new();
+        copy_provider_response_headers(&mut output, &incoming, true);
+        assert!(!output.contains_key("x-request-id"));
+    }
 
     #[test]
     fn powershell_hook_rewrites_the_actual_cmd_field() {
@@ -15498,20 +15890,18 @@ Successfully tagged localhost/app:latest\n";
     }
 
     #[test]
-    fn native_hook_configs_target_codex_and_claude_pre_and_post_tool_use() {
+    fn native_hook_configs_target_codex_and_claude_pre_tool_use() {
         let codex = codex_native_hooks_json("lm-resizer").unwrap();
         assert!(codex.contains("PreToolUse"));
-        assert!(codex.contains("PostToolUse"));
+        assert!(!codex.contains("PostToolUse"));
         assert!(codex.contains("\"matcher\": \"Bash|exec_command\""));
         assert!(codex.contains("hook --client codex --event PreToolUse"));
-        assert!(codex.contains("hook --client codex --event PostToolUse"));
 
         let claude = claude_native_hooks_json("lm-resizer").unwrap();
         assert!(claude.contains("PreToolUse"));
-        assert!(claude.contains("PostToolUse"));
+        assert!(!claude.contains("PostToolUse"));
         assert!(claude.contains("\"matcher\": \"Bash\""));
         assert!(claude.contains("hook --client claude --event PreToolUse"));
-        assert!(claude.contains("hook --client claude --event PostToolUse"));
     }
 
     #[test]

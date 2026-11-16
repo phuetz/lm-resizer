@@ -656,7 +656,24 @@ impl LogCompressor {
                 stats.ccr_skip_reason = Some("compression ratio too high");
             } else if let Some(store) = store {
                 let key = md5_hex_24(content);
-                store.put(&key, content);
+                if store.try_put(&key, content).is_err()
+                    || store.get(&key).as_deref() != Some(content)
+                {
+                    stats.ccr_skip_reason = Some("CCR storage failed");
+                    return (
+                        LogCompressionResult {
+                            compressed: content.to_string(),
+                            original: content.to_string(),
+                            original_line_count,
+                            compressed_line_count: original_line_count,
+                            format_detected: format,
+                            compression_ratio: 1.0,
+                            cache_key: None,
+                            stats: BTreeMap::new(),
+                        },
+                        stats,
+                    );
+                }
                 let marker = format!(
                     "\n[{} lines compressed to {}. Retrieve more: hash={}]",
                     original_line_count,
@@ -1210,6 +1227,33 @@ mod tests {
         // Below min_lines_for_ccr (50) → verbatim.
         assert_eq!(result.compressed, "a\nb\nc");
         assert_eq!(result.compression_ratio, 1.0);
+    }
+
+    #[test]
+    fn failed_ccr_write_keeps_original_log() {
+        struct FailedStore;
+        impl CcrStore for FailedStore {
+            fn put(&self, _: &str, _: &str) {}
+            fn get(&self, _: &str) -> Option<String> {
+                None
+            }
+            fn len(&self) -> usize {
+                0
+            }
+        }
+        let c = LogCompressor::new(LogCompressorConfig {
+            max_total_lines: 5,
+            min_lines_for_ccr: 5,
+            min_compression_ratio_for_ccr: 0.95,
+            ..Default::default()
+        });
+        let content = (0..50)
+            .map(|i| format!("INFO line {i}\n"))
+            .collect::<String>();
+        let (result, stats) = c.compress_with_store(&content, 1.0, Some(&FailedStore));
+        assert_eq!(result.compressed, content);
+        assert!(result.cache_key.is_none());
+        assert!(!stats.ccr_emitted);
     }
 
     #[test]

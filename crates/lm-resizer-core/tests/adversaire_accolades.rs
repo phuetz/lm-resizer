@@ -158,6 +158,24 @@ fn ce_qui_est_retire_reste_recuperable() {
 }
 
 #[test]
+fn failed_storage_preserves_advised_source() {
+    struct Reject;
+    impl lm_resizer_core::ccr::CcrStore for Reject {
+        fn put(&self, _: &str, _: &str) {}
+        fn get(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn len(&self) -> usize {
+            0
+        }
+    }
+    let advice = conseil_sur_source(r#"[{"start_line":2,"end_line":5}]"#);
+    let result = SourceCompressor::default().compress_with_advice(SOURCE, &advice, Some(&Reject));
+    assert_eq!(result.compressed, SOURCE);
+    assert!(result.ccr_key.is_none());
+}
+
+#[test]
 fn code_explorer_n_est_qu_un_producteur_parmi_d_autres() {
     use lm_resizer_core::transforms::source_compressor::AstSymbol;
     let symboles = vec![

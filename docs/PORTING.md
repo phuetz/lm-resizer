@@ -88,12 +88,11 @@ lists them by name.
   integration: helpers can ask how argv or full shell lines should be rewritten
   without executing them or modifying agent configuration.
 - `init-native-hooks` writes project-local Codex `.codex/hooks.json` and Claude
-  `.claude/settings.json` with both a `PreToolUse` and a `PostToolUse` hook
+  `.claude/settings.json` with a `PreToolUse` hook
   (matcher `Bash`, plus `exec_command` for Codex) that call the Rust
   `lm-resizer hook` handler. `--client` also accepts `gemini`, `copilot` and
   `cursor`.
-- `hook` reads native hook JSON from stdin, records savings when it recognizes
-  a Bash command/output pair, and exits successfully for unknown event shapes.
+- `hook` rewrites supported commands before execution; legacy post-execution events do not record savings.
 - `init-shims` writes opt-in PATH command wrappers that automatically route
   known noisy command families through `lm-resizer exec -- <original>`.
 - Generated `AGENT_RULES.md` hook guidance that can be referenced by Claude,
@@ -190,6 +189,12 @@ lists them by name.
 - `batch` uses Rayon to process files in parallel.
 - The core pipeline already runs reformat and bloat estimation in parallel.
 - CCR storage is persistent SQLite with a short critical section around writes.
+- Custom Rust `CcrStore` implementations must implement `try_put` and return
+  the actual write error to participate in recoverable offloads. Its default
+  fails closed for legacy implementations; `put` remains available for API
+  compatibility. Existing APIs explicitly called without a store leave
+  persistence to their caller. Expiration and eviction can still make an
+  earlier successful write unavailable later.
 - No telemetry subscriber or dashboard is active by default.
 - `serve --dashboard` exposes a local HTML view over existing counters only
   when explicitly enabled; no background telemetry collector is started.
@@ -207,7 +212,7 @@ lists them by name.
 
 - Deeper agent-native hook integrations beyond the current wrapper env mapping,
   helper scripts, reversible instruction blocks, PATH shims, and the
-  PreToolUse / PostToolUse hooks.
+  PreToolUse hooks.
 - More agent-specific session providers beyond the current Claude/Codex local
   store discovery as new clients expose stable session locations.
 

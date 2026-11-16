@@ -174,7 +174,9 @@ impl OffloadTransform for DiffNoise {
 
         // CCR: hash original, stash, append marker.
         let key = md5_hex_24(content);
-        store.put(&key, content);
+        if store.try_put(&key, content).is_err() || store.get(&key).as_deref() != Some(content) {
+            return Err(TransformError::internal(NAME, "CCR storage failed"));
+        }
         output.push_str(&format!("\n[diff_noise CCR: hash={key}]"));
 
         Ok(OffloadOutput::from_lengths(content.len(), output, key))
@@ -339,6 +341,30 @@ mod tests {
     use super::*;
     use crate::ccr::InMemoryCcrStore;
     use crate::transforms::pipeline::config::PipelineConfig;
+
+    struct RejectingStore;
+    impl CcrStore for RejectingStore {
+        fn put(&self, _: &str, _: &str) {}
+        fn get(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn len(&self) -> usize {
+            0
+        }
+    }
+
+    #[test]
+    fn failed_storage_rejects_direct_diff_offload() {
+        let body: Vec<String> = (0..200)
+            .flat_map(|i| vec![format!("-old{i}"), format!("+new{i}")])
+            .collect();
+        let refs: Vec<&str> = body.iter().map(String::as_str).collect();
+        let input = build_diff(&[("Cargo.lock", &refs), ("Cargo.toml", &["-old", "+new"])]);
+        assert!(matches!(
+            offload().apply(&input, &CompressionContext::default(), &RejectingStore),
+            Err(TransformError::Internal { .. })
+        ));
+    }
 
     fn cfg() -> DiffNoiseConfig {
         PipelineConfig::default().offload.diff_noise

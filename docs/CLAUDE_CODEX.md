@@ -167,8 +167,10 @@ that the running agent will invoke them.
   command text, so a rule written for the original, such as `deny` on `Bash(cargo build)`,
   does **not** match `lm-resizer exec -- cargo build`: add a deny rule on the wrapped form too
   (`Bash(*exec -- cargo build*)`) or do not install the hook. See `SECURITY.md`.
-- `PostToolUse` — records command-output savings telemetry when it can identify
-  a command and output, and exits successfully when the event shape is unknown.
+Existing unmodified generated configurations can be migrated by rerunning
+`init-native-hooks` for the same client. For edited configurations, remove only
+LM Resizer's `PostToolUse` entry manually, preserving other hooks and settings.
+Older PostToolUse calls are harmless: they do not add savings to history.
 
 Recognized tests (including cargo test, pytest and vitest) pass through unchanged
 on success and failure (`lossless:test-output`); PreToolUse does not rewrite them.
