@@ -11254,8 +11254,10 @@ async fn proxy_or_preview(
             &response_bytes,
             PROXY_MAX_UPSTREAM_BODY_BYTES,
             true,
-        )?;
-        let mut value = serde_json::from_slice::<Value>(&decoded_response)?;
+        )
+        .map_err(|err| UpstreamResponseError(format!("invalid upstream encoding: {err}")))?;
+        let mut value = serde_json::from_slice::<Value>(&decoded_response)
+            .map_err(|err| UpstreamResponseError(format!("invalid upstream JSON: {err}")))?;
         // The provider's own `usage` stays where it is, untouched; a copy goes
         // into our side record, clearly separated from any estimate.
         stats.provider_usage = provider_usage::from_response(&value);
@@ -12656,6 +12658,15 @@ fn should_compress_json_string(key: &str) -> bool {
     COMPRESSIBLE_JSON_STRING_KEYS.contains(&key)
 }
 
+#[derive(Debug)]
+struct UpstreamResponseError(String);
+impl std::fmt::Display for UpstreamResponseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for UpstreamResponseError {}
+
 struct HttpError(anyhow::Error);
 
 impl<E> From<E> for HttpError
@@ -12672,6 +12683,9 @@ impl axum::response::IntoResponse for HttpError {
         let status = match self.0.downcast_ref::<ProxyBodyLimit>() {
             Some(ProxyBodyLimit { upstream: false }) => axum::http::StatusCode::PAYLOAD_TOO_LARGE,
             Some(ProxyBodyLimit { upstream: true }) => axum::http::StatusCode::BAD_GATEWAY,
+            None if self.0.downcast_ref::<UpstreamResponseError>().is_some() => {
+                axum::http::StatusCode::BAD_GATEWAY
+            }
             None => match self.0.downcast_ref::<reqwest::Error>() {
                 Some(err) if err.is_timeout() => axum::http::StatusCode::GATEWAY_TIMEOUT,
                 Some(_) => axum::http::StatusCode::BAD_GATEWAY,
@@ -12767,6 +12781,35 @@ mod tests {
         )
         .await
         .unwrap_or_else(|e| e.into_response());
+        assert_eq!(response.status(), axum::http::StatusCode::BAD_GATEWAY);
+    }
+
+    #[tokio::test]
+    async fn f3_invalid_success_body_is_bad_gateway() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut buf = [0; 8192];
+            let _ = socket.read(&mut buf);
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 4\r\nConnection: close\r\n\r\noops").unwrap();
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_proxy_state(
+            format!("http://{addr}"),
+            dir.path().join("ccr.db"),
+            std::time::Duration::from_secs(5),
+        );
+        let response = proxy_or_preview(
+            state,
+            "/v1/messages",
+            json!({"messages": []}),
+            &HeaderMap::new(),
+        )
+        .await
+        .unwrap_or_else(|e| e.into_response());
+        server.join().unwrap();
         assert_eq!(response.status(), axum::http::StatusCode::BAD_GATEWAY);
     }
 
