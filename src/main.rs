@@ -11307,6 +11307,16 @@ async fn proxy_raw_or_preview(
                 req = req.header(reqwest::header::CONTENT_TYPE, content_type.clone());
             }
         }
+        if connection_names_header(&headers, "content-encoding")
+            && headers.contains_key("content-encoding")
+        {
+            return Err(HttpError(anyhow::anyhow!(
+                "content-encoding cannot be connection-specific on a raw request"
+            )));
+        }
+        for value in headers.get_all(reqwest::header::CONTENT_ENCODING) {
+            req = req.header(reqwest::header::CONTENT_ENCODING, value.clone());
+        }
         req = forward_provider_request_headers(req, &headers);
         if matches!(state.provider, ProviderKind::Anthropic)
             && (!headers.contains_key("anthropic-version")
@@ -12817,6 +12827,9 @@ mod tests {
             headers.insert("anthropic-beta", "synthetic-beta".parse().unwrap());
             headers.insert("authorization", "Bearer client-key".parse().unwrap());
             headers.insert("x-api-key", "client-key".parse().unwrap());
+            if mode == "raw" {
+                headers.insert("content-encoding", "gzip".parse().unwrap());
+            }
             let result = if mode == "raw" {
                 proxy_raw_or_preview(
                     state,
@@ -12856,6 +12869,9 @@ mod tests {
                 "{mode}: {request}"
             );
             assert!(!request.contains("client-key"), "{mode}: {request}");
+            if mode == "raw" {
+                assert!(request.contains("content-encoding: gzip"), "{request}");
+            }
         }
     }
 
