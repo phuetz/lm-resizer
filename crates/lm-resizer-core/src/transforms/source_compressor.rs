@@ -394,6 +394,9 @@ impl SourceCompressor {
             let key = compute_key(input.as_bytes());
             if let Some(s) = store {
                 s.put(&key, input);
+                if s.get(&key).as_deref() != Some(input) {
+                    return Self::storage_failure_passthrough(input);
+                }
             }
             Some(key)
         } else {
