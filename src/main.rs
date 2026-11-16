@@ -11200,6 +11200,11 @@ async fn proxy_or_preview(
         .await?;
         let response = req.send().await?;
         let status = response.status();
+        // Error bodies are provider responses, not necessarily JSON. Relay
+        // them before decoding or annotating the successful JSON payload.
+        if !status.is_success() && !stream_requested {
+            return raw_upstream_response(response).await;
+        }
         if stream_requested {
             let mut builder = Response::builder().status(status);
             if let Some(content_type) = response.headers().get(reqwest::header::CONTENT_TYPE) {
@@ -11258,15 +11263,6 @@ async fn proxy_or_preview(
                 "lm_resizer".to_string(),
                 serde_json::to_value(&stats).unwrap_or_else(|_| json!({})),
             );
-        }
-        if !status.is_success() {
-            // Relay the provider's status and error body. Folding every
-            // upstream failure into a 400 hid what an agent must react to: a
-            // 401 (bad key), 429 (rate limit) or 529 (overloaded) are not the
-            // same failure, and none of them is a bad request from the client.
-            let code = axum::http::StatusCode::from_u16(status.as_u16())
-                .unwrap_or(axum::http::StatusCode::BAD_GATEWAY);
-            return Ok((code, Json(value)).into_response());
         }
         return Ok(Json(value).into_response());
     }
@@ -12590,7 +12586,11 @@ impl axum::response::IntoResponse for HttpError {
         let status = match self.0.downcast_ref::<ProxyBodyLimit>() {
             Some(ProxyBodyLimit { upstream: false }) => axum::http::StatusCode::PAYLOAD_TOO_LARGE,
             Some(ProxyBodyLimit { upstream: true }) => axum::http::StatusCode::BAD_GATEWAY,
-            None => axum::http::StatusCode::BAD_REQUEST,
+            None => match self.0.downcast_ref::<reqwest::Error>() {
+                Some(err) if err.is_timeout() => axum::http::StatusCode::GATEWAY_TIMEOUT,
+                Some(_) => axum::http::StatusCode::BAD_GATEWAY,
+                None => axum::http::StatusCode::BAD_REQUEST,
+            },
         };
         let body = Json(json!({ "error": self.0.to_string() }));
         (status, body).into_response()
@@ -12601,6 +12601,114 @@ impl axum::response::IntoResponse for HttpError {
 mod tests {
     use super::*;
     use lm_resizer_core::ccr::InMemoryCcrStore;
+
+    fn test_proxy_state(
+        upstream: String,
+        store: PathBuf,
+        timeout: std::time::Duration,
+    ) -> Arc<AppState> {
+        Arc::new(AppState {
+            store_path: store,
+            upstream: Some(upstream),
+            api_key: None,
+            provider: ProviderKind::Anthropic,
+            client: Client::builder().timeout(timeout).build().unwrap(),
+            dashboard_enabled: false,
+            host_guard: None,
+            bind: "127.0.0.1:0".parse().unwrap(),
+        })
+    }
+
+    #[tokio::test]
+    async fn f3_upstream_errors_keep_status_and_body() {
+        use std::io::{Read, Write};
+        for body in [
+            "<html>unavailable</html>",
+            "",
+            "{\"error\":\"unavailable\"}",
+        ] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let payload = body.to_owned();
+            let server = std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut buf = [0; 8192];
+                let _ = socket.read(&mut buf);
+                write!(socket, "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", payload.len(), payload).unwrap();
+            });
+            let dir = tempfile::tempdir().unwrap();
+            let state = test_proxy_state(
+                format!("http://{addr}"),
+                dir.path().join("ccr.db"),
+                std::time::Duration::from_secs(5),
+            );
+            let response = proxy_or_preview(
+                state,
+                "/v1/messages",
+                json!({"messages": []}),
+                &HeaderMap::new(),
+            )
+            .await
+            .unwrap_or_else(|e| e.into_response());
+            assert_eq!(
+                response.status(),
+                axum::http::StatusCode::SERVICE_UNAVAILABLE
+            );
+            let bytes = axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .unwrap();
+            assert_eq!(bytes.as_ref(), body.as_bytes());
+            server.join().unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn f3_connection_failure_is_bad_gateway() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_proxy_state(
+            format!("http://{addr}"),
+            dir.path().join("ccr.db"),
+            std::time::Duration::from_secs(2),
+        );
+        let response = proxy_or_preview(
+            state,
+            "/v1/messages",
+            json!({"messages": []}),
+            &HeaderMap::new(),
+        )
+        .await
+        .unwrap_or_else(|e| e.into_response());
+        assert_eq!(response.status(), axum::http::StatusCode::BAD_GATEWAY);
+    }
+
+    #[tokio::test]
+    async fn f3_timeout_is_gateway_timeout() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (_socket, _) = listener.accept().unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(400));
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_proxy_state(
+            format!("http://{addr}"),
+            dir.path().join("ccr.db"),
+            std::time::Duration::from_millis(100),
+        );
+        let response = proxy_or_preview(
+            state,
+            "/v1/messages",
+            json!({"messages": []}),
+            &HeaderMap::new(),
+        )
+        .await
+        .unwrap_or_else(|e| e.into_response());
+        server.join().unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::GATEWAY_TIMEOUT);
+    }
 
     #[test]
     fn powershell_hook_rewrites_the_actual_cmd_field() {
