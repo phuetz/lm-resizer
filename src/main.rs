@@ -11186,7 +11186,8 @@ async fn proxy_or_preview(
             .body(payload.clone());
         req = forward_provider_request_headers(req, headers);
         if matches!(state.provider, ProviderKind::Anthropic)
-            && !headers.contains_key("anthropic-version")
+            && (!headers.contains_key("anthropic-version")
+                || connection_names_header(headers, "anthropic-version"))
         {
             req = req.header("anthropic-version", "2023-06-01");
         }
@@ -11301,12 +11302,15 @@ async fn proxy_raw_or_preview(
     if let Some(upstream) = &state.upstream {
         let url = upstream_request_url(upstream, path)?;
         let mut req = state.client.post(url.clone()).body(body.clone());
-        if let Some(content_type) = headers.get(reqwest::header::CONTENT_TYPE) {
-            req = req.header(reqwest::header::CONTENT_TYPE, content_type.clone());
+        if !connection_names_header(&headers, "content-type") {
+            if let Some(content_type) = headers.get(reqwest::header::CONTENT_TYPE) {
+                req = req.header(reqwest::header::CONTENT_TYPE, content_type.clone());
+            }
         }
         req = forward_provider_request_headers(req, &headers);
         if matches!(state.provider, ProviderKind::Anthropic)
-            && !headers.contains_key("anthropic-version")
+            && (!headers.contains_key("anthropic-version")
+                || connection_names_header(&headers, "anthropic-version"))
         {
             req = req.header("anthropic-version", "2023-06-01");
         }
@@ -11365,11 +11369,23 @@ fn forward_provider_request_headers(
         "openai-beta",
         "x-request-id",
     ] {
+        if connection_names_header(headers, name) {
+            continue;
+        }
         for value in headers.get_all(name) {
             req = req.header(name, value.clone());
         }
     }
     req
+}
+
+fn connection_names_header(headers: &HeaderMap, name: &str) -> bool {
+    headers
+        .get_all(axum::http::header::CONNECTION)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|token| token.trim().eq_ignore_ascii_case(name))
 }
 
 fn provider_response_header_allowed(name: &str, raw: bool) -> bool {
@@ -11383,7 +11399,9 @@ fn provider_response_header_allowed(name: &str, raw: bool) -> bool {
 
 fn copy_provider_response_headers(destination: &mut HeaderMap, source: &HeaderMap, raw: bool) {
     for (name, value) in source {
-        if provider_response_header_allowed(name.as_str(), raw) {
+        if provider_response_header_allowed(name.as_str(), raw)
+            && !connection_names_header(source, name.as_str())
+        {
             destination.append(name, value.clone());
         }
     }
@@ -12839,6 +12857,26 @@ mod tests {
             );
             assert!(!request.contains("client-key"), "{mode}: {request}");
         }
+    }
+
+    #[test]
+    fn f4_connection_nominated_headers_are_not_forwarded() {
+        let mut incoming = HeaderMap::new();
+        incoming.insert(
+            "connection",
+            "anthropic-beta, x-request-id".parse().unwrap(),
+        );
+        incoming.insert("anthropic-beta", "private-option".parse().unwrap());
+        incoming.insert("x-request-id", "private-id".parse().unwrap());
+        let request =
+            forward_provider_request_headers(Client::new().post("http://127.0.0.1/"), &incoming)
+                .build()
+                .unwrap();
+        assert!(!request.headers().contains_key("anthropic-beta"));
+        assert!(!request.headers().contains_key("x-request-id"));
+        let mut output = HeaderMap::new();
+        copy_provider_response_headers(&mut output, &incoming, true);
+        assert!(!output.contains_key("x-request-id"));
     }
 
     #[test]
