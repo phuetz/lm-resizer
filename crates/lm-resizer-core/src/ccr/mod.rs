@@ -48,15 +48,13 @@ pub trait CcrStore: Send + Sync {
     fn put(&self, hash: &str, payload: &str);
 
     /// Fallible write for callers that must not emit an unrecoverable marker.
-    /// Legacy implementations are verified by read-back; persistent backends
-    /// override this to report the actual write failure, including overwrites.
-    fn try_put(&self, hash: &str, payload: &str) -> Result<(), CcrWriteError> {
-        self.put(hash, payload);
-        if self.get(hash).as_deref() == Some(payload) {
-            Ok(())
-        } else {
-            Err(CcrWriteError("read-back did not match".into()))
-        }
+    /// Implementations must override this to report actual write failures.
+    /// Legacy implementations fail closed: reading an old value cannot prove
+    /// that a new write succeeded.
+    fn try_put(&self, _hash: &str, _payload: &str) -> Result<(), CcrWriteError> {
+        Err(CcrWriteError(
+            "backend does not implement fallible writes".into(),
+        ))
     }
 
     /// Look up `hash`. Returns `None` if missing or expired.

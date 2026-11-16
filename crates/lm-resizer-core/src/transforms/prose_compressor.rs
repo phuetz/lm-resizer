@@ -126,6 +126,25 @@ mod tests {
     }
 
     #[test]
+    fn legacy_store_cannot_hide_failed_write_behind_existing_value() {
+        struct OldValue(String);
+        impl CcrStore for OldValue {
+            fn put(&self, _: &str, _: &str) {}
+            fn get(&self, _: &str) -> Option<String> {
+                Some(self.0.clone())
+            }
+            fn len(&self) -> usize {
+                1
+            }
+        }
+        let input = "The rollout completed and every checked item passed.\n".repeat(12);
+        assert!(matches!(
+            ProseCompressor.apply(&input, &ctx(), &OldValue(input.clone())),
+            Err(TransformError::Internal { .. })
+        ));
+    }
+
+    #[test]
     fn repeated_prose_keeps_sentence_and_count() {
         let repeated = "The rollout completed and every checked item passed.\n";
         let input = format!("{}A distinct conclusion remains.\n", repeated.repeat(12));

@@ -19,7 +19,7 @@ use dashmap::DashMap;
 // Monotonic clock shim: real `std::time::Instant` on native, a zero-cost
 // stand-in on wasm32 (where `Instant::now()` panics). On wasm the TTL never
 // fires (elapsed is always 0); capacity eviction still applies.
-use crate::ccr::{CcrStore, DEFAULT_CAPACITY, DEFAULT_TTL};
+use crate::ccr::{CcrStore, CcrWriteError, DEFAULT_CAPACITY, DEFAULT_TTL};
 use crate::monotonic::Instant;
 
 /// In-memory CCR store backed by [`DashMap`] for sharded concurrent
@@ -107,6 +107,17 @@ impl Default for InMemoryCcrStore {
 }
 
 impl CcrStore for InMemoryCcrStore {
+    fn try_put(&self, hash: &str, payload: &str) -> Result<(), CcrWriteError> {
+        self.put(hash, payload);
+        if self.get(hash).as_deref() == Some(payload) {
+            Ok(())
+        } else {
+            Err(CcrWriteError(
+                "memory store did not retain the payload".into(),
+            ))
+        }
+    }
+
     fn put(&self, hash: &str, payload: &str) {
         // Serialize insertions and eviction together so concurrent writers cannot
         // exceed capacity or leave an insertion untracked by the FIFO.
