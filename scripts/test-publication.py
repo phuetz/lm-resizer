@@ -93,5 +93,33 @@ class NoticeCoverage(unittest.TestCase):
                 output.writestr('package/THIRD-PARTY-NOTICES', (root / notices.COPIES[0]).read_bytes())
             notices.check_artifact(root, archive)
 
+class PublicPythonSurface(unittest.TestCase):
+    def test_repair_keeps_only_exact_packaging_exceptions(self):
+        spec = importlib.util.spec_from_file_location('prepare', Path(__file__).with_name('prepare-public-root.py'))
+        prepare = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(prepare)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'src').mkdir()
+            source = ('fn repository_has_no_python_runtime_surface() {\n'
+                      '            if [\n'
+                      '                "scripts/check-doc-links.py",\n'
+                      '            ].iter() {}\n}\n')
+            (root / 'src/main.rs').write_text(source)
+            for name in ('scripts/package-local.py', 'scripts/local-package/check-package.py'):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('# offline packaging\n')
+            (root / 'scripts/unexpected.py').write_text('# must remain forbidden\n')
+            prepare.repair_packaging_exceptions(root)
+            result = (root / 'src/main.rs').read_text()
+            expected = source.replace('                "scripts/check-doc-links.py",\n',
+                '                "scripts/check-doc-links.py",\n'
+                '                "scripts/package-local.py",\n'
+                '                "scripts/local-package/check-package.py",\n')
+            self.assertEqual(result, expected)
+            prepare.repair_packaging_exceptions(root)
+            self.assertEqual((root / 'src/main.rs').read_text(), expected)
+
 if __name__ == '__main__':
     unittest.main()

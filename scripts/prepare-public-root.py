@@ -15,6 +15,41 @@ ROOT = Path(__file__).resolve().parents[1]
 def git(folder, *args, env=None):
     return subprocess.check_output(['git', '-C', str(folder), *args], env=env)
 
+def repair_packaging_exceptions(public):
+    """Restore the two offline packaging exceptions lost by legacy exports.
+
+    Never infer exceptions from files on disk: an unexpected Python file must
+    still fail the Rust runtime-surface test.
+    """
+    path = public / 'src/main.rs'
+    source = path.read_text()
+    start = source.index('fn repository_has_no_python_runtime_surface()')
+    anchor = '                "scripts/check-doc-links.py",\n'
+    offset = source.index(anchor, start) + len(anchor)
+    additions = ''
+    for name in ('scripts/package-local.py', 'scripts/local-package/check-package.py'):
+        line = f'                "{name}",\n'
+        if (public / name).is_file() and line not in source[start:]:
+            additions += line
+    if additions:
+        path.write_text(source[:offset] + additions + source[offset:])
+
+
+def repair_public(source, revision, output):
+    """Export a reviewed public revision without importing private source data."""
+    if output.exists():
+        raise ValueError('output already exists; never overwrite a prepared tree')
+    head = git(source, 'rev-parse', '--verify', revision + '^{commit}').decode().strip()
+    archive = git(source, 'archive', head)
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        if any(not (member.isfile() or member.isdir()) for member in tar.getmembers()):
+            raise ValueError('only ordinary source files and directories may be exported')
+        output.mkdir(parents=True)
+        tar.extractall(output, filter='data')
+    repair_packaging_exceptions(output)
+    print(json.dumps({'public_base': head, 'archive_sha256': hashlib.sha256(archive).hexdigest()}))
+
+
 def prepare(output):
     if not output.is_relative_to(ROOT / '_qa') or output == ROOT / '_qa':
         raise ValueError('output must be a new directory inside this checkout’s _qa')
@@ -87,8 +122,13 @@ def prepare(output):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--output', type=Path, default=ROOT / '_qa/pret-public')
+    parser.add_argument('--repair-public-from', type=Path, help='read-only reviewed public repository')
+    parser.add_argument('--revision', default='HEAD', help='public revision to export and repair')
     args = parser.parse_args()
     try:
-        prepare(args.output.resolve())
+        if args.repair_public_from:
+            repair_public(args.repair_public_from.resolve(), args.revision, args.output.resolve())
+        else:
+            prepare(args.output.resolve())
     except (ValueError, OSError, subprocess.CalledProcessError) as exc:
         parser.exit(1, f'FAIL: {exc}\n')
