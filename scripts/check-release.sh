@@ -2,6 +2,8 @@
 set -eu
 
 root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+python3 "$root/scripts/check-public-tree.py" --source "$root"
+python3 "$root/scripts/test-publication-reserves.py"
 python3 "$root/scripts/check-third-party-notices.py"
 python3 "$root/scripts/test-publication.py"
 python3 "$root/scripts/test-publication-reprise.py"

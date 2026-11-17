@@ -32,9 +32,27 @@ fn legacy_text_and_json_remain_byte_identical_to_baseline() {
     );
     let json = run(&path, &["--json"]);
     assert!(json.status.success());
+    let baseline = include_bytes!("fixtures/smart/legacy.expected.json");
+    let mut expected: serde_json::Value = serde_json::from_slice(baseline).unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&json.stdout).unwrap();
+    // A temporary directory can inherit a Code Explorer index from an ancestor.
+    // Check its fallback diagnostic before normalizing only the environment-dependent fields.
+    match report["advice"]["status"].as_str() {
+        Some("producer-missing") => {}
+        Some("advice-stale") => {
+            assert_eq!(
+                report["advice"]["detail"],
+                "Code Explorer index predates file"
+            )
+        }
+        other => panic!("unexpected Code Explorer fallback {other:?}: {report}"),
+    }
+    for field in ["status", "detail"] {
+        expected["advice"][field] = report["advice"][field].clone();
+    }
     assert_eq!(
         json.stdout,
-        include_bytes!("fixtures/smart/legacy.expected.json")
+        format!("{}\n", serde_json::to_string_pretty(&expected).unwrap()).as_bytes()
     );
     for option in ["--model", "--ultra-compact"] {
         assert!(!run(&path, &[option]).status.success());

@@ -8,6 +8,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -33,6 +34,12 @@ def prepare(output):
         if any(not (member.isfile() or member.isdir()) for member in tar.getmembers()):
             raise ValueError('only ordinary source files and directories may be exported')
         tar.extractall(export, filter='data')
+    # Refuse the exported bytes before copying or initializing any public Git root.
+    guard = subprocess.run([sys.executable, str(ROOT / 'scripts/check-public-tree.py'), str(export)],
+                           capture_output=True)
+    (output / 'privacy-check.json').write_bytes(guard.stdout)
+    if guard.returncode:
+        raise ValueError(f'public-tree privacy gate refused export (exit {guard.returncode}); see privacy-check.json')
     public = output / 'racine'
     shutil.copytree(export, public)
     env = dict(os.environ)

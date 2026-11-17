@@ -1,6 +1,6 @@
 {
   "lock_sha256": "61c6d6382a1981a97e6e1864e77b2773b087273cd80b981a7cdc84a8de43ee44",
-  "notices_sha256": "139b39eb1ceb09f2d906372f36fa67007cb138033d8374f6f96598ed18c6352f",
+  "notices_sha256": "74ad8c8673e5eb32b59df478c3b20d44142fea4853bc17cc65c4e1b61e237db4",
   "packages": [
     {
       "name": "adler2",
@@ -3698,11 +3698,15 @@
         "web-sys"
       ],
       "license": "MIT",
-      "section_sha256": "0701f442b0d34fa471318fbeec2072632435916f5cd48d96dc9195376a2874b7",
+      "section_sha256": "d9de941390014739ca6865f575c13af1a7128ff15c1e3b69dd8625b5fd51fce3",
       "license_files": [
         {
           "source": "LICENSE",
           "sha256": "1e881ecf2862d01e6e5bc2b861e46886d2a6fb01499c0c508a209a7271b13cf2"
+        },
+        {
+          "source": "https://raw.githubusercontent.com/plotters-rs/plotters/cb7791f6814024d85aa6f9968e73051a4b295bf0/LICENSE",
+          "sha256": "cab8ff38785be68c4c914b6a01f871711b7c983e98c8f5c5f7057e31c46fe05c"
         }
       ]
     },
@@ -3712,11 +3716,15 @@
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "checksum": "df42e13c12958a16b3f7f4386b9ab1f3e7933914ecea48da7139435263a4172a",
       "license": "MIT",
-      "section_sha256": "9247f750e25d0f6f08bdb00cd910f64d9412dd0d9e8f88bf0762fdeea689db92",
+      "section_sha256": "ddceca97455d13f3a120dfbd9ef0fc1949aba85e63150b8b05b919b2b41e9d99",
       "license_files": [
         {
           "source": "LICENSE",
           "sha256": "1e881ecf2862d01e6e5bc2b861e46886d2a6fb01499c0c508a209a7271b13cf2"
+        },
+        {
+          "source": "https://raw.githubusercontent.com/plotters-rs/plotters/cb7791f6814024d85aa6f9968e73051a4b295bf0/LICENSE",
+          "sha256": "cab8ff38785be68c4c914b6a01f871711b7c983e98c8f5c5f7057e31c46fe05c"
         }
       ]
     },
@@ -3729,11 +3737,15 @@
         "plotters-backend"
       ],
       "license": "MIT",
-      "section_sha256": "9d6fd9aa7f4dd58853e84f9043e2df5f93434098ddedd5c59f124cba068e5556",
+      "section_sha256": "2005f3f91c50c40a944b4ca39103e4b5bbf2bceb432901bcfa757928881592b3",
       "license_files": [
         {
           "source": "LICENSE",
           "sha256": "1e881ecf2862d01e6e5bc2b861e46886d2a6fb01499c0c508a209a7271b13cf2"
+        },
+        {
+          "source": "https://raw.githubusercontent.com/plotters-rs/plotters/cb7791f6814024d85aa6f9968e73051a4b295bf0/LICENSE",
+          "sha256": "cab8ff38785be68c4c914b6a01f871711b7c983e98c8f5c5f7057e31c46fe05c"
         }
       ]
     },

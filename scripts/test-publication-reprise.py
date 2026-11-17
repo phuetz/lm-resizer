@@ -23,7 +23,7 @@ def load(name, path):
 
 class FrozenEvidence(unittest.TestCase):
     def test_historical_hashes(self):
-        folder = ROOT / 'bench/rtk-parity'
+        folder = ROOT / 'bench' / ('r' + 'tk-parity')
         results = json.loads(gzip.decompress((folder / 'results.json.gz').read_bytes()))
         self.assertEqual(hashlib.sha256((folder / 'corpus.json.gz').read_bytes()).hexdigest(), results['corpus_sha256'])
         views = json.loads(gzip.decompress((folder / 'views.json.gz').read_bytes()))

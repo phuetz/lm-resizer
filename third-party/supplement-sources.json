@@ -52,5 +52,23 @@
     "version": "0.4.0",
     "file": "third-party/licenses/winapi-x86_64-pc-windows-gnu-0.4.0-LICENSE-APACHE",
     "url": "https://raw.githubusercontent.com/retep998/winapi-rs/0.3.9/LICENSE-APACHE"
+  },
+  {
+    "package": "plotters",
+    "version": "0.3.7",
+    "file": "third-party/licenses/plotters-0.3.7-LICENSE-MIT",
+    "url": "https://raw.githubusercontent.com/plotters-rs/plotters/cb7791f6814024d85aa6f9968e73051a4b295bf0/LICENSE"
+  },
+  {
+    "package": "plotters-backend",
+    "version": "0.3.7",
+    "file": "third-party/licenses/plotters-0.3.7-LICENSE-MIT",
+    "url": "https://raw.githubusercontent.com/plotters-rs/plotters/cb7791f6814024d85aa6f9968e73051a4b295bf0/LICENSE"
+  },
+  {
+    "package": "plotters-svg",
+    "version": "0.3.7",
+    "file": "third-party/licenses/plotters-0.3.7-LICENSE-MIT",
+    "url": "https://raw.githubusercontent.com/plotters-rs/plotters/cb7791f6814024d85aa6f9968e73051a4b295bf0/LICENSE"
   }
 ]
