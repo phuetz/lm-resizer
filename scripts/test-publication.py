@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Focused publication regressions; temporary fixtures never contain real data."""
 import importlib.util
+import io
+import tarfile
+from unittest.mock import patch
 import hashlib
 import json
 import shutil
@@ -120,6 +123,59 @@ class PublicPythonSurface(unittest.TestCase):
             self.assertEqual(result, expected)
             prepare.repair_packaging_exceptions(root)
             self.assertEqual((root / 'src/main.rs').read_text(), expected)
+
+class ExportPreflight(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location('prepare_preflight', Path(__file__).with_name('prepare-public-root.py'))
+        self.prepare = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.prepare)
+
+    def archive(self, extra=None, source=None):
+        source = source or ('fn repository_has_no_python_runtime_surface() {\n'
+            '    if [\n        // Offline check, never a runtime dependency.\n'
+            '        "scripts/check.py",].iter()\n'
+            '    .any(|relative| path == root.join(relative)) {}\n}\n')
+        files = {'src/main.rs': source, 'scripts/check.py': '# offline check\n'}
+        files.update(extra or {})
+        data = io.BytesIO()
+        with tarfile.open(fileobj=data, mode='w') as tar:
+            for name, content in files.items():
+                encoded = content.encode()
+                member = tarfile.TarInfo(name)
+                member.size = len(encoded)
+                tar.addfile(member, io.BytesIO(encoded))
+        return data.getvalue()
+
+    def test_exact_exception_is_accepted(self):
+        self.prepare.check_python_surface(self.archive())
+
+    def test_unlisted_file_and_forbidden_manifest_are_rejected(self):
+        for name in ['scripts/other.py', 'elsewhere/check.py', 'requirements.txt']:
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(ValueError, 'unapproved Python surface'):
+                    self.prepare.check_python_surface(self.archive({name: '# forbidden'}))
+
+    def test_unknown_test_structure_fails_closed(self):
+        with self.assertRaisesRegex(ValueError, 'exact Python exceptions'):
+            self.prepare.check_python_surface(self.archive(source='fn changed_contract() {}'))
+
+    def test_standard_export_rejects_before_creating_output(self):
+        archive = self.archive({'scripts/unexpected.py': '# not allowed'})
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            output = root / '_qa' / 'export'
+            def fake_git(folder, *args, **kwargs):
+                if args[0] == 'status':
+                    return b''
+                if args[0] == 'rev-parse':
+                    return b'fixture-head\n'
+                if args[0] == 'archive':
+                    return archive
+                raise AssertionError(f'export continued after bad surface: {args}')
+            with patch.object(self.prepare, 'ROOT', root), patch.object(self.prepare, 'git', fake_git):
+                with self.assertRaisesRegex(ValueError, 'unapproved Python surface'):
+                    self.prepare.prepare(output)
+            self.assertFalse(output.exists())
 
 if __name__ == '__main__':
     unittest.main()

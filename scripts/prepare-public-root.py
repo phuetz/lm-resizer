@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -15,8 +16,42 @@ ROOT = Path(__file__).resolve().parents[1]
 def git(folder, *args, env=None):
     return subprocess.check_output(['git', '-C', str(folder), *args], env=env)
 
+def check_python_surface(archive):
+    """Fail before export if the archived Rust test does not name every Python file.
+
+    Read the actual archived revision, never the working tree or a generated
+    list of exceptions. Unknown Rust test syntax fails closed.
+    """
+    with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+        members = tar.getmembers()
+        if any(not (member.isfile() or member.isdir()) for member in members):
+            raise ValueError('only ordinary source files and directories may be exported')
+        try:
+            source = tar.extractfile('src/main.rs').read().decode('utf-8')
+        except (KeyError, AttributeError, UnicodeError) as exc:
+            raise ValueError('cannot read exact Python exceptions from src/main.rs') from exc
+        start = source.find('fn repository_has_no_python_runtime_surface()')
+        # Delimit this test's exception array, not strings elsewhere in the file.
+        contract = source[start:] if start >= 0 else ''
+        contract = contract.split('\n    #[test]', 1)[0]
+        contract = re.sub(r'^\s*//[^\n]*$', '', contract, flags=re.MULTILINE)
+        matches = re.findall(
+            r'if\s*\[\s*((?:"[^"\n]+"\s*,?\s*)+)\]\s*'
+            r'\.iter\(\)\s*\.any\(\|relative\| path == root\.join\(relative\)\)',
+            contract)
+        if len(matches) != 1:
+            raise ValueError('cannot read exact Python exceptions from runtime-surface test')
+        allowed = set(re.findall(r'"([^"\n]+)"', matches[0]))
+        forbidden_names = {'pyproject.toml', 'requirements.txt', 'setup.py', 'Pipfile', 'poetry.lock'}
+        forbidden = sorted(member.name for member in members if member.isfile()
+                           and member.name not in allowed
+                           and (member.name.endswith('.py') or Path(member.name).name in forbidden_names))
+        if forbidden:
+            raise ValueError(f'unapproved Python surface in export: {forbidden}')
+
+
 def repair_packaging_exceptions(public):
-    """Restore the two offline packaging exceptions lost by legacy exports.
+    """Restore the two offline packaging exceptions missing from a legacy assembly.
 
     Never infer exceptions from files on disk: an unexpected Python file must
     still fail the Rust runtime-surface test.
@@ -59,10 +94,11 @@ def prepare(output):
         raise ValueError('commit the reviewed source tree before preparing its root')
     source_head = git(ROOT, 'rev-parse', 'HEAD').decode().strip()
     source_tree = git(ROOT, 'rev-parse', 'HEAD^{tree}').decode().strip()
+    archive = git(ROOT, 'archive', source_head)
+    check_python_surface(archive)
     output.mkdir(parents=True)
     export = output / 'export'
     export.mkdir()
-    archive = git(ROOT, 'archive', source_head)
     (output / 'source.tar').write_bytes(archive)
     with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
         if any(not (member.isfile() or member.isdir()) for member in tar.getmembers()):
