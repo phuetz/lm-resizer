@@ -16891,6 +16891,12 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
                 "scripts/package-local.py",
                 "scripts/local-package/check-package.py",
                 "scripts/check-public-tree.py",
+                // Offline publication preparation and release checks, not shipped runtime code.
+                "scripts/check-third-party-notices.py",
+                "scripts/prepare-public-root.py",
+                "scripts/publication-urls.py",
+                "scripts/test-publication-reprise.py",
+                "scripts/test-publication.py",
                 "scripts/demo.py",
                 "bench/native/windows-first-client-20261109/checks.py",
                 "bench/native/windows-first-client-20261109/first_client.py",
