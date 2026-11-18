@@ -1,6 +1,6 @@
 {
-  "lock_sha256": "61c6d6382a1981a97e6e1864e77b2773b087273cd80b981a7cdc84a8de43ee44",
-  "notices_sha256": "139b39eb1ceb09f2d906372f36fa67007cb138033d8374f6f96598ed18c6352f",
+  "lock_sha256": "97ccc09519aa0445f74a52b5e747addefd817e8f00a40d5e2741fe2166f332a5",
+  "notices_sha256": "e38cc6534a2bad3c2f39f1f0c9acc98223fa8996f7d76c53f19b4b6f4df0365a",
   "packages": [
     {
       "name": "adler2",
@@ -165,7 +165,7 @@
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "checksum": "40c48f72fd53cd289104fc64099abca73db4166ad86ea0b4341abe65af83dadc",
       "dependencies": [
-        "windows-sys 0.60.2"
+        "windows-sys 0.61.2"
       ],
       "license": "MIT OR Apache-2.0",
       "section_sha256": "b6148ae25efc2e97a6b5f78bc06d65ac8dac841c14d09ef7e19b2a07d3a13e21",
@@ -188,7 +188,7 @@
       "dependencies": [
         "anstyle",
         "once_cell_polyfill",
-        "windows-sys 0.60.2"
+        "windows-sys 0.61.2"
       ],
       "license": "MIT OR Apache-2.0",
       "section_sha256": "2f89e56d6706b01ffd8c7a375a9d5ce5f3ab5d77d7de78b190560979e53b624c",
@@ -1479,7 +1479,7 @@
         "libc",
         "option-ext",
         "redox_users",
-        "windows-sys 0.59.0"
+        "windows-sys 0.61.2"
       ],
       "license": "MIT OR Apache-2.0",
       "section_sha256": "ab038fb2d81a9192b92406a17f7f716113892cf46737c84682eb8b342a3bda93",
@@ -1611,7 +1611,7 @@
       "checksum": "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb",
       "dependencies": [
         "libc",
-        "windows-sys 0.52.0"
+        "windows-sys 0.61.2"
       ],
       "license": "MIT OR Apache-2.0",
       "section_sha256": "6ec302865fe90de04fbd2455224f81cc15b6e5d89e8f0c183e250f9de8901d33",
@@ -2699,7 +2699,7 @@
       "dependencies": [
         "hermit-abi",
         "libc",
-        "windows-sys 0.52.0"
+        "windows-sys 0.61.2"
       ],
       "license": "MIT",
       "section_sha256": "ef1ba1ab8871efd9d186dd519bdebd1a5be531ed992fef6dae3a53cf8e4ca35e",
@@ -3374,6 +3374,23 @@
         {
           "source": "LICENSE",
           "sha256": "4dbda04344456f09a7a588140455413a9ac59b6b26a1ef7cdf9c800c012d87f0"
+        }
+      ]
+    },
+    {
+      "name": "nu-ansi-term",
+      "version": "0.50.3",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5",
+      "dependencies": [
+        "windows-sys 0.61.2"
+      ],
+      "license": "MIT",
+      "section_sha256": "bf49c9f01b387322aff76d06d6575f3c7a1d737be9b57880cacfec6f7e6c5d18",
+      "license_files": [
+        {
+          "source": "LICENSE",
+          "sha256": "284465860407420254e39be4e1bdcaaf2e7f2d18e06f9bab75bc75341a5d8501"
         }
       ]
     },
@@ -4596,7 +4613,7 @@
         "errno",
         "libc",
         "linux-raw-sys",
-        "windows-sys 0.52.0"
+        "windows-sys 0.61.2"
       ],
       "license": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
       "section_sha256": "5b21fc6bf27875026e66855b93557d4943695e4c9dc286474ebe6e01363c2079",
@@ -5001,6 +5018,23 @@
       ]
     },
     {
+      "name": "sharded-slab",
+      "version": "0.1.7",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "f40ca3c46823713e0d4209592e8d6e826aa57e928f09752619fc696c499637f6",
+      "dependencies": [
+        "lazy_static"
+      ],
+      "license": "MIT",
+      "section_sha256": "f8bb7d6654296ed877892cec55782e1cbe4761fd882f628b3344582ae898a66f",
+      "license_files": [
+        {
+          "source": "LICENSE",
+          "sha256": "eafbfa606bc005ed7fd2f623d65af17ffe4ef7c017221ac14405bf4140771ea9"
+        }
+      ]
+    },
+    {
       "name": "shlex",
       "version": "2.0.1",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -5093,7 +5127,7 @@
       "checksum": "52d1cfed4120b4d927bf7c0f86d2087a4a7d6027c906d9f9d525a80573b9be51",
       "dependencies": [
         "libc",
-        "windows-sys 0.60.2"
+        "windows-sys 0.61.2"
       ],
       "license": "MIT OR Apache-2.0",
       "section_sha256": "630359fa307a7140b361f40602d624b0b4ba596b43ef2387a40d1ab7ea7ba740",
@@ -5302,7 +5336,7 @@
         "getrandom 0.3.4",
         "once_cell",
         "rustix",
-        "windows-sys 0.52.0"
+        "windows-sys 0.61.2"
       ],
       "license": "MIT OR Apache-2.0",
       "section_sha256": "91cd5c812566aca5222c47b1913299b0742f839902c2c875e8e783a7da885948",
@@ -5402,6 +5436,27 @@
         {
           "source": "LICENSE-MIT",
           "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+        }
+      ]
+    },
+    {
+      "name": "thread_local",
+      "version": "1.1.10",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "1ad99c4c6d32803332c548b1af0540b357b3f5fc0be8f6c6bfe8b2e6ae784070",
+      "dependencies": [
+        "cfg-if"
+      ],
+      "license": "MIT OR Apache-2.0",
+      "section_sha256": "5559d78edf0ffbac7b0a4e5cab36a37e69242a0d62066804393672691543b3f2",
+      "license_files": [
+        {
+          "source": "LICENSE-APACHE",
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        {
+          "source": "LICENSE-MIT",
+          "sha256": "c9a75f18b9ab2927829a208fc6aa2cf4e63b8420887ba29cdb265d6619ae82d5"
         }
       ]
     },
@@ -5874,7 +5929,8 @@
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "checksum": "db97caf9d906fbde555dd62fa95ddba9eecfd14cb388e4f491a66d74cd5fb79a",
       "dependencies": [
-        "once_cell"
+        "once_cell",
+        "valuable"
       ],
       "license": "MIT",
       "section_sha256": "86db7e9b70322075d6c7b30a4ff10c93c375c66cd543aa17f7dd910ddeabd527",
@@ -5886,6 +5942,47 @@
         {
           "source": "src/spin/LICENSE",
           "sha256": "58545fed1565e42d687aecec6897d35c6d37ccb71479a137c0deb2203e125c79"
+        }
+      ]
+    },
+    {
+      "name": "tracing-log",
+      "version": "0.2.0",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "ee855f1f400bd0e5c02d150ae5de3840039a3f54b025156404e34c23c03f47c3",
+      "dependencies": [
+        "log",
+        "once_cell",
+        "tracing-core"
+      ],
+      "license": "MIT",
+      "section_sha256": "9deacd12fffd2ab9f7fc0680715e2271537de8873d6762f01b52a1ebdc026120",
+      "license_files": [
+        {
+          "source": "LICENSE",
+          "sha256": "898b1ae9821e98daf8964c8d6c7f61641f5f5aa78ad500020771c0939ee0dea1"
+        }
+      ]
+    },
+    {
+      "name": "tracing-subscriber",
+      "version": "0.3.23",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "cb7f578e5945fb242538965c2d0b04418d38ec25c79d160cd279bf0731c8d319",
+      "dependencies": [
+        "nu-ansi-term",
+        "sharded-slab",
+        "smallvec",
+        "thread_local",
+        "tracing-core",
+        "tracing-log"
+      ],
+      "license": "MIT",
+      "section_sha256": "3f28d220fd453a70c39137a9d42fc8b5ee3a31f914b9fbc67aef054f3e296eda",
+      "license_files": [
+        {
+          "source": "LICENSE",
+          "sha256": "898b1ae9821e98daf8964c8d6c7f61641f5f5aa78ad500020771c0939ee0dea1"
         }
       ]
     },
@@ -6393,6 +6490,20 @@
       ]
     },
     {
+      "name": "valuable",
+      "version": "0.1.1",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "checksum": "ba73ea9cf16a25df0c8caa16c51acb937d5712a8429db78a3ee29d5dcacd3a65",
+      "license": "MIT",
+      "section_sha256": "6adc1d8dd0493518da6ffde59e03cf18e0d29e7521279c1045f42ed4cd73c40e",
+      "license_files": [
+        {
+          "source": "https://raw.githubusercontent.com/tokio-rs/valuable/9efc29b6e58cef28f6566a47aa7e142a55fead77/LICENSE",
+          "sha256": "ed60d479b8fd1f64e9cbc3de449a16a53ac1b3d1b6aeb9bf9d190a8e93061b44"
+        }
+      ]
+    },
+    {
       "name": "vcpkg",
       "version": "0.2.15",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -6803,7 +6914,7 @@
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "checksum": "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22",
       "dependencies": [
-        "windows-sys 0.52.0"
+        "windows-sys 0.61.2"
       ],
       "license": "Unlicense OR MIT",
       "section_sha256": "f5c4b27d38c3538ff3b344d3c69bb2beae20b2aa194de4b00df5e55c7abb3dbd",
