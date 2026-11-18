@@ -2,8 +2,8 @@
 """Fetch the pinned RTK source needed by the release similarity checks."""
 import hashlib
 import json
+import os
 from pathlib import Path
-import sys
 import tempfile
 import urllib.error
 import urllib.request
@@ -23,8 +23,9 @@ def verify(path):
 
 
 def main():
+    source = os.environ.get("LM_RESIZER_RTK_SOURCE_ARCHIVE")
     ARCHIVE.parent.mkdir(parents=True, exist_ok=True)
-    if ARCHIVE.exists():
+    if not source and ARCHIVE.exists():
         try:
             verify(ARCHIVE)
         except ValueError as exc:
@@ -32,8 +33,12 @@ def main():
         return
     temporary = None
     try:
-        request = urllib.request.Request(URL, headers={"User-Agent": "lm-resizer-release-check"})
-        with urllib.request.urlopen(request, timeout=30) as response:
+        if source:
+            stream = Path(source).open("rb")
+        else:
+            request = urllib.request.Request(URL, headers={"User-Agent": "lm-resizer-release-check"})
+            stream = urllib.request.urlopen(request, timeout=30)
+        with stream as response:
             with tempfile.NamedTemporaryFile(dir=ARCHIVE.parent, prefix="source-", suffix=".tmp", delete=False) as output:
                 temporary = Path(output.name)
                 while chunk := response.read(1024 * 1024):
@@ -41,7 +46,7 @@ def main():
         verify(temporary)
         temporary.replace(ARCHIVE)
     except (OSError, urllib.error.URLError, ValueError) as exc:
-        raise SystemExit(f"Cannot prepare pinned RTK source from {URL}: {exc}") from exc
+        raise SystemExit(f"Cannot prepare pinned RTK source from {source or URL}: {exc}") from exc
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
