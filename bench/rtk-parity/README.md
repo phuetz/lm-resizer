@@ -24,5 +24,15 @@ Les données détaillées, codes, indications de récupération, échecs et rép
 Le contrôle public de similarité lit l'archive amont épinglée :
 `python3 bench/public-checks/ensure_oracle_source.py`, puis
 `python3 bench/public-checks/check_source_similarity.py`.
+
+Pour utiliser une archive source RTK téléchargée au préalable, définir
+`LM_RESIZER_RTK_SOURCE_ARCHIVE` avec son chemin avant de lancer
+`scripts/check-release.sh`. Le contrôle vérifie sa copie temporaire contre
+`source_archive_sha256` de `reference.json` avant de mettre à jour
+`target/rtk-parity/source.tar.gz`. Un chemin illisible ou une empreinte
+différente arrête le contrôle, même si une archive est déjà en cache.
+Sans cette variable, le contrôle vérifie le cache et ne télécharge l’archive
+officielle que si le cache est absent.
+
 Les scripts du banc historique ne sont pas distribués. Les fichiers JSON de ce
 répertoire restent des preuves datées, pas une mesure de la candidate actuelle.

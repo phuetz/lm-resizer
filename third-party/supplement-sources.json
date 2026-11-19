@@ -30,6 +30,12 @@
     "url": "https://raw.githubusercontent.com/tree-sitter/tree-sitter-typescript/f975a621f4e7f532fe322e13c4f79495e0a7b2e7/LICENSE"
   },
   {
+    "package": "valuable",
+    "version": "0.1.1",
+    "file": "third-party/licenses/valuable-0.1.1-LICENSE",
+    "url": "https://raw.githubusercontent.com/tokio-rs/valuable/9efc29b6e58cef28f6566a47aa7e142a55fead77/LICENSE"
+  },
+  {
     "package": "winapi-i686-pc-windows-gnu",
     "version": "0.4.0",
     "file": "third-party/licenses/winapi-i686-pc-windows-gnu-0.4.0-LICENSE-MIT",

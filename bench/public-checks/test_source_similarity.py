@@ -1,8 +1,33 @@
 #!/usr/bin/env python3
 """Regression tests for the source-clone barrier, including the reviewed clone."""
+import os
+from pathlib import Path
 import re
+import tempfile
 import unittest
+from unittest.mock import patch
+import ensure_oracle_source
 from check_source_similarity import ROOT, LIMIT, compare, functions, oracle_sources, policy_matches, small_functions
+
+
+class LocalSourceArchiveTests(unittest.TestCase):
+    def test_external_archive_is_verified_even_if_cache_exists(self):
+        source = ensure_oracle_source.ARCHIVE
+        with tempfile.TemporaryDirectory() as folder:
+            cache = Path(folder) / "cache" / "source.tar.gz"
+            with patch.object(ensure_oracle_source, "ARCHIVE", cache), \
+                 patch("urllib.request.urlopen", side_effect=AssertionError("unexpected download")), \
+                 patch.dict(os.environ, LM_RESIZER_RTK_SOURCE_ARCHIVE=str(source)):
+                ensure_oracle_source.main()
+                self.assertEqual(cache.read_bytes(), source.read_bytes())
+
+                invalid = Path(folder) / "invalid.tar.gz"
+                invalid.write_bytes(b"invalid")
+                os.environ["LM_RESIZER_RTK_SOURCE_ARCHIVE"] = str(invalid)
+                with self.assertRaisesRegex(SystemExit, "SHA-256 mismatch"):
+                    ensure_oracle_source.main()
+                self.assertEqual(cache.read_bytes(), source.read_bytes())
+                self.assertEqual(list(cache.parent.iterdir()), [cache])
 
 
 class SourceBarrierTests(unittest.TestCase):

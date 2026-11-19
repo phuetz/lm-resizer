@@ -38,6 +38,7 @@ function Invoke-Checked {
   if ($LASTEXITCODE -ne 0) { throw "$Label failed" }
 }
 
+Invoke-Checked "historical capture hashes" { python bench/public-checks/test_check_public_captures.py FrozenEvidence }
 Invoke-Checked "source install docs" { node scripts/test-source-install-docs.cjs }
 Invoke-Checked "release path flags" { node scripts/test-release-paths.cjs }
 Invoke-Checked "binary path scanner regressions" { node scripts/test-binary-path-scan.cjs }

@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
 """Regression tests for the independent publication review."""
-import gzip
-import hashlib
 import importlib.util
 import io
 import json
@@ -20,23 +18,6 @@ def load(name, path):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
-
-class FrozenEvidence(unittest.TestCase):
-    def test_historical_hashes(self):
-        folder = ROOT / 'bench' / ('r' + 'tk-parity')
-        results = json.loads(gzip.decompress((folder / 'results.json.gz').read_bytes()))
-        self.assertEqual(hashlib.sha256((folder / 'corpus.json.gz').read_bytes()).hexdigest(), results['corpus_sha256'])
-        views = json.loads(gzip.decompress((folder / 'views.json.gz').read_bytes()))
-        if isinstance(views, dict):
-            views = views['cases']
-        by_id = {case['id']:case for case in results['cases']}
-        checked = 0
-        for view in views:
-            for field, hashes in [('lm_view','lm_hashes'), ('reference','reference_hashes')]:
-                if field in view:
-                    self.assertIn(hashlib.sha256(view[field].encode()).hexdigest(), by_id[view['id']][hashes], view['id'])
-                    checked += 1
-        self.assertEqual(checked, 122)
 
 class PrivacyContract(unittest.TestCase):
     def test_anonymous_paths_and_rest_routes(self):
