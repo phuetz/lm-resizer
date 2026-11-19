@@ -16897,6 +16897,7 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
                 "scripts/prepare-public-root.py",
                 "scripts/publication-urls.py",
                 "scripts/test-publication-reprise.py",
+                "scripts/test-publication-reserves.py",
                 "scripts/test-publication.py",
                 "scripts/demo.py",
                 "bench/native/windows-first-client-20261109/checks.py",

@@ -151,6 +151,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\publish-wasm.ps1
 
 POSIX shell:
 
+Binary archives require GNU tar. The recipe uses `tar` when it is GNU tar,
+otherwise `gtar` (the GNU tar alias on the macOS release runners). If neither
+is available, it stops before building or staging an archive.
+
+Archive entry timestamps default to the checked-out commit date. For a source
+export without `.git`, supply the source commit's Unix timestamp explicitly:
+`SOURCE_DATE_EPOCH=1700000000 ./scripts/package-release.sh` (replace the example
+with that commit's timestamp). The same variable can override the date in a
+checkout. Missing or invalid dates stop packaging before building.
+
+These settings normalize archive headers. `release-evidence.json` records the
+actual build time, so binary archive hashes identify one build, not a guarantee
+of byte-for-byte reproducibility across builds.
+
 ```bash
 ./scripts/check-release.sh
 ./scripts/package-release.sh

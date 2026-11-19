@@ -132,7 +132,7 @@
       "occurrences": [
         {
           "file": "docs/RELEASE.md",
-          "line": 205
+          "line": 219
         }
       ]
     },
@@ -289,7 +289,7 @@
       "occurrences": [
         {
           "file": "docs/RELEASE.md",
-          "line": 190
+          "line": 204
         },
         {
           "file": "docs/WINDOWS.md",
@@ -302,7 +302,7 @@
       "occurrences": [
         {
           "file": "docs/RELEASE.md",
-          "line": 182
+          "line": 196
         }
       ]
     }
@@ -442,25 +442,25 @@
     },
     {
       "file": "docs/RELEASE.md",
-      "line": 165,
+      "line": 179,
       "kind": "destination_reference",
       "text": "2. Run it manually with `confirm_package=@phuetz/lm-resizer`."
     },
     {
       "file": "docs/RELEASE.md",
-      "line": 182,
+      "line": 196,
       "kind": "destination_reference",
       "text": "curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.sh -o install.sh && sh install.sh"
     },
     {
       "file": "docs/RELEASE.md",
-      "line": 190,
+      "line": 204,
       "kind": "destination_reference",
       "text": "irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.ps1 | iex"
     },
     {
       "file": "docs/RELEASE.md",
-      "line": 205,
+      "line": 219,
       "kind": "destination_reference",
       "text": "git clone --branch v0.2.7 https://github.com/phuetz/lm-resizer.git"
     },

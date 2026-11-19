@@ -30,6 +30,12 @@
     "url": "https://raw.githubusercontent.com/tree-sitter/tree-sitter-typescript/f975a621f4e7f532fe322e13c4f79495e0a7b2e7/LICENSE"
   },
   {
+    "package": "valuable",
+    "version": "0.1.1",
+    "file": "third-party/licenses/valuable-0.1.1-LICENSE",
+    "url": "https://raw.githubusercontent.com/tokio-rs/valuable/9efc29b6e58cef28f6566a47aa7e142a55fead77/LICENSE"
+  },
+  {
     "package": "winapi-i686-pc-windows-gnu",
     "version": "0.4.0",
     "file": "third-party/licenses/winapi-i686-pc-windows-gnu-0.4.0-LICENSE-MIT",
@@ -52,5 +58,23 @@
     "version": "0.4.0",
     "file": "third-party/licenses/winapi-x86_64-pc-windows-gnu-0.4.0-LICENSE-APACHE",
     "url": "https://raw.githubusercontent.com/retep998/winapi-rs/0.3.9/LICENSE-APACHE"
+  },
+  {
+    "package": "plotters",
+    "version": "0.3.7",
+    "file": "third-party/licenses/plotters-0.3.7-LICENSE-MIT",
+    "url": "https://raw.githubusercontent.com/plotters-rs/plotters/cb7791f6814024d85aa6f9968e73051a4b295bf0/LICENSE"
+  },
+  {
+    "package": "plotters-backend",
+    "version": "0.3.7",
+    "file": "third-party/licenses/plotters-0.3.7-LICENSE-MIT",
+    "url": "https://raw.githubusercontent.com/plotters-rs/plotters/cb7791f6814024d85aa6f9968e73051a4b295bf0/LICENSE"
+  },
+  {
+    "package": "plotters-svg",
+    "version": "0.3.7",
+    "file": "third-party/licenses/plotters-0.3.7-LICENSE-MIT",
+    "url": "https://raw.githubusercontent.com/plotters-rs/plotters/cb7791f6814024d85aa6f9968e73051a4b295bf0/LICENSE"
   }
 ]
