@@ -57,6 +57,69 @@ def locked(root):
     return sorted((p for p in tomllib.loads((root / 'Cargo.lock').read_text())['package']
                    if 'source' in p), key=lambda p: (p['name'], p['version']))
 
+def require_permitted_license(name, expression):
+    """There must be a complete SPDX choice with no GPL/LGPL obligation."""
+    tokens = re.findall(r'[A-Za-z0-9.+-]+|[()/]', expression)
+    index = 0
+
+    def take():
+        nonlocal index
+        if index >= len(tokens):
+            raise ValueError('incomplete license expression')
+        token = tokens[index]
+        index += 1
+        return token
+
+    def atom():
+        token = take()
+        if token == '(':
+            value = either()
+            if take() != ')':
+                raise ValueError('unbalanced license expression')
+            return value
+        if token in {'AND', 'OR', 'WITH', ')', '/'}:
+            raise ValueError('expected license identifier')
+        value = 'GPL' not in token.upper()
+        if index < len(tokens) and tokens[index] == 'WITH':
+            take()
+            exception = take()
+            if exception in {'AND', 'OR', 'WITH', '(', ')', '/'}:
+                raise ValueError('expected license exception')
+        return value
+
+    def both():
+        value = atom()
+        while index < len(tokens) and tokens[index] == 'AND':
+            take()
+            right = atom()
+            value = value and right
+        return value
+
+    def either():
+        value = both()
+        while index < len(tokens) and tokens[index] in {'OR', '/'}:
+            take()
+            right = both()
+            value = value or right
+        return value
+
+    try:
+        if re.sub(r'\s+', '', expression) != ''.join(tokens):
+            raise ValueError('unknown license syntax')
+        permitted = either()
+        if index != len(tokens) or not permitted:
+            raise ValueError('no GPL-free license choice')
+    except ValueError as exc:
+        raise ValueError(f'license review required: {name} {expression}') from exc
+
+
+def require_license_text(name, texts):
+    # A flattened upstream symlink such as ../LICENSE is not a license.
+    # The shortest complete upstream text in this lockfile is over 700 bytes.
+    if not any(len(text.strip()) >= 200 for text in texts):
+        raise ValueError(f'no substantial upstream license text: {name}')
+
+
 def generate(root, registries):
     supplements = json.loads((root / 'third-party/supplement-sources.json').read_text())
     chunks = [INTRO]
@@ -69,18 +132,14 @@ def generate(root, registries):
             raise ValueError(f'missing registry source: {name} {version}')
         metadata = tomllib.loads((folder / 'Cargo.toml').read_text())['package']
         license_id = metadata.get('license', '')
-        # Reject sole GPL/LGPL, while allowing an explicitly permissive OR branch.
-        branches = re.split(r'\s+OR\s+|/', license_id)
-        if not license_id or all('GPL' in b for b in branches):
-            raise ValueError(f'license review required: {name} {license_id}')
+        require_permitted_license(name, license_id)
         files = [(str(f.relative_to(folder)), f.read_bytes()) for f in sorted(folder.rglob('*'))
                  if f.is_file() and f.name.lower().startswith(
                      ('license', 'licence', 'notice', 'copying', 'copyright', 'unlicense', 'authors'))]
         for extra in supplements:
             if (extra['package'], extra['version']) == (name, version):
                 files.append((extra['url'], (root / extra['file']).read_bytes()))
-        if not files:
-            raise ValueError(f'no upstream license text: {name} {version}')
+        require_license_text(name, [data.decode('utf-8') for _, data in files])
         url = f'https://static.crates.io/crates/{name}/{name}-{version}.crate'
         section = f'===== {name} {version} =====\nLicense: {license_id}\nSource: {url}\n'
         for label, data in files:
@@ -111,11 +170,13 @@ def check(root):
             raise ValueError(f'notice missing, incomplete or stale: {copy}')
     text = (root / COPIES[0]).read_bytes().decode('utf-8')
     for index, entry in enumerate(manifest['packages']):
+        require_permitted_license(entry['name'], entry['license'])
         marker = f"===== {entry['name']} {entry['version']} =====\n"
         start = text.index(marker)
         following = manifest['packages'][index + 1:index + 2]
         end = text.index(f"===== {following[0]['name']} {following[0]['version']} =====\n", start + len(marker)) if following else -1
         section = text[start:end if end != -1 else len(text)]
+        require_license_text(entry['name'], re.split(r'\n--- [^\n]+ ---\n', section)[1:])
         if digest(section.encode()) != entry['section_sha256']:
             raise ValueError(f"incomplete dependency notice: {entry['name']}")
     # Cargo allowlists and npm must actually carry the self-contained notice.
@@ -137,6 +198,9 @@ def check_artifact(root, artifact):
             items = [(n, archive.read(n)) for n in archive.namelist() if not n.endswith(('/', '\\'))]
     else:
         with tarfile.open(artifact) as archive:
+            for member in archive.getmembers():
+                if member.uname or member.gname or member.uid != 0 or member.gid != 0:
+                    raise ValueError('artifact has non-neutral tar owner metadata')
             items = [(m.name, archive.extractfile(m).read()) for m in archive.getmembers() if m.isfile()]
     members = {}
     for name, data in items:
@@ -144,6 +208,9 @@ def check_artifact(root, artifact):
         if normalized.is_absolute() or '..' in normalized.parts or str(normalized) in members:
             raise ValueError('unsafe or duplicate archive member')
         members[str(normalized)] = data
+    if any(PurePosixPath(name).name == 'LICENSE' and not data.strip()
+           for name, data in members.items()):
+        raise ValueError('artifact has empty LICENSE')
     notices = [n for n in members if PurePosixPath(n).name == 'THIRD-PARTY-NOTICES']
     if not notices:
         raise ValueError('artifact omits third-party notices')
