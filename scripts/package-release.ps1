@@ -54,7 +54,9 @@ Compress-Archive -Path (Join-Path $stage "*") -DestinationPath $zip
 powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "generate-checksums.ps1")
 if ($LASTEXITCODE -ne 0) { throw "generate-checksums.ps1 failed" }
 
-$hash = (Get-FileHash -Algorithm SHA256 -Path $zip).Hash.ToLowerInvariant()
+# Native launchers can pass PowerShell 7 module paths to Windows PowerShell.
+Import-Module (Join-Path $PSHOME "Modules\Microsoft.PowerShell.Utility")
+$hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip).Hash.ToLowerInvariant()
 Set-Content -Path "$zip.sha256" -Value "$hash  $([IO.Path]::GetFileName($zip))" -Encoding ASCII
 
 python (Join-Path $root "scripts/check-third-party-notices.py") --artifact $zip
