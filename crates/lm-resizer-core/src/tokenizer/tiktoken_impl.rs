@@ -223,6 +223,16 @@ mod tests {
     }
 
     #[test]
+    fn long_line_uses_exact_bpe_not_byte_estimate() {
+        let text = "{\"a\":\"!@#$%^&*()\"},".repeat(500);
+        assert!(text.len() > 4096);
+        let counter = TiktokenCounter::for_model("gpt-4o").unwrap();
+        let exact = O200K_REFERENCE.encode_ordinary(&text).len();
+        assert_ne!(exact, text.len() / 4);
+        assert_eq!(counter.count_text(&text), exact);
+    }
+
+    #[test]
     fn determinism() {
         let t = TiktokenCounter::for_model("gpt-4o").unwrap();
         let s = "Determinism check across many calls.";
