@@ -56,7 +56,12 @@ fn is_failure_signal(line: &str) -> bool {
 // and separators. Individual compiler/test diagnostics remain protected even
 // when search rows form the majority of a mixed transcript.
 static SEARCH_ROW: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:.+:[0-9]+:|.+-[0-9]+-|[0-9]+[:-])").expect("valid search row regex")
+    Regex::new(r"^(?:[0-9]+[:-]|.+?(?::[0-9]+:|-[0-9]+-))").expect("valid search row regex")
+});
+// Check the start of the matched text: a marker inside a source string is ordinary code.
+static SEARCH_FAILURE_START: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\s*(?:error\[E[0-9]+\]|(?:FAILED|panicked at|Traceback)(?:[\s:]|$))")
+        .expect("valid search failure prefix")
 });
 static EXPLICIT_DIAGNOSTIC: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(concat!(
@@ -110,7 +115,11 @@ pub fn lost_failure_lines(before: &str, after: &str) -> Vec<String> {
         // A source match is not a diagnostic location. A real diagnostic,
         // including file:line:ERROR, still survives among search matches.
         if is_grep_binary_notice(&clean)
-            || (search && SEARCH_ROW.is_match(&clean) && !EXPLICIT_DIAGNOSTIC.is_match(&clean))
+            || (search
+                && !EXPLICIT_DIAGNOSTIC.is_match(&clean)
+                && SEARCH_ROW
+                    .find(&clean)
+                    .is_some_and(|prefix| !SEARCH_FAILURE_START.is_match(&clean[prefix.end()..])))
         {
             return false;
         }
@@ -302,6 +311,19 @@ mod tests {
         let (view, count) = reinject_lost_failure_lines(&mixed, "summary");
         assert!(count > 0);
         assert!(view.contains("ERROR disk full"));
+    }
+
+    #[test]
+    fn search_mixed_with_explicit_failure_keeps_diagnostics() {
+        for marker in ["error[E0308]", "FAILED", "panicked at", "Traceback"] {
+            let original = format!("src/lib.rs:12:{marker}\nsrc/lib.rs-13-context\n--\n");
+            assert!(!lost_failure_lines(&original, "").is_empty(), "{marker}");
+        }
+        let quoted =
+            "src/lib.rs:12:let s = \"example:99:FAILED check\";\nsrc/lib.rs-13-context\n--\n";
+        assert!(lost_failure_lines(quoted, "").is_empty());
+        assert!(!lost_failure_lines("src/lib.rs:12:fn foo()\nFAILED test\n", "").is_empty());
+        assert!(!lost_failure_lines("tests/orders.py:42: in test_total\n", "").is_empty());
     }
 
     #[test]

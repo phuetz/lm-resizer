@@ -330,6 +330,19 @@ mod tests {
     use std::ffi::CStr;
     use std::ptr;
 
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn native_ffi_rejects_oversized_length_before_reading() {
+        // The invalid length must be rejected before the null pointer is used.
+        let error = unsafe { ffi_str(ptr::null(), isize::MAX as usize + 1) }.unwrap_err();
+        assert_eq!(error, "input length exceeds isize::MAX");
+        let input = b"x";
+        assert_eq!(
+            unsafe { ffi_str(input.as_ptr(), input.len()) }.unwrap(),
+            "x"
+        );
+    }
+
     #[test]
     fn hello_returns_crate_name() {
         assert_eq!(hello(), "lm-resizer-core");

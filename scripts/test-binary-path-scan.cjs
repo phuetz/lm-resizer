@@ -47,6 +47,20 @@ try {
   fs.writeFileSync(hit, `${path.resolve(__dirname, '..')}/src/main.rs\0`);
   const failing = spawnSync('node', [path.join(__dirname, 'check-binary-paths.cjs'), hit], { encoding: 'utf8' });
   assert.equal(failing.status, 1, failing.stdout);
+
+  if (process.platform === 'win32') {
+    const systemTar = path.join(process.env.SystemRoot, 'System32', 'tar.exe');
+    const zip = path.join(dir, 'windows package.zip');
+    const packedZip = spawnSync(systemTar, ['-acf', zip, '-C', dir, 'pkg'], { encoding: 'utf8' });
+    assert.equal(packedZip.status, 0, packedZip.stderr || packedZip.error?.message);
+    const scannedZip = spawnSync(process.execPath, [path.join(__dirname, 'check-binary-paths.cjs'), zip], {
+      cwd: dir,
+      env: { ...process.env, PATH: path.dirname(systemTar) },
+      encoding: 'utf8',
+    });
+    assert.equal(scannedZip.status, 1, scannedZip.stderr);
+    assert.match(scannedZip.stderr, /windows package\.zip:pkg\/lm-resizer: contains "\.cargo\/registry\/"/);
+  }
   console.log('Builder-path scan: C-style leak, archive member, bare slash and exit codes OK');
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
