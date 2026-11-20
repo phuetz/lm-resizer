@@ -246,6 +246,25 @@ mod tests {
         }
     }
     #[test]
+    fn avis_binaires_ne_sont_pas_des_diagnostics_de_recherche() {
+        let mut raw = (1..=500)
+            .map(|i| format!("src/file.rs:{i}:ordinary match with repeated context\n"))
+            .collect::<String>();
+        raw.push_str("grep: fastapi/__pycache__/exceptions.cpython-311.pyc: binary file matches\n");
+        let view = super::search(&raw);
+        assert!(view.len() < raw.len());
+        assert!(view.contains("+490"));
+        assert!(
+            !view.contains("exceptions.cpython"),
+            "avis binaire réinjecté : {view}"
+        );
+        raw.push_str("src/file.rs:501:ERROR: broken\n");
+        let view = super::search(&raw);
+        assert!(view.contains("ERROR: broken"));
+        assert!(!view.contains("exceptions.cpython"));
+    }
+
+    #[test]
     fn binary_notices_do_not_prevent_grouping_text_matches() {
         let raw = "a.rs:179:match\n\n[stderr]\ngrep: a.bin: binary file matches\n";
         assert_eq!(
