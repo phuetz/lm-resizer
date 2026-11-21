@@ -36,6 +36,11 @@ exercised the suite with loopback sockets, including the networking checks in
 `api_key_hygiene`, `proxy_security` and `stats_interfaces`. These checks remain
 enabled; a restricted host that refuses loopback sockets cannot validate them.
 The earlier restricted run is not the final validation status of all Linux hosts.
+On 21 November 2026 the full `scripts/check-release.sh` run passed on Linux on the
+final candidate tree (1681 Rust tests passed, 0 failed, 2 ignored doctests, ending
+with `lm-resizer release check passed`). The 6 November run below is superseded for
+Linux; it says nothing about native Windows, SmartScreen, a non-administrator
+account or macOS.
 
 The 6 November publication preparation replayed the corrected portable byte
 control on Linux: all eight cases passed. Its full workspace run recorded
