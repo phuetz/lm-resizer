@@ -20,7 +20,12 @@ function scanText(label, bytes, hits) {
   });
 }
 
-function trackedOutsideBench(root) {
+function trackedOutsideBench(root, excludedGeneratedFiles = []) {
+  for (const name of excludedGeneratedFiles) {
+    if (!name || name === '.' || name === '..' || name.includes('/') || name.includes('\\')) {
+      throw new Error(`invalid generated root filename: ${name}`);
+    }
+  }
   // A source export has no index of its own. Never use an ancestor's Git
   // index: walk the export instead, excluding generated trees.
   const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: root, encoding: 'utf8' });
@@ -39,7 +44,7 @@ function trackedOutsideBench(root) {
         const name = prefix ? `${prefix}/${entry.name}` : entry.name;
         if (entry.isDirectory()) {
           if (!excluded.has(entry.name) && name !== 'bench') walk(path.join(dir, entry.name), name);
-        } else if (entry.isFile() && name !== '.flotte-manifest.json') names.push(name);
+        } else if (entry.isFile() && !(prefix === '' && excludedGeneratedFiles.includes(name))) names.push(name);
       }
     }
     walk(root);
@@ -75,7 +80,7 @@ if (require.main === module) {
   const archives = process.argv.slice(2);
   const hits = archives.length > 0
     ? archives.flatMap(inArchive)
-    : trackedOutsideBench(path.resolve(__dirname, '..', '..'));
+    : trackedOutsideBench(path.resolve(__dirname, '..', '..'), process.env.LM_RESIZER_SCAN_EXCLUDE ? [process.env.LM_RESIZER_SCAN_EXCLUDE] : []);
   for (const hit of hits) console.error(hit);
   if (hits.length > 0) {
     console.error(`${hits.length} mention(s) of the comparison tool outside bench/`);

@@ -31,12 +31,14 @@ try {
   const exported = path.join(dir, 'exported');
   fs.mkdirSync(exported);
   fs.writeFileSync(path.join(exported, 'product.md'), 'Contains RTK.\n');
-  fs.writeFileSync(path.join(exported, '.flotte-manifest.json'), 'RTK is a manifest entry.\n');
+  fs.writeFileSync(path.join(exported, '.transport-metadata.json'), 'RTK is a manifest entry.\n');
   fs.mkdirSync(path.join(exported, 'bench'));
   fs.writeFileSync(path.join(exported, 'bench', 'reference.md'), 'RTK is allowed here.\n');
   fs.mkdirSync(path.join(exported, 'dist'));
   fs.writeFileSync(path.join(exported, 'dist', 'generated.md'), 'RTK generated.\n');
-  assert.deepEqual(trackedOutsideBench(exported).map(hit => hit.split(':').slice(0, 2).join(':')), ['product.md:1']);
+  assert.deepEqual(trackedOutsideBench(exported).map(hit => hit.split(':').slice(0, 2).join(':')), ['.transport-metadata.json:1', 'product.md:1']);
+  assert.deepEqual(trackedOutsideBench(exported, ['.transport-metadata.json']).map(hit => hit.split(':').slice(0, 2).join(':')), ['product.md:1']);
+  for (const invalid of ['..', 'nested/file', 'nested\\file']) assert.throws(() => trackedOutsideBench(exported, [invalid]), /invalid generated root filename/);
 
   fs.mkdirSync(path.join(dir, 'pkg'));
   fs.writeFileSync(path.join(dir, 'pkg', 'README.md'), 'Inspired by rtk.\n');
