@@ -31,6 +31,7 @@ try {
   const exported = path.join(dir, 'exported');
   fs.mkdirSync(exported);
   fs.writeFileSync(path.join(exported, 'product.md'), 'Contains RTK.\n');
+  fs.writeFileSync(path.join(exported, '.flotte-manifest.json'), 'RTK is a manifest entry.\n');
   fs.mkdirSync(path.join(exported, 'bench'));
   fs.writeFileSync(path.join(exported, 'bench', 'reference.md'), 'RTK is allowed here.\n');
   fs.mkdirSync(path.join(exported, 'dist'));

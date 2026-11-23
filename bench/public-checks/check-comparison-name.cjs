@@ -39,7 +39,7 @@ function trackedOutsideBench(root) {
         const name = prefix ? `${prefix}/${entry.name}` : entry.name;
         if (entry.isDirectory()) {
           if (!excluded.has(entry.name) && name !== 'bench') walk(path.join(dir, entry.name), name);
-        } else if (entry.isFile()) names.push(name);
+        } else if (entry.isFile() && name !== '.flotte-manifest.json') names.push(name);
       }
     }
     walk(root);
