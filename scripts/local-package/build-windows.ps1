@@ -23,9 +23,13 @@ Write-Output 'STAGE toolchain'
 cargo --version; if($LASTEXITCODE){exit $LASTEXITCODE}
 Write-Output 'STAGE build'
 cargo build --release --locked --offline; if($LASTEXITCODE){exit $LASTEXITCODE}
+$root = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
+. (Join-Path $root "scripts/cargo-target-dir.ps1")
+$targetDir = Get-CargoTargetDirectory $root
+$binary = Join-Path $targetDir "release/lm-resizer.exe"
 Write-Output 'STAGE artifact'
-& .\target\release\lm-resizer.exe --version
+& $binary --version
 if($LASTEXITCODE){exit $LASTEXITCODE}
-Get-FileHash .\target\release\lm-resizer.exe -Algorithm SHA256 | Format-List
-Get-AuthenticodeSignature .\target\release\lm-resizer.exe | Select-Object Status,StatusMessage | Format-List
+Get-FileHash $binary -Algorithm SHA256 | Format-List
+Get-AuthenticodeSignature $binary | Select-Object Status,StatusMessage | Format-List
 exit 0

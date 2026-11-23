@@ -56,9 +56,13 @@ Invoke-Checked "cargo test --workspace --release" { cargo test --workspace --rel
 Invoke-Checked "cargo check --release" { cargo check --release }
 Invoke-Checked "cargo check --release --examples" { cargo check --release --examples }
 Invoke-Checked "native release build" { node scripts/build-release-artifact.cjs native }
-Invoke-Checked "native binary paths" { node scripts/check-binary-paths.cjs target/release/lm-resizer.exe }
-Invoke-Checked "native public surface" { python bench/public-checks/check_native_surface.py target/release/lm-resizer.exe }
-Invoke-Checked "Windows byte contracts" { python bench/public-checks/check_windows_contract.py --binary target/release/lm-resizer.exe --output target/windows-contract.json }
+. (Join-Path $PSScriptRoot "cargo-target-dir.ps1")
+$targetDir = Get-CargoTargetDirectory $root
+$binary = Join-Path $targetDir "release/lm-resizer.exe"
+$contract = Join-Path $targetDir "windows-contract.json"
+Invoke-Checked "native binary paths" { node scripts/check-binary-paths.cjs $binary }
+Invoke-Checked "native public surface" { python bench/public-checks/check_native_surface.py $binary }
+Invoke-Checked "Windows byte contracts" { python bench/public-checks/check_windows_contract.py --binary $binary --output $contract }
 Invoke-Checked "smoke-proxy-preview.ps1" {
   powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "smoke-proxy-preview.ps1")
 }
