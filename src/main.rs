@@ -50,6 +50,7 @@ mod file_views;
 mod inspection_views;
 mod json_columns;
 mod lossless_filters;
+mod mcp_ownership;
 mod mcp_proxy;
 mod outline_view;
 mod package_views;
@@ -4957,6 +4958,10 @@ impl SecureConfigTarget {
     }
 
     fn read(&self) -> std::io::Result<Option<String>> {
+        Ok(self.read_with_file()?.map(|(content, _)| content))
+    }
+
+    fn read_with_file(&self) -> std::io::Result<Option<(String, std::fs::File)>> {
         #[cfg(unix)]
         let file = {
             use rustix::fs::{openat, Mode, OFlags};
@@ -4978,7 +4983,46 @@ impl SecureConfigTarget {
         let mut content = String::new();
         let mut file = file;
         file.read_to_string(&mut content)?;
-        Ok(Some(content))
+        Ok(Some((content, file)))
+    }
+
+    fn create_new(&self, bytes: &[u8]) -> std::io::Result<std::fs::File> {
+        #[cfg(unix)]
+        let mut file = {
+            use rustix::fs::{openat, Mode, OFlags};
+            let flags =
+                OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+            std::fs::File::from(openat(
+                &self.dir,
+                self.name.as_os_str(),
+                flags,
+                Mode::from_bits_truncate(0o600),
+            )?)
+        };
+        #[cfg(not(unix))]
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&self.path)?;
+        file.write_all(bytes)?;
+        Ok(file)
+    }
+
+    fn remove(&self) -> std::io::Result<()> {
+        #[cfg(unix)]
+        {
+            rustix::fs::unlinkat(
+                &self.dir,
+                self.name.as_os_str(),
+                rustix::fs::AtFlags::empty(),
+            )?;
+            Ok(())
+        }
+        #[cfg(not(unix))]
+        {
+            std::fs::remove_file(&self.path)
+        }
     }
 
     fn write(&self, bytes: &[u8]) -> std::io::Result<()> {
@@ -10015,18 +10059,7 @@ fn run_doctor(json_output: bool, store: Option<PathBuf>) -> Result<()> {
 
 fn check_client(name: &str, command: &str, args: &[&str]) -> ClientCheck {
     let found = resolve_command_path(command);
-    if found.is_none() {
-        return ClientCheck {
-            name: name.to_string(),
-            command: command.to_string(),
-            available: false,
-            version: None,
-            error: Some(format!(
-                "not found; install {name} or add {command} to PATH"
-            )),
-        };
-    }
-    let resolved = found.unwrap_or_else(|| PathBuf::from(command));
+    let resolved = found.clone().unwrap_or_else(|| PathBuf::from(command));
     let output = Command::new(&resolved).args(args).output().or_else(|err| {
         if cfg!(windows) {
             let mut cmd_args = vec!["/C", command];
@@ -10055,6 +10088,10 @@ fn check_client(name: &str, command: &str, args: &[&str]) -> ClientCheck {
                 version: if text.is_empty() { None } else { Some(text) },
                 error: if output.status.success() {
                     None
+                } else if found.is_none() {
+                    Some(format!(
+                        "not found; install {name} or add {command} to PATH"
+                    ))
                 } else {
                     Some(format!("exit status {}", output.status))
                 },
@@ -10065,7 +10102,11 @@ fn check_client(name: &str, command: &str, args: &[&str]) -> ClientCheck {
             command: command.to_string(),
             available: false,
             version: None,
-            error: Some(err.to_string()),
+            error: Some(if err.kind() == std::io::ErrorKind::NotFound {
+                format!("not found; install {name} or add {command} to PATH")
+            } else {
+                err.to_string()
+            }),
         },
     }
 }
@@ -10367,9 +10408,11 @@ fn uninstall_json_mcp(scope: &str, client: ClientConfig, project_dir: &Path) -> 
     else {
         return Ok(());
     };
-    let Some(content) = target.read()? else {
+    let Some((content, file)) = target.read_with_file()? else {
         return Ok(());
     };
+    let owned = matches!(client, ClientConfig::Claude)
+        && mcp_ownership_matches(&config_path, &content, &file);
     let mut config: Value = serde_json::from_str(&content)
         .with_context(|| format!("invalid JSON in {}", config_path.display()))?;
     let root_key = client.root_key();
@@ -10395,9 +10438,34 @@ fn uninstall_json_mcp(scope: &str, client: ClientConfig, project_dir: &Path) -> 
             map.remove(root_key);
         }
     }
-    // Ownership is unknown, even when install originally created the file.
-    // Preserve it: it may be tracked or have been created by the user.
+    if owned && config.as_object().is_some_and(serde_json::Map::is_empty) {
+        // Verify the current path still identifies the captured file and has
+        // the exact recorded content before removing it.
+        let still_owned = target
+            .read_with_file()?
+            .is_some_and(|(current, current_file)| {
+                current == content && mcp_ownership_matches(&config_path, &current, &current_file)
+            });
+        if still_owned {
+            drop(file);
+            mcp_remove_verified(&target, &content)?;
+            mcp_forget_ownership(&config_path);
+            println!(
+                "Removed {} MCP config created by lm-resizer at {}",
+                client.name(),
+                config_path.display()
+            );
+            return Ok(());
+        }
+        anyhow::bail!(
+            "MCP config changed during uninstall: {}",
+            config_path.display()
+        );
+    }
     target.write(serde_json::to_string_pretty(&config)?.as_bytes())?;
+    if matches!(client, ClientConfig::Claude) {
+        mcp_forget_ownership(&config_path);
+    }
     println!(
         "Removed {} MCP server from {}",
         client.name(),
@@ -10462,6 +10530,133 @@ impl ClientConfig {
     }
 }
 
+#[derive(Serialize, Deserialize)]
+struct McpOwnership {
+    identity: String,
+    digest: String,
+}
+
+fn mcp_ownership_target(path: &Path, create: bool) -> Result<Option<SecureConfigTarget>> {
+    let parent = path
+        .parent()
+        .context("MCP config has no parent")?
+        .canonicalize()?;
+    let canonical = parent.join(path.file_name().context("MCP config has no filename")?);
+    let key = format!(
+        "{:x}",
+        Sha256::digest(canonical.to_string_lossy().as_bytes())
+    );
+    let marker = default_state_dir()?
+        .join("mcp-ownership")
+        .join(format!("{key}.json"));
+    Ok(SecureConfigTarget::open(&marker, create, true)?)
+}
+
+fn mcp_ownership_matches(path: &Path, content: &str, file: &std::fs::File) -> bool {
+    let Some(marker) = mcp_ownership_target(path, false).ok().flatten() else {
+        return false;
+    };
+    let Some(record) = marker
+        .read()
+        .ok()
+        .flatten()
+        .and_then(|text| serde_json::from_str::<McpOwnership>(&text).ok())
+    else {
+        return false;
+    };
+    let Ok(identity) = mcp_ownership::identity(file) else {
+        return false;
+    };
+    record.identity == identity
+        && record.digest == format!("{:x}", Sha256::digest(content.as_bytes()))
+}
+
+fn mcp_record_ownership(
+    target: &SecureConfigTarget,
+    content: &str,
+    file: &std::fs::File,
+) -> Result<()> {
+    let identity = mcp_ownership::identity(file)?;
+    // Confirm the pathname still refers to the very file that was created or
+    // updated before storing its ownership proof.
+    let (current, current_file) = target.read_with_file()?.context("MCP config disappeared")?;
+    if current != content || mcp_ownership::identity(&current_file)? != identity {
+        anyhow::bail!("MCP config changed while recording ownership");
+    }
+    let record = McpOwnership {
+        identity,
+        digest: format!("{:x}", Sha256::digest(content.as_bytes())),
+    };
+    let marker =
+        mcp_ownership_target(&target.path, true)?.context("ownership directory unavailable")?;
+    marker.write(serde_json::to_string(&record)?.as_bytes())?;
+    Ok(())
+}
+
+fn mcp_forget_ownership(path: &Path) {
+    if let Some(marker) = mcp_ownership_target(path, false).ok().flatten() {
+        let _ = marker.remove();
+    }
+}
+
+/// Move the candidate into a private directory before checking its identity.
+/// If another process replaced the name, restore without overwriting a new
+/// file; if restoration is impossible, leave the candidate in quarantine.
+fn mcp_remove_verified(target: &SecureConfigTarget, expected: &str) -> Result<()> {
+    let parent = target.path.parent().context("MCP config has no parent")?;
+    let quarantine = tempfile::Builder::new()
+        .prefix(".lm-resizer-uninstall-")
+        .tempdir_in(parent)?
+        .keep();
+    let candidate = quarantine.join("config");
+    #[cfg(unix)]
+    let qdir = std::fs::File::open(&quarantine)?;
+    #[cfg(unix)]
+    let moved = rustix::fs::renameat(&target.dir, target.name.as_os_str(), &qdir, "config")
+        .map_err(std::io::Error::from);
+    #[cfg(not(unix))]
+    let moved = std::fs::rename(&target.path, &candidate);
+    if let Err(error) = moved {
+        let _ = std::fs::remove_dir(&quarantine);
+        return Err(error.into());
+    }
+    let valid = SecureConfigTarget::open(&candidate, false, false)
+        .ok()
+        .flatten()
+        .and_then(|held| held.read_with_file().ok().flatten())
+        .is_some_and(|(content, file)| {
+            content == expected && mcp_ownership_matches(&target.path, &content, &file)
+        });
+    if valid {
+        std::fs::remove_file(&candidate)?;
+        std::fs::remove_dir(&quarantine)?;
+        return Ok(());
+    }
+    #[cfg(unix)]
+    let restored = rustix::fs::linkat(
+        &qdir,
+        "config",
+        &target.dir,
+        target.name.as_os_str(),
+        rustix::fs::AtFlags::empty(),
+    )
+    .map_err(std::io::Error::from);
+    #[cfg(not(unix))]
+    let restored = std::fs::hard_link(&candidate, &target.path);
+    if restored.is_ok() {
+        std::fs::remove_file(&candidate)?;
+        std::fs::remove_dir(&quarantine)?;
+        anyhow::bail!(
+            "MCP config changed during uninstall; it was preserved at {}",
+            target.path.display()
+        );
+    }
+    anyhow::bail!(
+        "MCP config changed during uninstall; preserved at {} (could not restore original name)",
+        candidate.display()
+    );
+}
+
 fn install_json_mcp(
     scope: &str,
     exe_path: &str,
@@ -10473,8 +10668,13 @@ fn install_json_mcp(
     let target =
         SecureConfigTarget::open(&config_path, true, !matches!(client, ClientConfig::Claude))?
             .expect("created parent");
-    let mut config: Value = match target.read()? {
-        Some(content) => serde_json::from_str(&content)?,
+    let original = target.read_with_file()?;
+    let owned = matches!(client, ClientConfig::Claude)
+        && original
+            .as_ref()
+            .is_some_and(|(content, file)| mcp_ownership_matches(&config_path, content, file));
+    let mut config: Value = match original.as_ref() {
+        Some((content, _)) => serde_json::from_str(content)?,
         None => json!({}),
     };
     let root_key = client.root_key();
@@ -10489,7 +10689,32 @@ fn install_json_mcp(
         server["type"] = json!("stdio");
     }
     config[root_key]["lm-resizer"] = server;
-    target.write(serde_json::to_string_pretty(&config)?.as_bytes())?;
+    let content = serde_json::to_string_pretty(&config)?;
+    if original.is_none() {
+        // Exclusive creation is the only basis for claiming ownership: if a
+        // file appeared after the read, leave it untouched and report failure.
+        let file = target.create_new(content.as_bytes())?;
+        if matches!(client, ClientConfig::Claude)
+            && mcp_record_ownership(&target, &content, &file).is_err()
+        {
+            eprintln!(
+                "lm-resizer: ownership could not be recorded; uninstall will preserve {}",
+                config_path.display()
+            );
+        }
+    } else {
+        target.write(content.as_bytes())?;
+        if matches!(client, ClientConfig::Claude) {
+            if owned {
+                let file = &original.as_ref().expect("existing config").1;
+                if mcp_record_ownership(&target, &content, file).is_err() {
+                    mcp_forget_ownership(&config_path);
+                }
+            } else {
+                mcp_forget_ownership(&config_path);
+            }
+        }
+    }
     println!(
         "Configured {} MCP server at {}",
         client.name(),
@@ -10872,6 +11097,10 @@ async fn run_http(
     dashboard_enabled: bool,
     allow_non_loopback: bool,
 ) -> Result<()> {
+    // Bind first: port 0 asks the OS for an available port, and both security
+    // guards and the startup announcement must use that actual address.
+    let listener = tokio::net::TcpListener::bind(bind).await?;
+    let bind = listener.local_addr()?;
     let state = Arc::new(AppState {
         store_path: store.unwrap_or(default_store_path()?),
         upstream,
@@ -10920,7 +11149,6 @@ async fn run_http(
         .layer(axum::extract::DefaultBodyLimit::max(PROXY_MAX_REQUEST_BODY_BYTES))
         .with_state(state);
 
-    let listener = tokio::net::TcpListener::bind(bind).await?;
     println!("lm-resizer listening on http://{bind}");
     axum::serve(listener, app).await?;
     Ok(())
@@ -17369,5 +17597,18 @@ fn calendar_cycles_include_leap_centuries_and_pre_epoch_days() {
         (-146097, (1570, 1, 1)),
     ] {
         assert_eq!(civil_from_days(days), date);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_doctor_fallback_tests {
+    #[test]
+    fn doctor_detects_a_command_available_only_via_cmd() {
+        assert!(
+            super::resolve_command_path("ver").is_none(),
+            "test requires a cmd-only built-in"
+        );
+        let result = super::check_client("Windows built-in", "ver", &[]);
+        assert!(result.available, "{}", result.error.unwrap_or_default());
     }
 }
