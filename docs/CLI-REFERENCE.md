@@ -267,6 +267,10 @@ fait que le décrire.
 | `LM_RESIZER_TEE` | `0` coupe l'archive du brut de `exec` (`[raw: …]`, `tee_hint`) ; le hash CCR de `compress` reste émis. |
 | `LM_RESIZER_STORE`, `LM_RESIZER_STATE_DIR` | Chemin du store CCR et dossier d'état ; voir [PROXY-MCP](PROXY-MCP.md). |
 
+Sur Unix, si le chemin d’état contient des octets invalides en UTF-8, `lm-resizer config`
+affiche un chemin lisible dans `state_directory` et les octets exacts du chemin dans
+le tableau JSON `state_directory_bytes`.
+
 ## Ce qui n'a pas été rejoué de bout en bout
 
 - `--api-key`, `LM_RESIZER_UPSTREAM`, `LM_RESIZER_API_KEY` : le texte vient de

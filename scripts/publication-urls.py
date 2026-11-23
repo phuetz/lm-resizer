@@ -43,7 +43,7 @@ def generate(root):
     if (root / '.git').exists():
         files = subprocess.check_output(['git','-C',str(root),'ls-files','-z']).decode().split('\0')
     else:
-        excluded = {'.git','target','_qa','.codeexplorer','.omx','node_modules','__pycache__'}
+        excluded = {'.git','target','dist','_qa','.codeexplorer','.omx','node_modules','__pycache__'}
         files = [p.relative_to(root).as_posix() for p in root.rglob('*')
                  if p.is_file() and not excluded.intersection(p.relative_to(root).parts)]
     urls, references = {}, []

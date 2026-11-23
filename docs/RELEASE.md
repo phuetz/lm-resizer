@@ -212,8 +212,8 @@ to the shell PATH if needed. Prepared platforms are Linux x86_64, macOS
 x86_64/arm64 and Windows x86_64; a platform is validated only after its own
 installation smoke test passes. A fresh-machine duration has not been measured.
 
-Tagged sources (after publication), from a parent directory outside the default
-state directory `~/lm-resizer`, for example `~/src`:
+Tagged sources (after publication), from any parent directory (the default state
+directory is `~/.local/state/lm-resizer`, so a clone at `~/lm-resizer` stays clean):
 
 ~~~sh
 git clone --branch v0.2.7 https://github.com/phuetz/lm-resizer.git

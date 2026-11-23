@@ -13,7 +13,10 @@ Avant publication de la release signée, les URL de téléchargement versionnée
 Suivre [Compiler depuis les sources](#install-from-source) avec les prérequis ci-dessous.
 Les téléchargements signés ne sont pas disponibles pour cette candidate. La
 [procédure de release](docs/RELEASE.md#prepared-installation-text-after-publication)
-contient le texte d'installation prêt pour la publication.
+contient le texte d'installation prêt pour la publication. La dernière release
+binaire publiée est [v0.2.6](https://github.com/phuetz/lm-resizer/releases/tag/v0.2.6)
+(12 octobre 2026, sommes SHA-256 sans signature) ; ses étapes d'installation sont
+dans le README de ce tag. Ce README décrit la version suivante, non publiée.
 [Windows : repli TLS, PowerShell 5.1 et récupération exacte (FR)](docs/WINDOWS.md).
 
 ## Reproduire un exemple mesuré
@@ -134,8 +137,10 @@ Pour cette candidate non publiée, utiliser un checkout existant. Les commandes
 ci-dessous se lancent à sa racine. Les instructions de téléchargement des sources
 tagguées sont préparées dans la
 [procédure de release](docs/RELEASE.md#prepared-installation-text-after-publication)
-pour après publication. Placer les checkouts hors de `~/lm-resizer`, le dossier
-d'état par défaut, par exemple dans `~/src`.
+pour après publication. Un checkout peut se placer n'importe où, `~/lm-resizer`
+compris : le dossier d'état par défaut est désormais `~/.local/state/lm-resizer`
+(les versions antérieures utilisaient `~/lm-resizer`, le dossier que crée
+`git clone` lancé depuis HOME).
 
 Les blocs Rust ci-dessous s'exécutent depuis la racine de ce checkout. Si vous êtes déjà dans un checkout, ne le clonez pas une deuxième fois.
 
@@ -200,24 +205,15 @@ lm-resizer uninstall --client all --scope all --project-dir .
 
    `--scope all` couvre les configurations du projet et les globales (`project` ou `global` seules fonctionnent aussi). Cette commande retire seulement l'entrée `lm-resizer` de `.mcp.json` et `.cursor/mcp.json` (clé `mcpServers`), de `.vscode/mcp.json` (clé `servers`) et la table `[mcp_servers.lm_resizer]` de `~/.codex/config.toml` (Codex utilise la portée globale) ; les autres serveurs, les fichiers JSON et `~/.codex/config.toml` restent même vides, leur origine étant inconnue. `--scope project` ne modifie pas la configuration globale Codex.
 
-3. Les données enregistrées. Les archives de sortie brute, l'historique des commandes et la base CCR sont dans le dossier d'état, affiché comme `state_directory` par `lm-resizer config`. C'est `LM_RESIZER_STATE_DIR` si cette variable est définie ; sinon, c'est un sous-dossier `lm-resizer` de la première variable définie parmi `LOCALAPPDATA`, `XDG_STATE_HOME`, `HOME` et `USERPROFILE` : `~/lm-resizer` sous Linux et macOS sans `XDG_STATE_HOME`, `$XDG_STATE_HOME/lm-resizer` avec, `%LOCALAPPDATA%\lm-resizer` sous Windows. Supprimez les archives, vérifiez le dossier, puis retirez-le :
+3. Les données enregistrées. Lancez `lm-resizer config` pour connaître le dossier `state_directory`. Il suit cet ordre de priorité : `LM_RESIZER_STATE_DIR`, `%LOCALAPPDATA%\lm-resizer` sous Windows, `$XDG_STATE_HOME/lm-resizer` si `XDG_STATE_HOME` est absolu, puis `~/.local/state/lm-resizer`. Une variable vide compte comme absente. Les versions antérieures utilisaient `~/lm-resizer`. Ce dossier reste utilisé s’il contient un état reconnu et se trouve hors d’un dépôt Git ou d’un arbre source.
 
-~~~bash
-lm-resizer tee purge --all
-lm-resizer config
-rm -rf "$HOME/lm-resizer"
-~~~
+   Fermez les processus LM Resizer en cours et examinez le dossier affiché. Supprimez individuellement les fichiers que vous reconnaissez comme des données de LM Resizer :
 
-La dernière ligne ne retire que le dossier par défaut. Si `lm-resizer config` affiche un autre `state_directory`, supprimez exactement ce chemin, jamais son parent (`XDG_STATE_HOME` ou `LOCALAPPDATA` contiennent les données d'autres programmes). Si `LM_RESIZER_STORE` est défini, la base CCR est ce fichier : supprimez-le aussi.
+   - `ccr.sqlite3` et ses fichiers SQLite associés, `ccr.sqlite3-wal`, `ccr.sqlite3-shm` et `ccr.sqlite3-journal`. Si `LM_RESIZER_STORE` est défini, vérifiez aussi ce chemin et ses fichiers associés.
+   - `exec-history.jsonl`, `hook-audit.jsonl`, `proxy-history.jsonl`, `retrieval-feedback.jsonl` et `trusted-filters.json`.
+   - Dans `tee/`, les archives de sortie brute que vous reconnaissez. Une archive achevée porte un nom de 64 caractères hexadécimaux minuscules suivis de `.log`. Une capture interrompue se nomme `partial-<pid>-<epoch>-<serial>.log`, avec 32 caractères hexadécimaux pour l’horodatage et 16 pour le numéro de série.
 
-Windows (PowerShell) : lancez `lm-resizer tee purge --all` et `lm-resizer config`,
-puis recopiez le `state_directory` affiché dans le chemin littéral ci-dessous.
-Vérifiez-le avant suppression ; `rm -rf` est une commande Bash.
-
-~~~powershell
-Get-Item -LiteralPath 'C:\replace-with-the-printed-state-directory'
-Remove-Item -LiteralPath 'C:\replace-with-the-printed-state-directory' -Recurse -Force
-~~~
+   Sous Windows, indiquez chaque fichier confirmé à `Remove-Item -LiteralPath`. Sous Unix, indiquez chaque fichier confirmé à `rm --`. Laissez en place les fichiers étrangers au produit, les liens symboliques et les dossiers qui contiennent encore des fichiers.
 
 4. Le binaire : `cargo uninstall` comme indiqué dans « Compiler depuis les sources », ou supprimez `~/.local/bin/lm-resizer`.
 

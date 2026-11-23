@@ -19,6 +19,15 @@ Windows:
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-release.ps1
 ```
 
+Some tests drive real command-line tools through `lm-resizer exec`. When one of
+them is missing from `PATH`, its test passes without running and prints a
+`[SKIP] …` line in the `cargo test` output.
+Install ripgrep (`rg`) to run the search test as well: it is often absent on
+Windows.
+
+The shell release scripts read binaries from Cargo's effective target directory,
+including `CARGO_TARGET_DIR` and Cargo configuration (`scripts/cargo-target-dir.sh` prints it).
+
 For release packaging changes, also run:
 
 ```bash
