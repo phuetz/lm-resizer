@@ -41,7 +41,7 @@ if [ -n "${LM_RESIZER_BINARY:-}" ]; then
   bin="$LM_RESIZER_BINARY"
 else
   node "$root/scripts/build-release-artifact.cjs" native
-  bin="$root/target/release/lm-resizer"
+  bin="$("$root/scripts/cargo-target-dir.sh")/release/lm-resizer"
 fi
 if [ ! -x "$bin" ]; then
   printf >&2 '%s\n' "release binary not found: $bin"
