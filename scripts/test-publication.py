@@ -42,6 +42,23 @@ class Privacy(unittest.TestCase):
             (root / ('mini' + 'star.txt')).write_text('ordinary content')
             self.assertGreater(privacy.scan(root)[0]['findings'], 0)
 
+    def test_source_export_ignores_nested_python_caches(self):
+        # Field test of 2026-11-23 (G3): a first check-release.sh run leaves
+        # scripts/__pycache__/*.pyc, which embed the builder's paths; the second
+        # run on the same source export then always failed.
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            leaked = ('/h' + 'ome/sample/src').encode()
+            for cache in ['__pycache__', 'scripts/__pycache__', 'bench/public-checks/__pycache__',
+                          'scripts/.pytest_cache']:
+                (root / cache).mkdir(parents=True)
+                (root / cache / 'module.cpython-312.pyc').write_bytes(b'\x00' + leaked)
+            (root / 'scripts/tool.py').write_text('print("ok")\n')
+            self.assertEqual(privacy.scan(root, source=True)[0]['findings'], 0)
+            # Only generated caches are skipped: a nested source file is still scanned.
+            (root / 'scripts/notes.txt').write_bytes(leaked)
+            self.assertGreater(privacy.scan(root, source=True)[0]['findings'], 0)
+
     def test_notice_hash_does_not_hide_private_path(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

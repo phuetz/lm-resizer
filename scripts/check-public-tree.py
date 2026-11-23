@@ -69,8 +69,12 @@ def scan(root, source=False):
         paths = sorted(root.rglob('*'))
         if source:
             # A source export has no Git metadata; exclude only generated output.
-            paths = [p for p in paths if p.relative_to(root).parts[0] not in
-                     {'.git', 'target', 'dist', '_qa', '.codeexplorer', '__pycache__'}]
+            # Python caches appear at any depth (scripts/__pycache__ after a first
+            # check-release.sh run): match them on every path part, not only the first.
+            paths = [p for p in paths
+                     if p.relative_to(root).parts[0] not in
+                     {'.git', 'target', 'dist', '_qa', '.codeexplorer'}
+                     and not {'__pycache__', '.pytest_cache'} & set(p.relative_to(root).parts)]
     files = [p for p in paths if p.is_file()]
     if not files:
         raise ValueError('source export is empty')
