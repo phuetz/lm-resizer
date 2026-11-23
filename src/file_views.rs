@@ -16,7 +16,12 @@ fn grouped_page(mut records: Vec<Record<'_>>, search: bool) -> String {
     records.sort_by_key(|record| record.group);
     let groups: Vec<_> = records.chunk_by(|a, b| a.group == b.group).collect();
     let mut fragments = vec![if search {
-        format!("{} matches in {}F:\n\n", records.len(), groups.len())
+        format!(
+            "{} matching line{} in {}F:\n\n",
+            records.len(),
+            if records.len() == 1 { "" } else { "s" },
+            groups.len()
+        )
     } else {
         format!("{} files in {} dirs:\n\n", records.len(), groups.len())
     }];
@@ -37,7 +42,7 @@ fn grouped_page(mut records: Vec<Record<'_>>, search: bool) -> String {
             (0, false) => {}
             (0, true) => fragments.push("\n".into()),
             (n, false) => fragments.push(format!("  +{n}\n")),
-            (n, true) => fragments.push(format!("  +{n} matches omitted\n\n")),
+            (n, true) => fragments.push(format!("  +{n} lines omitted\n\n")),
         }
     }
     if groups.len() > limit {
@@ -231,7 +236,7 @@ mod tests {
             .map(|n| format!("source.rs:{n}:error_{n}()\n"))
             .collect::<String>();
         let view = search(&raw);
-        assert!(view.starts_with("20 matches in 1F:\n"));
+        assert!(view.starts_with("20 matching lines in 1F:\n"));
         assert!(view.contains("179: error_179()"));
         assert!(view.contains("+10"));
     }
@@ -269,7 +274,7 @@ mod tests {
         let raw = "a.rs:179:match\n\n[stderr]\ngrep: a.bin: binary file matches\n";
         assert_eq!(
             search(raw),
-            "1 matches in 1F:\n\n[file] a.rs (1):\n   179: match\n\n"
+            "1 matching line in 1F:\n\n[file] a.rs (1):\n   179: match\n\n"
         );
         let error = "a.rs:179:match\n\n[stderr]\ngrep: secret: Permission denied\n";
         assert_eq!(search(error), error);
@@ -315,6 +320,6 @@ mod user_finish_regressions {
             .map(|n| format!("src/example.rs:{n}:needle\n"))
             .collect::<String>();
         let view = super::search(&raw);
-        assert!(view.contains("+10 matches omitted"), "{view}");
+        assert!(view.contains("+10 lines omitted"), "{view}");
     }
 }
