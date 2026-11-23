@@ -6216,7 +6216,7 @@ fn tee_raw_bytes_if_useful(raw: &[u8], output: &str) -> Result<Option<String>> {
 }
 
 fn archive_raw_bytes(raw: &[u8]) -> Result<Option<String>> {
-    if std::env::var("LM_RESIZER_TEE").ok().as_deref() == Some("0") {
+    if raw.is_empty() || std::env::var("LM_RESIZER_TEE").ok().as_deref() == Some("0") {
         return Ok(None);
     }
     let Ok(state_dir) = default_state_dir() else {
@@ -10014,7 +10014,19 @@ fn run_doctor(json_output: bool, store: Option<PathBuf>) -> Result<()> {
 }
 
 fn check_client(name: &str, command: &str, args: &[&str]) -> ClientCheck {
-    let resolved = resolve_command_path(command).unwrap_or_else(|| PathBuf::from(command));
+    let found = resolve_command_path(command);
+    if found.is_none() {
+        return ClientCheck {
+            name: name.to_string(),
+            command: command.to_string(),
+            available: false,
+            version: None,
+            error: Some(format!(
+                "not found; install {name} or add {command} to PATH"
+            )),
+        };
+    }
+    let resolved = found.unwrap_or_else(|| PathBuf::from(command));
     let output = Command::new(&resolved).args(args).output().or_else(|err| {
         if cfg!(windows) {
             let mut cmd_args = vec!["/C", command];

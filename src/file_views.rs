@@ -37,7 +37,7 @@ fn grouped_page(mut records: Vec<Record<'_>>, search: bool) -> String {
             (0, false) => {}
             (0, true) => fragments.push("\n".into()),
             (n, false) => fragments.push(format!("  +{n}\n")),
-            (n, true) => fragments.push(format!("  +{n}\n\n")),
+            (n, true) => fragments.push(format!("  +{n} matches omitted\n\n")),
         }
     }
     if groups.len() > limit {
@@ -304,5 +304,17 @@ mod tests {
     fn recursive_ls_keeps_section_paths_and_errors() {
         let raw = ".:\nfile\n\n./sub:\nfile\nls: forbidden\n";
         assert_eq!(listing(&["ls".into(), "-R".into()], raw), raw);
+    }
+}
+
+#[cfg(test)]
+mod user_finish_regressions {
+    #[test]
+    fn search_counts_omitted_matches_explicitly() {
+        let raw = (1..=20)
+            .map(|n| format!("src/example.rs:{n}:needle\n"))
+            .collect::<String>();
+        let view = super::search(&raw);
+        assert!(view.contains("+10 matches omitted"), "{view}");
     }
 }
