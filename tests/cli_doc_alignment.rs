@@ -333,6 +333,14 @@ fn regression_line_counts_exec_tee_roundtrip() {
         let list = run(dir.path(), &["tee", "list", "--json"], None);
         let report: serde_json::Value = serde_json::from_slice(&list.stdout).unwrap();
         let files = report["files"].as_array().unwrap();
+        if text.is_empty() {
+            assert!(out.stdout.is_empty());
+            assert!(
+                files.is_empty(),
+                "empty output must not be archived: {report}"
+            );
+            continue;
+        }
         assert!(
             files.iter().any(|file| {
                 let recovered = run(
