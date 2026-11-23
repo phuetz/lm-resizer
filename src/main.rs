@@ -2784,22 +2784,65 @@ fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 fn default_store_path() -> Result<PathBuf> {
-    if let Ok(path) = std::env::var("LM_RESIZER_STORE") {
-        return Ok(PathBuf::from(path));
+    if let Some(path) = env_path("LM_RESIZER_STORE") {
+        return Ok(path);
     }
     Ok(default_state_dir()?.join("ccr.sqlite3"))
 }
 
+/// Chemin lu dans une variable d'environnement ; `None` si elle est absente ou vide. Une variable
+/// vide, fréquente dans un script ou une CI, valait avant `PathBuf::from("")`, c'est-à-dire le
+/// dossier courant : l'état se dispersait dans chaque dossier de travail (essai du 23/11/2026, G7).
+fn env_path(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Ce que lm-resizer écrit dans son dossier d'état : leur présence signale un ancien dossier
+/// `~/lm-resizer` à continuer d'utiliser.
+const LEGACY_STATE_ENTRIES: [&str; 7] = [
+    "ccr.sqlite3",
+    "exec-history.jsonl",
+    "tee",
+    "hook-audit.jsonl",
+    "trusted-filters.json",
+    "retrieval-feedback.jsonl",
+    "proxy-history.jsonl",
+];
+
+/// Dossier d'état : `LM_RESIZER_STATE_DIR`, sinon `%LOCALAPPDATA%\lm-resizer` (Windows), sinon
+/// `$XDG_STATE_HOME/lm-resizer` (absolu seulement, comme le veut XDG), sinon
+/// `~/.local/state/lm-resizer`. Jusqu'à la 0.2.7, ce dernier cas était `~/lm-resizer`, le dossier
+/// même que crée `git clone` lancé depuis HOME : l'état s'écrivait dans le clone et
+/// `rm -rf ~/lm-resizer` effaçait le clone (G1). Un `~/lm-resizer` qui contient déjà de l'état et
+/// n'est pas un dépôt reste utilisé, pour ne rien perdre ni déplacer.
 fn default_state_dir() -> Result<PathBuf> {
-    if let Ok(path) = std::env::var("LM_RESIZER_STATE_DIR") {
-        return Ok(PathBuf::from(path));
+    if let Some(path) = env_path("LM_RESIZER_STATE_DIR") {
+        return Ok(path);
     }
-    let base = std::env::var("LOCALAPPDATA")
-        .or_else(|_| std::env::var("XDG_STATE_HOME"))
-        .or_else(|_| std::env::var("HOME"))
-        .or_else(|_| std::env::var("USERPROFILE"))
+    if let Some(base) = env_path("LOCALAPPDATA") {
+        return Ok(base.join("lm-resizer"));
+    }
+    if let Some(base) = env_path("XDG_STATE_HOME").filter(|path| path.is_absolute()) {
+        return Ok(base.join("lm-resizer"));
+    }
+    let home = env_path("HOME")
+        .or_else(|| env_path("USERPROFILE"))
         .context("could not determine a home/state directory")?;
-    Ok(PathBuf::from(base).join("lm-resizer"))
+    let legacy = home.join("lm-resizer");
+    if is_legacy_state_dir(&legacy) {
+        return Ok(legacy);
+    }
+    Ok(home.join(".local").join("state").join("lm-resizer"))
+}
+
+/// Vrai si `dir` porte l'état d'une version antérieure et n'est pas un dépôt ni un arbre source.
+fn is_legacy_state_dir(dir: &Path) -> bool {
+    let present = |name: &str| dir.join(name).symlink_metadata().is_ok();
+    !present(".git")
+        && !present("Cargo.toml")
+        && LEGACY_STATE_ENTRIES.iter().any(|name| present(name))
 }
 
 fn open_store(path: Option<PathBuf>) -> Result<Box<dyn CcrStore>> {
