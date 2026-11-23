@@ -21,10 +21,32 @@ function scanText(label, bytes, hits) {
 }
 
 function trackedOutsideBench(root) {
-  const listing = spawnSync('git', ['-c', 'core.fsmonitor=false', 'ls-files', '-z'], { cwd: root, maxBuffer: 64 << 20 });
-  if (listing.status !== 0) throw new Error(`git ls-files: ${listing.stderr}`);
+  // A source export has no index of its own. Never use an ancestor's Git
+  // index: walk the export instead, excluding generated trees.
+  const top = spawnSync('git', ['rev-parse', '--show-toplevel'], { cwd: root, encoding: 'utf8' });
+  const sameRoot = top.status === 0 &&
+    fs.realpathSync(top.stdout.trim()).toLowerCase() === fs.realpathSync(root).toLowerCase();
+  let names;
+  if (sameRoot) {
+    const listing = spawnSync('git', ['-c', 'core.fsmonitor=false', 'ls-files', '-z'], { cwd: root, maxBuffer: 64 << 20 });
+    if (listing.status !== 0) throw new Error(`git ls-files: ${listing.stderr}`);
+    names = listing.stdout.toString('utf8').split('\0').filter(Boolean);
+  } else {
+    const excluded = new Set(['.git', 'target', 'dist', 'node_modules', '_qa', '__pycache__', '.pytest_cache']);
+    names = [];
+    function walk(dir, prefix = '') {
+      for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+        const name = prefix ? `${prefix}/${entry.name}` : entry.name;
+        if (entry.isDirectory()) {
+          if (!excluded.has(entry.name) && name !== 'bench') walk(path.join(dir, entry.name), name);
+        } else if (entry.isFile()) names.push(name);
+      }
+    }
+    walk(root);
+    names.sort();
+  }
   const hits = [];
-  for (const name of listing.stdout.toString('utf8').split('\0').filter(Boolean)) {
+  for (const name of names) {
     if (name.startsWith('bench/')) continue;
     if (NAME.test(name)) hits.push(`${name}: file name`);
     const file = path.join(root, name);
