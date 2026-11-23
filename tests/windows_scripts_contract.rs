@@ -236,6 +236,14 @@ exit $LASTEXITCODE
             .expect("copy signing script into fake release root");
         fs::write(fake_scripts.join("generate-checksums.ps1"), checksums)
             .expect("copy checksum script into fake release root");
+        // This test builds an isolated synthetic release root, not a Cargo
+        // workspace. Stub only target discovery; the real helper is covered
+        // by the release-script regressions and the full Windows run.
+        fs::write(
+            fake_scripts.join("cargo-target-dir.ps1"),
+            "function Get-CargoTargetDirectory { param($Root) Join-Path $Root 'target' }\n",
+        )
+        .expect("write fake cargo target resolver");
         fs::write(
             fake_scripts.join("fake-sign.ps1"),
             r#"$target = $args[$args.Count - 1]
