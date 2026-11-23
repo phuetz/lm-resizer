@@ -49,6 +49,12 @@ for (const file of ['README.md', 'README.fr.md']) {
   assert.match(doc, /lm-resizer 0\.2\.7/);
   assert.match(doc, /\[raw: [a-f0-9]{12}\]/);
   assert.match(doc, /\.log/);
+  const uninstall = doc.split(/^## (?:Uninstall|Désinstaller|Désinstallation)\s*$/m)[1]?.split(/^## /m)[0];
+  assert.ok(uninstall, `${file}: missing uninstall instructions`);
+  assert.doesNotMatch(uninstall, /rm -rf|Remove-Item[^\r\n]*-Recurse|tee purge --all/,
+    `${file}: uninstall must leave unrelated files in a shared state directory alone`);
+  assert.match(uninstall, /ccr\.sqlite3-wal/);
+  assert.match(uninstall, /exec-history\.jsonl/);
   for (const m of doc.matchAll(/(?:```|~~~)(?:bash|sh)\r?\n([\s\S]*?)(?:```|~~~)/g)) {
     if (process.platform !== 'win32') {
       // A file avoids a synchronous stdin pipe hanging on restricted hosts.

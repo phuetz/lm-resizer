@@ -129,6 +129,79 @@ fn an_existing_legacy_state_directory_keeps_being_used() {
     assert_eq!(stats["exec_history"]["commands"], 1, "{stats}");
 }
 
+#[test]
+fn a_legacy_candidate_with_only_unrelated_entries_is_left_alone() {
+    let home = tempfile::tempdir().unwrap();
+    let legacy = home.path().join("lm-resizer");
+    let tee = legacy.join("tee");
+    std::fs::create_dir_all(&tee).unwrap();
+    std::fs::write(legacy.join("notes.txt"), "personal notes").unwrap();
+    std::fs::write(tee.join("notice.txt"), "personal notice").unwrap();
+    std::fs::write(tee.join("application.log"), "other tool output").unwrap();
+    std::fs::create_dir(legacy.join("exec-history.jsonl")).unwrap();
+
+    exec_once(home.path(), home.path(), &[]);
+
+    assert_eq!(
+        state_directory(home.path(), home.path(), &[]),
+        home.path().join(".local").join("state").join("lm-resizer")
+    );
+    assert!(!legacy.join("ccr.sqlite3").exists());
+    assert_eq!(std::fs::read_dir(&tee).unwrap().count(), 2);
+    assert_eq!(
+        std::fs::read_to_string(legacy.join("notes.txt")).unwrap(),
+        "personal notes"
+    );
+}
+
+#[test]
+fn a_legacy_directory_with_only_a_tee_archive_is_still_recognized() {
+    let home = tempfile::tempdir().unwrap();
+    let legacy = home.path().join("lm-resizer");
+    cli(
+        home.path(),
+        home.path(),
+        &[
+            ("LM_RESIZER_STATE_DIR", legacy.to_str().unwrap()),
+            ("LM_RESIZER_TRACKING", "0"),
+        ],
+        &["exec", "--", env!("CARGO_BIN_EXE_lm-resizer"), "--version"],
+    );
+    // Exec may also initialize the CCR store. Leave only the genuine tee archive.
+    for entry in std::fs::read_dir(&legacy).unwrap() {
+        let entry = entry.unwrap();
+        if entry.file_type().unwrap().is_file() {
+            std::fs::remove_file(entry.path()).unwrap();
+        }
+    }
+    assert_eq!(state_entries_in(&legacy), ["tee"]);
+    assert_eq!(state_directory(home.path(), home.path(), &[]), legacy);
+}
+
+#[cfg(unix)]
+#[test]
+fn config_reports_the_exact_bytes_of_a_non_utf8_state_directory() {
+    use std::ffi::OsStr;
+    use std::os::unix::ffi::OsStrExt;
+
+    let home = tempfile::tempdir().unwrap();
+    let state = home.path().join(OsStr::from_bytes(b"state-\xff"));
+    let output = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
+        .arg("config")
+        .env("LM_RESIZER_STATE_DIR", &state)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "config: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let config: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(config["state_directory"], state.to_string_lossy().as_ref());
+    let exact: Vec<u8> = serde_json::from_value(config["state_directory_bytes"].clone()).unwrap();
+    assert_eq!(exact, state.as_os_str().as_bytes());
+}
+
 /// Critère 3 du lot : `LM_RESIZER_STATE_DIR=` (vide) ne vaut pas le dossier courant.
 #[test]
 fn an_empty_state_variable_writes_nothing_in_the_current_directory() {

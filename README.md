@@ -199,24 +199,15 @@ lm-resizer uninstall --client all --scope all --project-dir .
 
    `--scope all` covers the project and the global configurations (`project` or `global` alone also work). This removes only the `lm-resizer` entry from `.mcp.json` and `.cursor/mcp.json` (key `mcpServers`), from `.vscode/mcp.json` (key `servers`) and the `[mcp_servers.lm_resizer]` table of `~/.codex/config.toml` (Codex uses the global scope); other servers stay, and JSON files and `~/.codex/config.toml` remain even when empty because their origin is unknown. Codex global configuration is untouched by `--scope project`.
 
-3. Recorded data. Raw-output archives, command history and the CCR database live in the state directory, printed as `state_directory` by `lm-resizer config`. It is `LM_RESIZER_STATE_DIR` when that variable is set; otherwise `%LOCALAPPDATA%\lm-resizer` on Windows, `$XDG_STATE_HOME/lm-resizer` when `XDG_STATE_HOME` is an absolute path, else `~/.local/state/lm-resizer`. An empty variable counts as unset. Earlier versions used `~/lm-resizer` instead of `~/.local/state/lm-resizer`: a `~/lm-resizer` that already holds their state, and is neither a Git checkout nor a source tree, stays in use (move it to `~/.local/state/lm-resizer` to switch). Delete the archives, check the directory, then remove it:
+3. Recorded data. Run `lm-resizer config` to find `state_directory`. An explicit `LM_RESIZER_STATE_DIR` takes precedence, followed by `%LOCALAPPDATA%\lm-resizer` on Windows, an absolute `$XDG_STATE_HOME/lm-resizer`, and `~/.local/state/lm-resizer`. Empty variables count as unset. Earlier releases used `~/lm-resizer`. That location remains in use when it contains recognized state outside a Git checkout or source tree.
 
-~~~bash
-lm-resizer tee purge --all
-lm-resizer config
-rm -rf "$HOME/.local/state/lm-resizer"
-~~~
+   Close any running LM Resizer processes and inspect the reported directory. Delete individual files you recognize as LM Resizer data:
 
-The last line removes the default directory only. If `lm-resizer config` prints another `state_directory`, for example `~/lm-resizer` kept from an earlier version, list it first (`ls -a`: no `.git`, no `Cargo.toml`), then remove exactly that path, never its parent (`XDG_STATE_HOME` or `LOCALAPPDATA` hold other programs' data). If `LM_RESIZER_STORE` is set, the CCR database is that file: remove it too.
+   - `ccr.sqlite3` and its SQLite sidecars, `ccr.sqlite3-wal`, `ccr.sqlite3-shm` and `ccr.sqlite3-journal`. If `LM_RESIZER_STORE` is set, check that path and its sidecars too.
+   - `exec-history.jsonl`, `hook-audit.jsonl`, `proxy-history.jsonl`, `retrieval-feedback.jsonl` and `trusted-filters.json`.
+   - In `tee/`, the raw-output archives you recognize. Their names have 64 lowercase hexadecimal digits followed by `.log`.
 
-Windows (PowerShell): run `lm-resizer tee purge --all` and `lm-resizer config`,
-then copy the printed `state_directory` into the literal path below. Check it
-before removing it; `rm -rf` is a Bash command.
-
-~~~powershell
-Get-Item -LiteralPath 'C:\replace-with-the-printed-state-directory'
-Remove-Item -LiteralPath 'C:\replace-with-the-printed-state-directory' -Recurse -Force
-~~~
+   On Windows, pass each confirmed file path separately to `Remove-Item -LiteralPath`. On Unix, pass each confirmed file path separately to `rm --`. Leave unrelated files, symbolic links, and any directory that still contains files in place.
 
 4. The binary: `cargo uninstall` as shown in "Install from source", or delete `~/.local/bin/lm-resizer`.
 

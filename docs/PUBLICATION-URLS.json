@@ -663,7 +663,7 @@
     },
     {
       "file": "scripts/test-source-install-docs.cjs",
-      "line": 79,
+      "line": 85,
       "kind": "verification_pattern",
       "text": "  for (const m of doc.matchAll(/phuetz\\/lm-resizer\\/v([0-9.]+)\\//g)) {"
     },

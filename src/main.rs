@@ -1689,13 +1689,24 @@ async fn run(cli: Cli) -> Result<()> {
             );
         }
         Commands::Config {} => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&json!({
-                    "state_directory": default_state_dir()?, "tee": std::env::var("LM_RESIZER_TEE").unwrap_or_else(|_|"1".into()),
-                    "capture": "native ordered; separate for stream and raw-on-failure", "tokenizer": "o200k_base"
-                }))?
-            );
+            let state_dir = default_state_dir()?;
+            let config = json!({
+                "state_directory": state_dir.to_string_lossy(),
+                "tee": std::env::var("LM_RESIZER_TEE").unwrap_or_else(|_| "1".into()),
+                "capture": "native ordered; separate for stream and raw-on-failure",
+                "tokenizer": "o200k_base"
+            });
+            #[cfg(unix)]
+            let config = {
+                use std::os::unix::ffi::OsStrExt;
+
+                let mut config = config;
+                if state_dir.to_str().is_none() {
+                    config["state_directory_bytes"] = json!(state_dir.as_os_str().as_bytes());
+                }
+                config
+            };
+            println!("{}", serde_json::to_string_pretty(&config)?);
         }
         Commands::Format { tool, args } => {
             let mut command = vec![tool.clone()];
@@ -2799,12 +2810,10 @@ fn env_path(name: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
-/// Ce que lm-resizer écrit dans son dossier d'état : leur présence signale un ancien dossier
-/// `~/lm-resizer` à continuer d'utiliser.
-const LEGACY_STATE_ENTRIES: [&str; 7] = [
+/// Fichiers que lm-resizer écrit à la racine de son dossier d'état.
+const LEGACY_STATE_FILES: [&str; 6] = [
     "ccr.sqlite3",
     "exec-history.jsonl",
-    "tee",
     "hook-audit.jsonl",
     "trusted-filters.json",
     "retrieval-feedback.jsonl",
@@ -2840,9 +2849,43 @@ fn default_state_dir() -> Result<PathBuf> {
 /// Vrai si `dir` porte l'état d'une version antérieure et n'est pas un dépôt ni un arbre source.
 fn is_legacy_state_dir(dir: &Path) -> bool {
     let present = |name: &str| dir.join(name).symlink_metadata().is_ok();
-    !present(".git")
-        && !present("Cargo.toml")
-        && LEGACY_STATE_ENTRIES.iter().any(|name| present(name))
+    if present(".git") || present("Cargo.toml") {
+        return false;
+    }
+    if LEGACY_STATE_FILES.iter().any(|name| {
+        dir.join(name)
+            .symlink_metadata()
+            .is_ok_and(|metadata| metadata.is_file())
+    }) {
+        return true;
+    }
+
+    // Un ancien état peut ne contenir que des archives. Le dossier tee lui-même
+    // est un nom générique, seuls les fichiers <sha256>.log signalent cet usage.
+    let tee = dir.join("tee");
+    if !tee
+        .symlink_metadata()
+        .is_ok_and(|metadata| metadata.is_dir())
+    {
+        return false;
+    }
+    std::fs::read_dir(tee).is_ok_and(|mut entries| {
+        entries.any(|entry| {
+            let Ok(entry) = entry else {
+                return false;
+            };
+            let name = entry.file_name();
+            name.to_str()
+                .and_then(|name| name.strip_suffix(".log"))
+                .is_some_and(|digest| {
+                    digest.len() == 64
+                        && digest
+                            .bytes()
+                            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+                })
+                && entry.file_type().is_ok_and(|file_type| file_type.is_file())
+        })
+    })
 }
 
 fn open_store(path: Option<PathBuf>) -> Result<Box<dyn CcrStore>> {
