@@ -199,13 +199,13 @@ lm-resizer uninstall --client all --scope all --project-dir .
 
    `--scope all` covers the project and the global configurations (`project` or `global` alone also work). This removes only the `lm-resizer` entry from `.mcp.json` and `.cursor/mcp.json` (key `mcpServers`), from `.vscode/mcp.json` (key `servers`) and the `[mcp_servers.lm_resizer]` table of `~/.codex/config.toml` (Codex uses the global scope); other servers stay, and JSON files and `~/.codex/config.toml` remain even when empty because their origin is unknown. Codex global configuration is untouched by `--scope project`.
 
-3. Recorded data. Run `lm-resizer config` to find `state_directory`. An explicit `LM_RESIZER_STATE_DIR` takes precedence, followed by `%LOCALAPPDATA%\lm-resizer` on Windows, an absolute `$XDG_STATE_HOME/lm-resizer`, and `~/.local/state/lm-resizer`. Empty variables count as unset. Earlier releases used `~/lm-resizer`. That location remains in use when it contains recognized state outside a Git checkout or source tree.
+3. Recorded data. Run `lm-resizer config` to find `state_directory`. An explicit `LM_RESIZER_STATE_DIR` takes precedence, followed by `%LOCALAPPDATA%\lm-resizer` on Windows, `$XDG_STATE_HOME/lm-resizer` when `XDG_STATE_HOME` is absolute, and `~/.local/state/lm-resizer`. Empty variables count as unset. Earlier releases used `~/lm-resizer`. That location remains in use when it contains recognized state outside a Git checkout or source tree.
 
    Close any running LM Resizer processes and inspect the reported directory. Delete individual files you recognize as LM Resizer data:
 
    - `ccr.sqlite3` and its SQLite sidecars, `ccr.sqlite3-wal`, `ccr.sqlite3-shm` and `ccr.sqlite3-journal`. If `LM_RESIZER_STORE` is set, check that path and its sidecars too.
    - `exec-history.jsonl`, `hook-audit.jsonl`, `proxy-history.jsonl`, `retrieval-feedback.jsonl` and `trusted-filters.json`.
-   - In `tee/`, the raw-output archives you recognize. A completed archive has 64 lowercase hexadecimal digits followed by `.log`. An interrupted capture uses `partial-<pid>-<32 hexadecimal digits>-<16 hexadecimal digits>.log`.
+   - In `tee/`, the raw-output archives you recognize. A completed archive has 64 lowercase hexadecimal digits followed by `.log`. An interrupted capture uses `partial-<pid>-<epoch>-<serial>.log`, with 32 hexadecimal digits for the epoch and 16 for the serial.
 
    On Windows, pass each confirmed file path separately to `Remove-Item -LiteralPath`. On Unix, pass each confirmed file path separately to `rm --`. Leave unrelated files, symbolic links, and any directory that still contains files in place.
 

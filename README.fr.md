@@ -211,7 +211,7 @@ lm-resizer uninstall --client all --scope all --project-dir .
 
    - `ccr.sqlite3` et ses fichiers SQLite associés, `ccr.sqlite3-wal`, `ccr.sqlite3-shm` et `ccr.sqlite3-journal`. Si `LM_RESIZER_STORE` est défini, vérifiez aussi ce chemin et ses fichiers associés.
    - `exec-history.jsonl`, `hook-audit.jsonl`, `proxy-history.jsonl`, `retrieval-feedback.jsonl` et `trusted-filters.json`.
-   - Dans `tee/`, les archives de sortie brute que vous reconnaissez. Une archive achevée porte un nom de 64 caractères hexadécimaux minuscules suivis de `.log`. Une capture interrompue se nomme `partial-<pid>-<32 caractères hexadécimaux>-<16 caractères hexadécimaux>.log`.
+   - Dans `tee/`, les archives de sortie brute que vous reconnaissez. Une archive achevée porte un nom de 64 caractères hexadécimaux minuscules suivis de `.log`. Une capture interrompue se nomme `partial-<pid>-<epoch>-<serial>.log`, avec 32 caractères hexadécimaux pour l’horodatage et 16 pour le numéro de série.
 
    Sous Windows, indiquez chaque fichier confirmé à `Remove-Item -LiteralPath`. Sous Unix, indiquez chaque fichier confirmé à `rm --`. Laissez en place les fichiers étrangers au produit, les liens symboliques et les dossiers qui contiennent encore des fichiers.
 
