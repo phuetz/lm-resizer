@@ -6,7 +6,7 @@ import re
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
-EXCLUDED = {'.git', '.codeexplorer', '.omx', 'target', '_qa', 'node_modules', '__pycache__'}
+EXCLUDED = {'.git', '.codeexplorer', '.omx', 'target', 'dist', '_qa', 'node_modules', '__pycache__'}
 LINK = re.compile(r'!?\[[^\]]*\]\(([^)]+)\)|(?:href|src)=["\']([^"\']+)["\']', re.I)
 failures = []
 checked = 0

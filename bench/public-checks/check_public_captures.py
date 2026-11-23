@@ -24,7 +24,7 @@ def check_repository():
             cwd=ROOT, stderr=subprocess.DEVNULL,
         ).decode().split("\0")
     else:
-        excluded = {".git", "target", "_qa", ".codeexplorer", ".omx", "node_modules", "__pycache__"}
+        excluded = {".git", "target", "dist", "_qa", ".codeexplorer", ".omx", "node_modules", "__pycache__"}
         paths = []
         import os
         for directory, dirs, files in os.walk(ROOT, followlinks=False):

@@ -59,6 +59,26 @@ class Privacy(unittest.TestCase):
             (root / 'scripts/notes.txt').write_bytes(leaked)
             self.assertGreater(privacy.scan(root, source=True)[0]['findings'], 0)
 
+    def test_source_export_inventory_ignores_generated_dist(self):
+        # Field test of 2026-11-23: after a full check-release.sh run on a source
+        # export, dist/<package>/ holds copies of README.md and docs; the next
+        # run counted them and refused the tracked inventory as stale.
+        spec = importlib.util.spec_from_file_location(
+            'publication_urls', Path(__file__).with_name('publication-urls.py'))
+        urls = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(urls)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'Cargo.toml').write_text(
+                '[workspace.package]\nrepository = "https://github.com/example/demo"\n')
+            line = 'See https://github.com/example/demo/releases\n'
+            (root / 'README.md').write_text(line)
+            (root / 'dist/demo-1.0-linux/docs').mkdir(parents=True)
+            (root / 'dist/demo-1.0-linux/README.md').write_text(line)
+            (root / 'dist/demo-1.0-linux/docs/GUIDE.md').write_text(line)
+            files = [ref['file'] for ref in urls.generate(root)['references']]
+            self.assertEqual(files, ['Cargo.toml', 'README.md'])
+
     def test_notice_hash_does_not_hide_private_path(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
