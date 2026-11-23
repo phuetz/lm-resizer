@@ -59,6 +59,9 @@ Invoke-Checked "native release build" { node scripts/build-release-artifact.cjs 
 . (Join-Path $PSScriptRoot "cargo-target-dir.ps1")
 $targetDir = Get-CargoTargetDirectory $root
 $binary = Join-Path $targetDir "release/lm-resizer.exe"
+$built = Get-Item $binary
+$sha256 = (Get-FileHash -Algorithm SHA256 $binary).Hash
+Write-Host "Built release binary: $binary; SHA256=$sha256; LastWriteTimeUtc=$($built.LastWriteTimeUtc.ToString('o'))"
 $contract = Join-Path $targetDir "windows-contract.json"
 Invoke-Checked "native binary paths" { node scripts/check-binary-paths.cjs $binary }
 Invoke-Checked "native public surface" { python bench/public-checks/check_native_surface.py $binary }
