@@ -1,6 +1,6 @@
 #!/usr/bin/env sh
-# The release chain must read the binaries Cargo has just built, wherever
-# CARGO_TARGET_DIR puts them (field test of 2026-11-23, G2).
+# The release chain must read the binaries Cargo has just built, including
+# when Cargo chooses its target directory from configuration (G2).
 set -eu
 
 root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
@@ -13,11 +13,13 @@ if [ "$got" != "$elsewhere" ]; then
   printf >&2 'cargo-target-dir.sh ignores CARGO_TARGET_DIR: got %s, expected %s\n' "$got" "$elsewhere"
   fail=1
 fi
+expected="$(cd "$root" && env -u CARGO_TARGET_DIR cargo metadata --format-version 1 --no-deps \
+  | python3 -c 'import json, sys; print(json.load(sys.stdin)["target_directory"])')"
 got="$(env -u CARGO_TARGET_DIR "$root/scripts/cargo-target-dir.sh")"
-case "$got" in
-  */target) ;;
-  *) printf >&2 'cargo-target-dir.sh default is not <workspace>/target: %s\n' "$got"; fail=1 ;;
-esac
+if [ "$got" != "$expected" ]; then
+  printf >&2 'cargo-target-dir.sh disagrees with Cargo: got %s, expected %s\n' "$got" "$expected"
+  fail=1
+fi
 
 # No release script may read a hard-coded target/ path.
 for script in check-release.sh package-release.sh smoke-proxy-preview.sh build-wasm.sh check-cli-reference.sh; do

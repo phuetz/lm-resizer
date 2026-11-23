@@ -25,8 +25,8 @@ them is missing from `PATH`, its test passes without running and prints a
 Install ripgrep (`rg`) to run the search test as well: it is often absent on
 Windows.
 
-The release scripts read binaries from Cargo's target directory, so
-`CARGO_TARGET_DIR` may point anywhere (`scripts/cargo-target-dir.sh` prints it).
+The shell release scripts read binaries from Cargo's effective target directory,
+including `CARGO_TARGET_DIR` and Cargo configuration (`scripts/cargo-target-dir.sh` prints it).
 
 For release packaging changes, also run:
 
