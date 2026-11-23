@@ -205,7 +205,7 @@ lm-resizer uninstall --client all --scope all --project-dir .
 
    - `ccr.sqlite3` and its SQLite sidecars, `ccr.sqlite3-wal`, `ccr.sqlite3-shm` and `ccr.sqlite3-journal`. If `LM_RESIZER_STORE` is set, check that path and its sidecars too.
    - `exec-history.jsonl`, `hook-audit.jsonl`, `proxy-history.jsonl`, `retrieval-feedback.jsonl` and `trusted-filters.json`.
-   - In `tee/`, the raw-output archives you recognize. Their names have 64 lowercase hexadecimal digits followed by `.log`.
+   - In `tee/`, the raw-output archives you recognize. A completed archive has 64 lowercase hexadecimal digits followed by `.log`. An interrupted capture uses `partial-<pid>-<32 hexadecimal digits>-<16 hexadecimal digits>.log`.
 
    On Windows, pass each confirmed file path separately to `Remove-Item -LiteralPath`. On Unix, pass each confirmed file path separately to `rm --`. Leave unrelated files, symbolic links, and any directory that still contains files in place.
 

@@ -178,6 +178,20 @@ fn a_legacy_directory_with_only_a_tee_archive_is_still_recognized() {
     assert_eq!(state_directory(home.path(), home.path(), &[]), legacy);
 }
 
+#[test]
+fn a_legacy_directory_with_only_an_interrupted_capture_is_still_recognized() {
+    let home = tempfile::tempdir().unwrap();
+    let legacy = home.path().join("lm-resizer");
+    let tee = legacy.join("tee");
+    std::fs::create_dir_all(&tee).unwrap();
+    let name = "partial-1-00000000000000000000000000000000-0000000000000000.log";
+    std::fs::write(tee.join(name), b"partial output").unwrap();
+
+    assert_eq!(state_directory(home.path(), home.path(), &[]), legacy);
+    let output = cli(home.path(), home.path(), &[], &["tee", "read", name]);
+    assert_eq!(output.stdout, b"partial output");
+}
+
 #[cfg(unix)]
 #[test]
 fn config_reports_the_exact_bytes_of_a_non_utf8_state_directory() {

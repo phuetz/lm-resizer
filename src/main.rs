@@ -2860,8 +2860,7 @@ fn is_legacy_state_dir(dir: &Path) -> bool {
         return true;
     }
 
-    // Un ancien état peut ne contenir que des archives. Le dossier tee lui-même
-    // est un nom générique, seuls les fichiers <sha256>.log signalent cet usage.
+    // Un ancien état peut ne contenir que des archives, y compris des captures interrompues.
     let tee = dir.join("tee");
     if !tee
         .symlink_metadata()
@@ -2874,15 +2873,10 @@ fn is_legacy_state_dir(dir: &Path) -> bool {
             let Ok(entry) = entry else {
                 return false;
             };
-            let name = entry.file_name();
-            name.to_str()
-                .and_then(|name| name.strip_suffix(".log"))
-                .is_some_and(|digest| {
-                    digest.len() == 64
-                        && digest
-                            .bytes()
-                            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
-                })
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(capture_interrupt::is_tee_archive_name)
                 && entry.file_type().is_ok_and(|file_type| file_type.is_file())
         })
     })
