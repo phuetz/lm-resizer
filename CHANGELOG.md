@@ -1,5 +1,31 @@
 # Changelog
 
+## [Unreleased] - field-test fixes of 2026-11-23
+
+Version number (0.2.8, or the 0.2.7 tag moved) is the maintainer's decision.
+
+### State directory
+- The default state directory is `~/.local/state/lm-resizer` on Linux and macOS
+  (`%LOCALAPPDATA%\lm-resizer` on Windows and `$XDG_STATE_HOME/lm-resizer` are
+  unchanged). The old default, `~/lm-resizer`, is the folder `git clone` creates
+  from HOME: state was written into the clone, and the documented
+  `rm -rf ~/lm-resizer` removed the clone. An existing `~/lm-resizer` that holds
+  earlier state and is neither a Git checkout nor a source tree stays in use.
+- Empty `LM_RESIZER_STATE_DIR`, `LM_RESIZER_STORE`, `LOCALAPPDATA`,
+  `XDG_STATE_HOME` and `HOME` count as unset, and a relative `XDG_STATE_HOME` is
+  ignored. An empty `LM_RESIZER_STATE_DIR` used to put the state in the current
+  directory, even for `stats`.
+
+### Release tooling and tests
+- `check-release.sh`, `package-release.sh`, `smoke-proxy-preview.sh`,
+  `build-wasm.sh` and `check-cli-reference.sh` read binaries from Cargo's target
+  directory (`CARGO_TARGET_DIR` included) instead of a hard-coded `target/`, which
+  let a stale binary be checked or packaged.
+- The source-export privacy scan skips Python caches at any depth, so a second
+  `check-release.sh` run on the same export no longer fails.
+- The ripgrep test is skipped with a `[SKIP]` message when `rg` is not on `PATH`
+  (common on Windows) instead of failing `cargo test --workspace`.
+
 ## [0.2.7] - unreleased, prepared 2026-11-06
 
 ### Output and recovery
