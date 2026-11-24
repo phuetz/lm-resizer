@@ -9,7 +9,9 @@ $package = $metadata.packages | Where-Object { $_.name -eq "lm-resizer" } | Sele
 if (-not $package) { throw "lm-resizer package metadata not found" }
 
 $version = $package.version
-$target = Join-Path $root "target\release\lm-resizer.exe"
+. (Join-Path $PSScriptRoot "cargo-target-dir.ps1")
+$targetDir = Get-CargoTargetDirectory $root
+$target = Join-Path $targetDir "release/lm-resizer.exe"
 node (Join-Path $PSScriptRoot "build-release-artifact.cjs") native
 if ($LASTEXITCODE -ne 0) { throw "native release build failed" }
 if (-not (Test-Path $target)) { throw "release binary not found: $target" }

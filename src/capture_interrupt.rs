@@ -127,6 +127,18 @@ impl DurableTee {
                 crate::warn_state_unwritable(&path);
             }
         }
+        // A complete silent command has no bytes to recover. Remove the
+        // incremental file instead of publishing the SHA-256 of an empty log.
+        // An incomplete capture is different: preserve its partial evidence.
+        if self.complete && raw.is_empty() {
+            if let Err(error) = std::fs::remove_file(&path) {
+                eprintln!(
+                    "lm-resizer: impossible de supprimer l'archive vide {} : {error}",
+                    path.display()
+                );
+            }
+            return None;
+        }
         if !self.complete {
             return path
                 .file_stem()

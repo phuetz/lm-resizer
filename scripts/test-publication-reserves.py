@@ -244,14 +244,26 @@ class MinorGuards(unittest.TestCase):
             with self.subTest(expression=expression):
                 module.require_permitted_license('fixture', expression)
 
+    def test_windows_scripts_use_cargo_target_directory(self):
+        for name in ['check-release.ps1', 'package-release.ps1',
+                     'smoke-proxy-preview.ps1', 'build-wasm.ps1',
+                     'sign-windows-release.ps1', 'local-package/build-windows.ps1']:
+            with self.subTest(script=name):
+                script = (ROOT / 'scripts' / name).read_text()
+                self.assertIn('Get-CargoTargetDirectory', script)
+                self.assertNotRegex(script, r'target[\\/]release[\\/]lm-resizer')
+        helper = (ROOT / 'scripts/cargo-target-dir.ps1').read_text()
+        self.assertIn('cargo metadata --format-version 1 --no-deps', helper)
+        self.assertIn('target_directory', helper)
+
     def test_windows_release_has_shared_controls(self):
         shell = (ROOT / 'scripts/check-release.sh').read_text()
         ps = (ROOT / 'scripts/check-release.ps1').read_text()
         import re
         shared = set(re.findall(r'(?:scripts|bench/public-checks)/[A-Za-z0-9_.-]+\.(?:cjs|py)', shell))
         self.assertFalse({s for s in shared if s not in ps})
-        for control in ['check-binary-paths.cjs target/release/lm-resizer.exe',
-                        'check_native_surface.py target/release/lm-resizer.exe',
+        for control in ['check-binary-paths.cjs $binary',
+                        'check_native_surface.py $binary',
                         'test-install-grok-skill.sh', 'check-readme-install.sh']:
             self.assertIn(control, ps)
 
