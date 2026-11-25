@@ -43,7 +43,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::ccr::CcrStore;
+use crate::ccr::{CcrStore, CcrWriteError};
 
 /// SQLite-backed CCR store.
 pub struct SqliteCcrStore {
@@ -62,7 +62,22 @@ impl SqliteCcrStore {
     /// fall back to the in-memory backend (`feedback_no_silent_fallbacks.md`).
     pub fn open(path: impl AsRef<Path>, default_ttl_seconds: u64) -> rusqlite::Result<Self> {
         let path_buf = path.as_ref().to_path_buf();
-        let conn = Connection::open(&path_buf)?;
+        // Jamais à travers un lien symbolique : un lien posé dans un dossier d'état ouvert en
+        // écriture ferait écrire la base (sorties brutes comprises) dans le fichier visé.
+        // SQLITE_OPEN_NOFOLLOW refuse un lien dans N'IMPORTE QUEL élément du chemin : le dossier
+        // parent est donc d'abord résolu (macOS : /var -> /private/var ; un HOME derrière un lien),
+        // et le refus ne porte plus que sur le fichier de la base lui-même.
+        let open_path = match (path_buf.parent(), path_buf.file_name()) {
+            (Some(parent), Some(name)) if !parent.as_os_str().is_empty() => {
+                std::fs::canonicalize(parent)
+                    .map_or_else(|_| path_buf.clone(), |dir| dir.join(name))
+            }
+            _ => path_buf.clone(),
+        };
+        let conn = Connection::open_with_flags(
+            &open_path,
+            rusqlite::OpenFlags::default() | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )?;
 
         // WAL gives us readers-don't-block-writers. `synchronous=NORMAL`
         // is the WAL-recommended setting (FULL is overkill for a CCR
@@ -124,11 +139,17 @@ impl SqliteCcrStore {
 
 impl CcrStore for SqliteCcrStore {
     fn put(&self, hash: &str, payload: &str) {
+        if let Err(err) = self.try_put(hash, payload) {
+            tracing::warn!(target = "ccr.sqlite", hash = %hash, error = %err, "ccr_sqlite_put_failed");
+        }
+    }
+
+    fn try_put(&self, hash: &str, payload: &str) -> Result<(), CcrWriteError> {
         let now = Self::now_unix_seconds();
         let conn = self.conn.lock().expect("ccr sqlite mutex poisoned");
         // Upsert by PK. ON CONFLICT REPLACE matches the in-memory
         // backend's idempotent re-store semantics.
-        let res = conn.execute(
+        conn.execute(
             "INSERT INTO ccr_entries (hash, original, created_at, ttl_seconds)
              VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(hash) DO UPDATE SET
@@ -141,21 +162,9 @@ impl CcrStore for SqliteCcrStore {
                 now as i64,
                 self.default_ttl_seconds as i64,
             ],
-        );
-        // Loud-failure rule: surface as a structured warning. Caller
-        // (the live-zone dispatcher) does not need a Result for the put
-        // path because the marker has already been embedded in the
-        // compressed block — a missed put degrades gracefully to "model
-        // can't retrieve original bytes for this hash". We log, we
-        // don't panic, so the proxy keeps serving traffic.
-        if let Err(err) = res {
-            tracing::warn!(
-                target = "ccr.sqlite",
-                hash = %hash,
-                error = %err,
-                "ccr_sqlite_put_failed"
-            );
-        }
+        )
+        .map_err(|err| CcrWriteError(err.to_string()))?;
+        Ok(())
     }
 
     fn get(&self, hash: &str) -> Option<String> {

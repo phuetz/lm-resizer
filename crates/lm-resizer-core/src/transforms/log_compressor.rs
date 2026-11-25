@@ -619,7 +619,9 @@ impl LogCompressor {
         store: Option<&dyn CcrStore>,
     ) -> (LogCompressionResult, LogCompressorStats) {
         let mut stats = LogCompressorStats::default();
-        let lines: Vec<&str> = content.split('\n').collect();
+        // A final terminator ends the last line; it does not add an empty one.
+        // `lines` also handles CRLF and returns zero lines for empty input.
+        let lines: Vec<&str> = content.lines().collect();
         let original_line_count = lines.len();
 
         if original_line_count < self.config.min_lines_for_ccr {
@@ -656,7 +658,24 @@ impl LogCompressor {
                 stats.ccr_skip_reason = Some("compression ratio too high");
             } else if let Some(store) = store {
                 let key = md5_hex_24(content);
-                store.put(&key, content);
+                if store.try_put(&key, content).is_err()
+                    || store.get(&key).as_deref() != Some(content)
+                {
+                    stats.ccr_skip_reason = Some("CCR storage failed");
+                    return (
+                        LogCompressionResult {
+                            compressed: content.to_string(),
+                            original: content.to_string(),
+                            original_line_count,
+                            compressed_line_count: original_line_count,
+                            format_detected: format,
+                            compression_ratio: 1.0,
+                            cache_key: None,
+                            stats: BTreeMap::new(),
+                        },
+                        stats,
+                    );
+                }
                 let marker = format!(
                     "\n[{} lines compressed to {}. Retrieve more: hash={}]",
                     original_line_count,
@@ -1050,6 +1069,45 @@ mod tests {
     }
 
     #[test]
+    fn regression_line_counts_empty_and_terminators() {
+        for (input, expected) in [
+            ("", 0),
+            ("INFO one", 1),
+            ("INFO one\n", 1),
+            ("INFO one\r\n", 1),
+            ("\n", 1),
+            ("INFO one\n\n", 2),
+        ] {
+            let (result, _) = cmp().compress(input, 0.0);
+            assert_eq!(result.original_line_count, expected, "input={input:?}");
+            assert_eq!(result.compressed_line_count, expected);
+            assert_eq!(result.compressed, input);
+        }
+    }
+
+    #[test]
+    fn regression_line_counts_offload_200() {
+        for ending in ["", "\n", "\r\n"] {
+            let separator = if ending == "\r\n" { ending } else { "\n" };
+            let input =
+                vec!["INFO routine task completed successfully"; 200].join(separator) + ending;
+            let store = InMemoryCcrStore::new();
+            let (result, _) = cmp().compress_with_store(&input, 0.0, Some(&store));
+            assert_eq!(result.original_line_count, 200, "ending={ending:?}");
+            assert!(
+                result.compressed.contains("[200 lines omitted: 200 INFO]"),
+                "{}",
+                result.compressed
+            );
+            assert!(result.compressed.contains("[200 lines compressed to 0."));
+            assert_eq!(
+                store.get(result.cache_key.as_ref().unwrap()).as_deref(),
+                Some(input.as_str())
+            );
+        }
+    }
+
+    #[test]
     fn detects_pytest_format() {
         let c = cmp();
         let lines = [
@@ -1210,6 +1268,33 @@ mod tests {
         // Below min_lines_for_ccr (50) → verbatim.
         assert_eq!(result.compressed, "a\nb\nc");
         assert_eq!(result.compression_ratio, 1.0);
+    }
+
+    #[test]
+    fn failed_ccr_write_keeps_original_log() {
+        struct FailedStore;
+        impl CcrStore for FailedStore {
+            fn put(&self, _: &str, _: &str) {}
+            fn get(&self, _: &str) -> Option<String> {
+                None
+            }
+            fn len(&self) -> usize {
+                0
+            }
+        }
+        let c = LogCompressor::new(LogCompressorConfig {
+            max_total_lines: 5,
+            min_lines_for_ccr: 5,
+            min_compression_ratio_for_ccr: 0.95,
+            ..Default::default()
+        });
+        let content = (0..50)
+            .map(|i| format!("INFO line {i}\n"))
+            .collect::<String>();
+        let (result, stats) = c.compress_with_store(&content, 1.0, Some(&FailedStore));
+        assert_eq!(result.compressed, content);
+        assert!(result.cache_key.is_none());
+        assert!(!stats.ccr_emitted);
     }
 
     #[test]

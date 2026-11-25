@@ -35,6 +35,10 @@ use std::time::Duration;
 
 pub use backends::{from_config, CcrBackendConfig, CcrBackendInitError, InMemoryCcrStore};
 
+#[derive(Debug, thiserror::Error)]
+#[error("CCR write failed: {0}")]
+pub struct CcrWriteError(pub String);
+
 /// Pluggable CCR storage backend. `Send + Sync` so it can sit behind an
 /// `Arc` and be shared across threads in the proxy.
 pub trait CcrStore: Send + Sync {
@@ -42,6 +46,16 @@ pub trait CcrStore: Send + Sync {
     /// new payload overwrites — same hash should mean same content, so
     /// re-storing is idempotent.
     fn put(&self, hash: &str, payload: &str);
+
+    /// Fallible write for callers that must not emit an unrecoverable marker.
+    /// Implementations must override this to report actual write failures.
+    /// Legacy implementations fail closed: reading an old value cannot prove
+    /// that a new write succeeded.
+    fn try_put(&self, _hash: &str, _payload: &str) -> Result<(), CcrWriteError> {
+        Err(CcrWriteError(
+            "backend does not implement fallible writes".into(),
+        ))
+    }
 
     /// Look up `hash`. Returns `None` if missing or expired.
     fn get(&self, hash: &str) -> Option<String>;

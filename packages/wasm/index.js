@@ -12,6 +12,7 @@ export async function initLmResizerWasm(input) {
     "lm_resizer_alloc",
     "lm_resizer_free",
     "lm_resizer_compress_json",
+    "lm_resizer_retrieve_json",
     "lm_resizer_string_free"
   ]) {
     if (!exports[name]) {
@@ -35,8 +36,13 @@ export async function initLmResizerWasm(input) {
     if (!ptr) {
       throw new Error("lm_resizer_alloc returned null");
     }
-    memoryBytes().set(bytes, ptr);
-    return ptr;
+    try {
+      memoryBytes().set(bytes, ptr);
+      return ptr;
+    } catch (error) {
+      exports.lm_resizer_free(ptr, bytes.length);
+      throw error;
+    }
   }
 
   function readCString(ptr) {
@@ -51,10 +57,12 @@ export async function initLmResizerWasm(input) {
   function compressJson(content, query = "") {
     const contentBytes = encoder.encode(content);
     const queryBytes = encoder.encode(query);
-    const contentPtr = writeBytes(contentBytes);
-    const queryPtr = writeBytes(queryBytes);
+    let contentPtr = 0;
+    let queryPtr = 0;
     let outPtr = 0;
     try {
+      contentPtr = writeBytes(contentBytes);
+      queryPtr = writeBytes(queryBytes);
       outPtr = exports.lm_resizer_compress_json(
         contentPtr,
         contentBytes.length,
@@ -79,7 +87,30 @@ export async function initLmResizerWasm(input) {
     }
   }
 
-  return { compressJson };
+  function retrieve(hash) {
+    const hashBytes = encoder.encode(hash);
+    const hashPtr = writeBytes(hashBytes);
+    let outPtr = 0;
+    try {
+      outPtr = exports.lm_resizer_retrieve_json(hashPtr, hashBytes.length);
+      if (!outPtr) {
+        throw new Error("lm_resizer_retrieve_json returned null");
+      }
+      const json = readCString(outPtr);
+      const report = JSON.parse(json);
+      if (report && report.error) {
+        throw new Error(report.error);
+      }
+      return report;
+    } finally {
+      if (outPtr) {
+        exports.lm_resizer_string_free(outPtr);
+      }
+      exports.lm_resizer_free(hashPtr, hashBytes.length);
+    }
+  }
+
+  return { compressJson, retrieve };
 }
 
 /**

@@ -29,7 +29,12 @@
 //! - [`EstimatingCounter`] — last-resort `chars / cpt` fallback for Anthropic
 //!   and Gemini, calibrated to match the Python implementation.
 
+mod count_only;
 mod estimator;
+#[cfg(feature = "hf-tokenizer")]
+mod hf_impl;
+#[cfg(not(feature = "hf-tokenizer"))]
+#[path = "hf_disabled.rs"]
 mod hf_impl;
 mod registry;
 mod tiktoken_impl;

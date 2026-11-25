@@ -159,17 +159,17 @@ mod redis_tests {
     use super::*;
     use lm_resizer_core::ccr::backends::RedisCcrStore;
 
-    /// Reads `HEADROOM_TEST_REDIS_URL` from the environment — when the
+    /// Reads `LM_RESIZER_TEST_REDIS_URL` from the environment — when the
     /// feature is on but no URL is configured we silently no-op. CI
     /// runs the redis test in a docker-compose'd matrix.
     fn redis_url() -> Option<String> {
-        std::env::var("HEADROOM_TEST_REDIS_URL").ok()
+        std::env::var("LM_RESIZER_TEST_REDIS_URL").ok()
     }
 
     #[test]
     fn redis_round_trip() {
         let Some(url) = redis_url() else {
-            eprintln!("skipping redis_round_trip: HEADROOM_TEST_REDIS_URL not set");
+            eprintln!("skipping redis_round_trip: LM_RESIZER_TEST_REDIS_URL not set");
             return;
         };
         let store = RedisCcrStore::open(&url, 300).expect("open redis store");
@@ -182,7 +182,9 @@ mod redis_tests {
     #[test]
     fn redis_round_trip_via_from_config() {
         let Some(url) = redis_url() else {
-            eprintln!("skipping redis_round_trip_via_from_config: HEADROOM_TEST_REDIS_URL not set");
+            eprintln!(
+                "skipping redis_round_trip_via_from_config: LM_RESIZER_TEST_REDIS_URL not set"
+            );
             return;
         };
         let cfg = CcrBackendConfig::Redis {
@@ -196,4 +198,36 @@ mod redis_tests {
         store.put(&hash, payload);
         assert_eq!(store.get(&hash).as_deref(), Some(payload));
     }
+}
+
+/// macOS : le dossier temporaire passe par `/var -> /private/var`, et un HOME peut passer par un
+/// lien. Un lien dans un dossier PARENT ne doit pas empêcher d'ouvrir la base ; seul un lien à la
+/// place du fichier de la base est refusé.
+#[cfg(unix)]
+#[test]
+fn sqlite_opens_through_a_symlinked_parent_but_not_a_symlinked_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let real = dir.path().join("reel");
+    std::fs::create_dir(&real).expect("dossier réel");
+    let link = dir.path().join("lien");
+    std::os::unix::fs::symlink(&real, &link).expect("lien vers le dossier");
+
+    let store = SqliteCcrStore::open(link.join("ccr.sqlite"), 300)
+        .expect("un lien dans un dossier parent ne doit pas bloquer l'ouverture");
+    let hash = compute_key(b"via le lien");
+    store.put(&hash, "via le lien");
+    assert_eq!(store.get(&hash).as_deref(), Some("via le lien"));
+    assert!(
+        real.join("ccr.sqlite").is_file(),
+        "la base est dans le dossier réel"
+    );
+
+    let target = dir.path().join("cible.sqlite");
+    std::fs::write(&target, b"").expect("cible");
+    let file_link = real.join("piege.sqlite");
+    std::os::unix::fs::symlink(&target, &file_link).expect("lien vers un fichier");
+    assert!(
+        SqliteCcrStore::open(&file_link, 300).is_err(),
+        "un lien à la place du fichier de la base reste refusé"
+    );
 }

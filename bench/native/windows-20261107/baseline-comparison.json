@@ -1,0 +1,22 @@
+{
+  "demo_equal": true,
+  "demo_differences": {},
+  "surface_help_equal": false,
+  "surface_help_added": [
+    "uninstall"
+  ],
+  "surface_help_removed": [],
+  "contract_old_host": "Linux",
+  "contract_new_host": "Windows",
+  "contract_added_cases": [
+    "short-failure"
+  ],
+  "demo_serialization": {
+    "windows_stdout_bytes": 337,
+    "repository_json_bytes": 325,
+    "byte_delta": 12,
+    "windows_crlf_count": 12,
+    "same_after_crlf_to_lf": true,
+    "reason": "Python print uses Windows CRLF; JSON values and reported byte/token counts are identical"
+  }
+}

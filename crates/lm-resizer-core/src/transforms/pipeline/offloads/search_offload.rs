@@ -1,15 +1,6 @@
 //! `SearchOffload` — wraps [`SearchCompressor`] as an [`OffloadTransform`].
 //!
-//! # Status: not registered in the default pipeline (2026-04-30)
-//!
-//! Modern coding agents (Claude Code, Codex, etc.) drive `rg` / `grep`
-//! with sensible scoping, so broad noisy search output is rare in
-//! practice. When it does happen, the LLM benefits from seeing the
-//! match clustering directly — compressing it adds maintenance burden
-//! for marginal token savings. The type stays accessible at
-//! `crate::transforms::pipeline::offloads::search_offload::SearchOffload`
-//! for callers who want to opt in, but the orchestrator's default wiring
-//! omits it. Re-evaluate once usage telemetry shows real demand.
+//! Registered by the default pipeline; clustered matches retain CCR recovery.
 //!
 //! # Bloat heuristic — match clustering
 //!
@@ -233,8 +224,8 @@ mod tests {
     #[test]
     fn extract_file_prefix_handles_windows_paths() {
         assert_eq!(
-            extract_file_prefix(r"C:\Users\foo\bar.py:42:line"),
-            Some(r"C:\Users\foo\bar.py")
+            extract_file_prefix(r"C:\workspace\fixture\bar.py:42:line"),
+            Some(r"C:\workspace\fixture\bar.py")
         );
     }
 

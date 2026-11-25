@@ -2,6 +2,7 @@
 set -eu
 
 root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
+python3 "$root/scripts/check-third-party-notices.py"
 dist="$root/dist"
 mkdir -p "$dist"
 
@@ -12,5 +13,8 @@ if [ ! -f "$root/packages/wasm/lm_resizer_wasm.wasm" ]; then
 fi
 
 cd "$root/packages/wasm"
-npm pack --pack-destination "$dist"
+pack_json="$(npm pack --json --pack-destination "$dist")"
+printf '%s\n' "$pack_json"
+archive_name="$(printf '%s' "$pack_json" | node "$root/scripts/npm-pack-filename.cjs")"
+python3 "$root/scripts/check-third-party-notices.py" --artifact "$dist/$archive_name"
 printf '%s\n' "WASM npm package artifact written to $dist"

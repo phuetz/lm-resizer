@@ -1,468 +1,242 @@
-# lm-resizer
-
-Faire travailler **Claude Code** et **Codex** avec moins de bruit, moins de
-tokens, et plus de contexte utile.
-
-Site : <https://phuetz.github.io/lm-resizer/>
-
-Version anglaise : [README.md](README.md)
-
-`lm-resizer` est né d’un problème très concret : quand on utilise Claude Code,
-Codex ou un agent MCP sur un vrai dépôt, une grande partie de la fenêtre de
-contexte part dans des logs, des sorties de tests, des diffs, des résultats
-`rg`, des JSON énormes et des lignes répétitives.
-
-Le modèle finit par lire trop de bruit et pas assez de signal.
-
-La vocation de `lm-resizer` est simple : **économiser des tokens et préserver le
-contexte utile en supprimant, compressant ou offloadant les données dont le
-modèle n’a pas besoin pour raisonner**.
-
-Quand un agent exécute `cargo test`, `npm test`, `git diff`, `rg`, des linters,
-des package managers ou des appels provider/API, la sortie contient souvent des
-milliers de lignes répétitives, peu utiles ou structurellement bruyantes.
-Envoyer tout cela au LLM gaspille des tokens, remplit la fenêtre de contexte et
-peut cacher la vraie erreur. `lm-resizer` filtre et compresse cette sortie avant
-qu’elle n’arrive à l’agent, tout en gardant visibles les erreurs importantes,
-les chemins de fichiers, les résumés et les liens de récupération.
-
-**Pourquoi ça compte même avec de grandes fenêtres de contexte.** Des fenêtres
-plus grandes (200K, 1M+) ne rendent pas le bruit gratuit — il reste coûteux sur
-trois axes : le **coût** (on paie au token, à chaque tour), la **latence** (plus
-de tokens = réponses plus lentes) et la **dilution d’attention** (le modèle
-raisonne moins bien quand le signal est noyé — « lost in the middle »).
-`lm-resizer` vise la **densité de signal**, pas le fait de tenir sous une limite
-de taille : garder ce dont l’agent a besoin, retirer le reste, et conserver la
-sortie complète récupérable. Il peut aussi compresser de façon **query-aware** :
-biaiser la rétention vers les lignes pertinentes à la question en cours quand il
-doit abandonner quelque chose.
-
-**Agnostique au provider, validé en réel.** lm-resizer se place devant n'importe
-quelle API compatible OpenAI/Anthropic. Vérifié end-to-end (2026-06-23) devant
-**Mistral, Ollama (local, `$0`), DeepSeek, OpenRouter et xAI/Grok** — vraies clés :
-la requête est compressée par le proxy et le modèle amont répond à travers lui
-(pour Mistral, une sortie d'outil bruyante a fondu ~5,8 Ko→2,8 Ko puis le modèle a répondu).
-Tout autre provider compatible OpenAI/Anthropic passe par le même chemin.
-
-## Pourquoi j’ai créé ce projet
-
-Je construis une suite d’outils pour rendre les agents de code réellement
-utilisables sur des dépôts importants :
-
-- **Code Explorer** pour donner à l’agent une carte du code ;
-- **lm-resizer** pour éviter que l’agent gaspille son contexte ;
-- **Code Buddy** pour orchestrer le travail d’agent.
-
-L’objectif n’est pas de faire un outil de plus. L’objectif est de rendre les
-sessions Claude Code et Codex plus lisibles, plus longues, plus fiables, et plus
-faciles à expliquer à d’autres développeurs.
-
-Si vous avez déjà vu un agent perdre le fil parce qu’il a avalé 20 000 lignes de
-logs inutiles, `lm-resizer` répond exactement à ce problème.
-
-## Ce que lm-resizer apporte
-
-| Sans lm-resizer | Avec lm-resizer |
-| --- | --- |
-| Claude/Codex reçoit des logs bruts | Claude/Codex reçoit le signal utile |
-| Le contexte se remplit avec du bruit | Le budget contexte est mieux contrôlé |
-| Les erreurs importantes sont noyées | Les erreurs, fichiers et résumés restent visibles |
-| Les grosses sorties sont tronquées ou perdues | Le brut peut être récupéré localement via CCR |
-| Chaque agent improvise ses propres règles | Une couche commune CLI, hooks, MCP et proxy |
-
-## Complémentarité avec Code Explorer
-
-`lm-resizer` est pensé pour fonctionner avec
-[Code Explorer](https://github.com/phuetz/code-explorer). Les deux outils ne
-répondent pas au même problème, mais ils se renforcent très bien ensemble.
-
-**Code Explorer** donne à Claude Code, Codex ou à un agent MCP une carte
-interrogeable du dépôt : fichiers, symboles, appels, dépendances, impact d’un
-changement, zones à modifier. Il évite à l’agent de relire tout le code source
-pour comprendre la structure du projet.
-
-**lm-resizer** protège ensuite le budget contexte pendant le travail : sorties
-terminal, logs de tests, diffs, résultats `rg`, JSON providers, erreurs
-répétitives, payloads MCP/HTTP. Il évite que l’agent consomme son contexte avec
-du bruit produit par les commandes et les outils.
-
-Ensemble, ils couvrent les deux grandes sources de gaspillage de contexte :
-
-| Besoin de l’agent | Outil |
-| --- | --- |
-| Comprendre où se trouvent les responsabilités dans le dépôt | Code Explorer |
-| Répondre à “qui appelle quoi ?” ou “qu’est-ce qui casse si je change ça ?” | Code Explorer |
-| Exécuter tests, builds, recherches et commandes sans noyer le LLM | lm-resizer |
-| Garder les erreurs utiles tout en supprimant les lignes répétitives | lm-resizer |
-| Récupérer la sortie brute quand elle est vraiment nécessaire | lm-resizer |
-
-Le workflow typique est :
-
-```bash
-# 1. Indexer le dépôt pour donner une carte à l’agent
-code-explorer analyze .
-code-explorer mcp-install --client both --scope project
-
-# 2. Installer la compression de contexte pour les sorties d’outils
-lm-resizer init-native-hooks --client all --project-dir . --force
-lm-resizer install-hooks --client codex --project-dir . --force
-lm-resizer install-hooks --client claude --project-dir . --force
-
-# 3. Utiliser lm-resizer pour les commandes bruyantes
-lm-resizer exec --stream -- cargo test
-lm-resizer exec -- git diff
-lm-resizer exec -- rg "PaymentService"
-```
-
-L’intérêt de les faire fonctionner ensemble est simple :
-
-- l’agent sait **où chercher** grâce à Code Explorer ;
-- l’agent reçoit **moins de bruit** grâce à lm-resizer ;
-- les requêtes consomment moins de tokens ;
-- la fenêtre de contexte reste disponible pour le raisonnement ;
-- les grosses sorties restent récupérables via CCR au lieu d’être perdues ;
-- Claude Code et Codex peuvent travailler plus longtemps sur un gros dépôt sans
-  reconstruire la compréhension du projet à chaque étape.
-
-En résumé :
-
-> **Code Explorer aide l’agent à comprendre le dépôt. lm-resizer aide l’agent à
-> ne pas se noyer dans ce que le dépôt produit.**
-
-Ce duo est particulièrement intéressant pour montrer publiquement une approche
-plus industrielle des agents de code : on ne se contente pas de demander au LLM
-de “deviner”, on lui donne une carte du projet et on filtre ce qui pollue son
-raisonnement.
-
-## Usages principaux
-
-- **Hooks Claude Code et Codex** : enregistrer les économies de contexte après
-  les commandes d’outils.
-- **`lm-resizer exec`** : exécuter une commande et renvoyer une sortie filtrée à
-  l’agent.
-- **MCP** : exposer des outils de compression, récupération et statistiques aux
-  agents compatibles.
-- **Proxy HTTP/provider** : compresser ou prévisualiser des payloads
-  OpenAI/Anthropic compatibles, ainsi que des formes Bedrock et Vertex.
-- **CCR recovery** : offloader les données volumineuses localement et récupérer
-  la sortie originale quand l’agent a besoin de la preuve complète.
-
-## Installation / build
-
-```bash
-git clone https://github.com/phuetz/lm-resizer
-cd lm-resizer
-cargo build --release
-```
-
-Le binaire de release est généré ici :
-
-```bash
-target/release/lm-resizer
-```
-
-Sur Windows :
-
-```powershell
-cargo build --release
-.\target\release\lm-resizer.exe doctor --json
-```
-
-## Démarrage rapide avec Claude Code et Codex
-
-Installer les hooks natifs projet pour Claude Code et Codex :
-
-```bash
-lm-resizer init-native-hooks --client all --project-dir . --force
-```
-
-Cette commande câble deux hooks : une **réécriture PreToolUse** qui substitue
-en place une commande Bash supportée par `lm-resizer exec -- <cmd>` (le modèle
-voit alors la sortie filtrée et compressée — le rôle actif de rtk), et un
-handler **PostToolUse** qui enregistre la télémétrie d’économies. La réécriture
-ne bloque jamais : commande non supportée → rien n’est émis, la commande
-s’exécute telle quelle.
-
-Installer les blocs d’instructions réversibles dans `AGENTS.md` et/ou
-`CLAUDE.md` :
-
-```bash
-lm-resizer install-hooks --client codex --project-dir . --force
-lm-resizer install-hooks --client claude --project-dir . --force
-```
-
-Utiliser `lm-resizer` comme wrapper explicite de commandes :
-
-```bash
-lm-resizer exec -- git status
-lm-resizer exec --json -- cargo test
-lm-resizer exec --stream -- cargo test
-```
-
-Analyser des sessions Claude/Codex existantes pour estimer les économies
-possibles :
+# LM Resizer
 
-```bash
-lm-resizer discover-sessions --agent all --markdown
-lm-resizer eval fixtures/sessions --recursive --markdown
-```
+LM Resizer est un CLI Rust local qui réduit les sorties de commande bruyantes avant leur entrée dans le contexte d'un agent IA. Il lance les commandes, construit des vues compactes des formats reconnus et conserve les octets originaux pour les relire. Il propose aussi des outils MCP et un proxy HTTP. Le CLI fonctionne sans compte ni modèle de langage. Sur la démonstration JSON synthétique fournie, il réduit 36751 octets à 2700 et 12735 jetons à 1340 (`o200k_base`, comptage exact), avec récupération identique à l’octet. Ces mesures décrivent uniquement cette fixture ; elles se reproduisent avec `python3 scripts/demo.py` (voir plus bas).
 
-## CLI
+**Version candidate 0.2.7, non publiée.** L'installation précompilée sera disponible après configuration de la clé de signature et publication des artefacts signés par le mainteneur. L'objectif d'une première installation est inférieur à cinq minutes avec un binaire précompilé ; cette durée n'a pas été vérifiée sur une machine vierge. La compilation exige les prérequis indiqués plus bas et peut prendre davantage de temps. La validation antérieure de la candidate a exercé la suite Linux avec sockets locales ainsi que le build, les tests et l’installation depuis les sources sous Windows. Le contrôle complet de release sous Linux (`scripts/check-release.sh`) a réussi le 21 novembre 2026 sur l’arbre final de la candidate, avec la suite Rust du workspace (sockets locales) et la source de comparaison épinglée. La revue Windows a relevé le prérequis ripgrep manquant ; voir [le détail de validation](docs/RELEASE-NOTES-0.2.7.md#validation-and-limitations). L’installation précompilée signée et la validation macOS restent à faire.
 
-Commandes utiles :
+[English](README.md) · [Référence CLI](docs/CLI-REFERENCE.md) · [Conditions de publication](docs/PUBLICATION.md)
 
-```bash
-lm-resizer compress --input tool-output.txt --json
-type tool-output.txt | lm-resizer compress --json
-lm-resizer batch logs/ --recursive --ext log,json,diff --jobs 8 --json
+## Installation
 
-lm-resizer exec -- git status
-lm-resizer exec --stream -- cargo test
-lm-resizer rewrite -- git status
-lm-resizer rewrite-shell "cargo test && git status"
+Avant publication de la release signée, les URL de téléchargement versionnées sont indisponibles. Pour cette candidate, suivre la section **Compiler depuis les sources** dans un checkout existant.
 
-lm-resizer retrieve <ccr-hash>
-lm-resizer stats
-lm-resizer stats --markdown
-lm-resizer doctor --json
-```
+Suivre [Compiler depuis les sources](#install-from-source) avec les prérequis ci-dessous.
+Les téléchargements signés ne sont pas disponibles pour cette candidate. La
+[procédure de release](docs/RELEASE.md#prepared-installation-text-after-publication)
+contient le texte d'installation prêt pour la publication. La dernière release
+binaire publiée est [v0.2.6](https://github.com/phuetz/lm-resizer/releases/tag/v0.2.6)
+(12 octobre 2026, sommes SHA-256 sans signature) ; ses étapes d'installation sont
+dans le README de ce tag. Ce README décrit la version suivante, non publiée.
+[Windows : repli TLS, PowerShell 5.1 et récupération exacte (FR)](docs/WINDOWS.md).
 
-`exec` lance la commande, applique des filtres inspirés de RTK pour les familles
-bruyantes (`git`, `cargo`, `rg`, `vitest`/`jest` — direct ou via
-npx/pnpm/yarn/bunx —, listings de dossiers, etc.), puis envoie la sortie
-filtrée dans le pipeline de compression normal. Le filtre test-runner garde les
-fichiers/tests en échec, les diffs d’assertion et les compteurs finaux ; une
-suite qui passe se réduit aux lignes de résumé — la sortie de test est le plus
-gros consommateur de tokens mesuré chez les agents.
+## Reproduire un exemple mesuré
 
-`--stream` est utile pour les commandes longues : la sortie reste visible en
-direct, puis `lm-resizer` capture et compresse le résultat à la fin.
+Depuis ce checkout, avec Python disponible uniquement pour la démonstration :
 
-`rewrite` et `rewrite-shell` sont des primitives sûres pour construire des
-hooks : elles n’exécutent pas la commande cible, elles indiquent seulement
-comment la router via `lm-resizer exec -- ...`.
+~~~bash
+python3 scripts/demo.py
+~~~
 
-## Filtres projet
+Pour un CLI compilé localement :
 
-`lm-resizer` supporte des filtres déclaratifs TOML pour adapter le nettoyage à
-un projet :
+~~~bash
+cargo build --locked
+python3 scripts/demo.py target/debug/lm-resizer
+~~~
 
-```bash
-lm-resizer init-filters --profile rust --path .lm-resizer/filters.toml --force
-lm-resizer verify-filters --path .lm-resizer/filters.toml --json
-lm-resizer trust-filters --path .lm-resizer/filters.toml
-lm-resizer audit-filters --path .lm-resizer/filters.toml --review
-```
+Sous Windows, utilisez `python` et `target/debug/lm-resizer.exe`. Le script utilise un dossier d'état temporaire isolé et le supprime ensuite. Il traite la capture synthétique `fixtures/json-synthetic/json-jobs.txt`, récupère l'original par `tee read`, compare chaque octet et vérifie qu'une commande en échec conserve son diagnostic et son code de sortie.
 
-Les filtres intégrés couvrent notamment Terraform/OpenTofu, Docker/Podman,
-`systemctl`, Homebrew, `make`, GitHub CLI, Go, .NET, Python, JVM, npm/yarn/pnpm,
-Kubernetes et AWS CLI.
+Mesure avec la commande ci-dessus : **36751 → 2700 octets**, **12735 → 1340 jetons**, `tiktoken-rs/o200k_base`, `token_count_method: exact`. La récupération est identique octet pour octet ; l'échec retourne **7**. Ces chiffres valent uniquement pour cette capture, pas pour des projets arbitraires ni pour une facture API.
 
-Par défaut, les filtres projet doivent être vérifiés et approuvés localement
-avant d’être utilisés. C’est volontaire : un filtre peut changer ce que l’agent
-voit.
+## Voyez le résultat
 
-## Récupération des sorties brutes
+`tool-output` traite une sortie déjà capturée par un hôte (`exec` lance la commande et applique la même vue). Un tableau JSON d'objets devient une table, et l'original exact reste à une commande. Depuis un clone de ce dépôt, rejouez cette capture fournie, les huit derniers tags de `serde-rs/json` lus par l'API publique de GitHub (3 731 octets) :
 
-Quand une sortie est volumineuse ou qu’une commande échoue, `lm-resizer exec`
-peut sauvegarder la sortie brute dans le répertoire d’état local et ajouter un
-indice du type :
+~~~console
+$ lm-resizer tool-output --command 'curl -s https://api.github.com/repos/serde-rs/json/tags?per_page=8' --input fixtures/json-real/github-tags.json
+[lm-resizer compact JSON v1: same data as the JSON output (3731 bytes), not its bytes; exact original: lm-resizer tee read e66f04e5ad57. Tables: each row gives the "# rows" cells, then key=value where it differs from "# default"; ~ = key absent. a.b = key b inside object a. "# prefix" columns omit that prefix.]
+# columns: name zipball_url tarball_url commit.sha commit.url node_id
+# objects: commit
+# prefix: zipball_url=https://api.github.com/repos/serde-rs/json/zipball/refs/tags/ tarball_url=https://api.github.com/repos/serde-rs/json/tarball/refs/tags/ commit.url=https://api.github.com/repos/serde-rs/json/commits/
+# rows: name zipball_url tarball_url commit.sha commit.url node_id
+v1.0.154 v1.0.154 v1.0.154 20572a6d066958542d79cdd6cf1a7cd9f0c8e1f8 20572a6d066958542d79cdd6cf1a7cd9f0c8e1f8 MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTU0
+v1.0.153 v1.0.153 v1.0.153 4b2d7264cef72ef297058ef7d731e7d77574cf3e 4b2d7264cef72ef297058ef7d731e7d77574cf3e MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTUz
+v1.0.152 v1.0.152 v1.0.152 c9f1e3b0216328591262889d9a1c2771f3dd5fff c9f1e3b0216328591262889d9a1c2771f3dd5fff MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTUy
+v1.0.151 v1.0.151 v1.0.151 de8500740cdcabffb9734f503e4889def823cf10 de8500740cdcabffb9734f503e4889def823cf10 MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTUx
+v1.0.150 v1.0.150 v1.0.150 a1ae73ac6a6940a4a57c673aebaa13ed4dfe3e8c a1ae73ac6a6940a4a57c673aebaa13ed4dfe3e8c MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTUw
+v1.0.149 v1.0.149 v1.0.149 4f6dbfac79647d032b0997b5ab73022340c6dab7 4f6dbfac79647d032b0997b5ab73022340c6dab7 MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTQ5
+v1.0.148 v1.0.148 v1.0.148 8b291c4c5620476d6834c69fbfb24d13a24d4596 8b291c4c5620476d6834c69fbfb24d13a24d4596 MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTQ4
+v1.0.147 v1.0.147 v1.0.147 62d6e8d6158ccc1608fb57d9a8a73cc8d15f5b2a 62d6e8d6158ccc1608fb57d9a8a73cc8d15f5b2a MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTQ3
+~~~
 
-```text
-[full output: ccr://sha256/...]
-```
+Le JSON compte **1585** jetons d'origine et **967** dans la vue, en-tête compris. La vue porte les mêmes données, pas les mêmes octets : `lm-resizer tee read e66f04e5ad57` rend l'original octet pour octet (`lm-resizer tee read e66f04e5ad57 | cmp - fixtures/json-real/github-tags.json` n'affiche rien sous Bash avec `cmp` installé). Pour une capture binaire Windows sans `cmp`, voir [la récupération Windows](docs/WINDOWS.md#commandes-et-octets).
 
-Pour récupérer la sortie originale :
+Les lanceurs de tests sont le cas inverse. Depuis la 0.2.7, ils sortent bruts, succès comme échec, car un test peut imprimer n'importe quoi (un `git log` relayé, un avertissement de sécurité) qu'un résumé cacherait. Captures fournies, rejouées avec le binaire 0.2.7 et `o200k_base` :
 
-```bash
-lm-resizer retrieve <ccr-hash>
-```
+| Capture | `--command`, `--exit-code` | Origine | Sortie | Pourquoi |
+|---|---|---:|---:|---|
+| `fixtures/json-real/github-tags.json` | `curl -s https://api.github.com/repos/serde-rs/json/tags?per_page=8`, `0` | 1585 | 967 | table JSON, original dans tee |
+| `fixtures/json-real/cargo-metadata.json` | `cargo metadata --format-version 1 --no-deps`, `0` | 9075 | 3322 | table JSON, original dans tee |
+| `bench/corpus/cargo_fail.txt` | `cargo test`, `101` | 792 | 792 | lanceur de tests : brut, même en échec |
+| `bench/corpus/cargo_ok.txt` | `cargo test`, `0` | 837 | 837 | lanceur de tests : brut |
+| `bench/corpus/pytest_ok.txt` | `pytest`, `0` | 937 | 937 | lanceur de tests : brut |
+| `bench/corpus/git_log.txt` | `git log`, `0` | 2320 | 2320 | `git log` n'est réduit que par `exec`, en appel direct simple |
 
-Commandes associées :
+Reproduisez une ligne avec `lm-resizer tool-output --command '<command>' --exit-code <code> --input <file> --json` : le JSON donne `original_tokens`, `compressed_tokens` et `tokens_saved` avec `token_count_method: "exact"`. `--exit-code N` déclare le statut réel du producteur ; le texte n'est jamais utilisé pour le deviner. `tests/readme_example.rs` rejoue l'exemple et chaque ligne de ce tableau.
 
-```bash
-lm-resizer tee list --json
-lm-resizer tee read <tee-file-name>
-lm-resizer tee purge --all
-```
+## Utilisation
 
-Variables utiles :
+~~~bash
+lm-resizer exec -- echo hello
+lm-resizer exec -- git log -20
+lm-resizer stats --json
+lm-resizer tee list
+~~~
 
-- `LM_RESIZER_TEE=0` désactive la sauvegarde des sorties brutes.
-- `LM_RESIZER_TRACKING=0` désactive l’historique local des économies.
-- `LM_RESIZER_STORE` change le chemin du store CCR.
-- `LM_RESIZER_STATE_DIR` change le répertoire d’état.
+Sous Windows, la première commande est `lm-resizer exec -- cmd.exe /d /c echo hello`. Les programmes enveloppés doivent être installés. Un programme absent retourne **127**. `exec` lance une commande ; `tool-output --command` décrit une sortie déjà capturée et ne lance pas cette commande.
 
-Chemins par défaut du store CCR :
+<a id="recover-the-exact-output"></a>
 
-- Windows : `%LOCALAPPDATA%\lm-resizer\ccr.sqlite3`
-- Linux/macOS : `$XDG_STATE_HOME/lm-resizer/ccr.sqlite3` ou
-  `$HOME/lm-resizer/ccr.sqlite3`
+## Récupérer la sortie exacte
 
-## MCP
+Prenez un identifiant dans la sortie, dans le champ JSON `tee_hint` ou dans `tee list`, puis lancez `lm-resizer tee read <id>`. Un rappel JSON ressemble à `[raw: 5891b5b522d5]` ; les archives portent l'extension `.log`. `lm-resizer --version` affiche `lm-resizer 0.2.7`.
 
-Lancer le serveur MCP stdio :
+La capture par défaut utilise un tube commun. Les modes à flux séparés (`--stream`, `--raw-on-failure`) conservent les octets et l'ordre de chaque flux, sans garantir la chronologie entre eux. Pour un échec court, le corps affiché reste brut et le code de sortie du processus reste inchangé. Le JSON décrit la provenance dans `streams` ; le mode flux ne répète pas la sortie déjà affichée. L'archive ne contient que les octets du producteur.
 
-```bash
-lm-resizer mcp
-```
+`exec` archive la sortie jusqu’à EOF, sans plafond de 10 Mio. En modes à flux séparés, les blocs sont archivés dans l’ordre de leur drainage : un bloc peut tomber au milieu d’une longue ligne de l’autre flux. La vue peut ajouter une frontière `[stderr]` et une annotation sur cet ordre ; ces ajouts ne font pas partie du tee. Le champ `streams.layout` décrit le texte avant filtrage, pas forcément la vue finale.
 
-Installer la configuration MCP quand le client est supporté :
+Pour une capture non UTF-8 archivée, `exec`, `err`, `test`, `summary` et `observe` affichent le rappel `[tee:<id>]`, car les octets invalides sont échappés dans le texte affiché ; l’identifiant figure aussi dans `tee_hint` et `tee list`. Une vue explicite qui omet des lignes affiche aussi le rappel ; les autres vues l’affichent lorsque le gain le permet.
 
-```bash
-lm-resizer install --client claude --scope project
-lm-resizer install --client codex --scope global
-lm-resizer install --client all --scope project
-```
+`tee list` trie les archives par date de modification UTC décroissante. Une archive étant identifiée par son contenu, sa date n’est pas forcément celle de la dernière commande.
 
-Outils MCP exposés :
+CCR signifie Compress-Cache-Retrieve : un stockage de contenu séparé, adressé par clés, avec une durée de vie par défaut de **30 minutes**. Les archives tee ont leur propre politique de rétention ; voir la [récupération](docs/CLI-REFERENCE.md).
 
-- `lm_resizer_compress`
-- `lm_resizer_retrieve`
-- `lm_resizer_stats`
+## Intégrations et limites
 
-## HTTP / proxy provider
+Commencez par le CLI. MCP expose des outils à un client compatible ; `install-hooks` écrit des consignes d'agent ; `init-native-hooks` installe des crochets automatiques facultatifs. Voir les [intégrations agents](docs/CLAUDE_CODEX.md) et la [sécurité](SECURITY.md), notamment les règles de permission des commandes enveloppées. Ces intégrations écrivent une configuration uniquement sur demande.
 
-Lancer le serveur local :
+`install --client all --scope project` configure les clients du projet et laisse la configuration globale de Codex intacte. Gemini CLI utilise `init --client gemini --project-dir .`. Les crochets peuvent réécrire une commande : une règle de permission visant la commande d’origine doit aussi couvrir sa forme `lm-resizer exec -- …`. Les lignes avec tubes, redirections ou `&&` restent brutes ; voir les [permissions et limites des crochets](docs/CLAUDE_CODEX.md). Le [guide de release](docs/RELEASE.md) et les [autres hooks](docs/AGENT_HOOKS.md) détaillent ces usages.
 
-```bash
-lm-resizer serve --bind 127.0.0.1:8787
-```
+Les lanceurs de tests reconnus rendent leur corps complet en succès comme en échec. Les vues explicites `err`, `test` et `summary` peuvent omettre des lignes ; relisez l'archive lorsqu'une preuve complète est nécessaire. La reconnaissance des diagnostics est heuristique et ne peut reconnaître tous les messages d'échec possibles. Une sortie courte ou irrégulière peut rester intacte. `bytes_saved` et `tokens_saved` sont signés : les augmentations restent visibles.
 
-Endpoints principaux :
+Au-delà de **2 Mio**, ou pour une séquence sans coupure de plus de **64 Kio**, le comptage peut utiliser une estimation déclarée au lieu du BPE. Le tokenizer de référence ne mesure pas celui d'un autre fournisseur ni sa facture. Les transformations du proxy HTTP, les téléchargements facultatifs de modèles et les filtres configurables demandent une revue adaptée à votre usage. [Limites connues](docs/KNOWN-MISSES.md) · [Définition des métriques](docs/TOKEN-STATISTICS.md).
 
-- `GET /health`
-- `POST /compress`
-- `GET /retrieve/:hash`
-- `GET /stats`
-- `POST /v1/chat/completions`
-- `POST /v1/responses`
-- `POST /v1/messages`
-- routes Bedrock et Vertex compatibles preview/forwarding
+Les résultats des anciens bancs restent dans le dépôt comme preuves datées. Certains corpus originaux sont exclus de l'arbre public ; ils ne constituent pas une promesse actuelle de performance reproductible.
 
-Les routes `/v1/*` utilisent une **compression « live-zone » spécifique au provider** :
-les routes OpenAI chat/responses et Anthropic messages passent par les dispatchers
-dédiés de `lm-resizer-core::transforms::live_zone` (ciblant les derniers blocs
-tool/user et préservant les marqueurs de cache provider), au lieu du parcours de
-champs générique réservé aux autres routes.
+<a id="install-from-source"></a>
 
-Avec `--upstream <base-url>` ou `LM_RESIZER_UPSTREAM`, la requête compressée est
-transmise au provider amont. Sans upstream, le serveur renvoie une prévisualisation
-du payload compressé et des statistiques de compression.
+## Compiler depuis les sources
 
-## API Rust
+Le CLI requiert Rust **1.91 ou plus récent** ; `rust-toolchain.toml` épingle **1.95.0**, avec rustfmt et clippy. Utilisez rustup officiel si le compilateur de la distribution est trop ancien.
 
-```rust
-use lm_resizer_core::LmResizer;
+Prérequis système à installer avant Rust :
 
-let resizer = LmResizer::new();
-let report = resizer.compress(tool_output, "current task");
-println!("{}", report.output);
-```
+- **Debian 13 / Ubuntu** : `curl`, certificats HTTPS, Git, compilateur C (`cc`/`gcc`), compilateur C++ (`c++`/`g++`), en-têtes de la libc et éditeur de liens (`binutils`, installé avec GCC). Dans un terminal avec sudo (ou comme root sans `sudo`) :
 
-`LmResizer` utilise le même pipeline par défaut que le CLI et retourne un
-`CompressionReport` stable avec les tailles, les étapes appliquées, les clés CCR
-et la sortie compressée.
+~~~bash
+sudo apt-get update
+sudo apt-get install -y --no-install-recommends ca-certificates curl git gcc g++ libc6-dev
+~~~
 
-Voir aussi :
+- **macOS** : installez les outils de ligne de commande Xcode (`xcode-select --install`) ; ils fournissent Git, Clang/Clang++, les en-têtes et le SDK. Terminez la boîte de dialogue d'installation avant de poursuivre.
+- **Windows x86_64** : installez [Git for Windows](https://git-scm.com/downloads/win) et [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022) avec **Développement Desktop en C++**, les outils **MSVC C++ x64/x86** et le **SDK Windows**. Si ces composants sont déjà présents, conservez-les. Exécutez le bloc source dans Developer PowerShell avec l’environnement MSVC x64 et SDK Windows chargé. Une erreur de lien `kernel32.lib` indique un chemin de bibliothèque du SDK Windows manquant ; vérifiez `LIB` ainsi que le compilateur sur `PATH`.
 
-- [docs/API.md](docs/API.md)
-- [docs/ABI.md](docs/ABI.md)
-- [examples/basic.rs](examples/basic.rs)
-- [examples/persistent_store.rs](examples/persistent_store.rs)
+Des compilations et installations antérieures de la candidate sont vérifiées sous Linux x86_64 et Windows x86_64 avec Rust 1.95.0. Ce parcours est distinct de l’installation signée ; voir le détail de validation ci-dessus. Les autres plateformes restent à vérifier.
 
-## C / WASM
+Pour cette candidate non publiée, utiliser un checkout existant. Les commandes
+ci-dessous se lancent à sa racine. Les instructions de téléchargement des sources
+tagguées sont préparées dans la
+[procédure de release](docs/RELEASE.md#prepared-installation-text-after-publication)
+pour après publication. Un checkout peut se placer n'importe où, `~/lm-resizer`
+compris : le dossier d'état par défaut est désormais `~/.local/state/lm-resizer`
+(les versions antérieures utilisaient `~/lm-resizer`, le dossier que crée
+`git clone` lancé depuis HOME).
 
-`lm-resizer-core` peut produire des artefacts `rlib`, `cdylib` et `staticlib`.
-L’ABI minimale expose :
+Les blocs Rust ci-dessous s'exécutent depuis la racine de ce checkout. Si vous êtes déjà dans un checkout, ne le clonez pas une deuxième fois.
 
-- `lm_resizer_compress_json(content_ptr, content_len, query_ptr, query_len)`
-- `lm_resizer_string_free(ptr)`
-- `lm_resizer_alloc(len)`
-- `lm_resizer_free(ptr, len)`
+Linux/macOS (Bash) :
 
-`lm_resizer_compress_json` exécute le **pipeline complet par défaut** (SmartCrusher
-JSON, compression log/diff/source, offload CCR) — l’ABI C natif comme le build WASM,
-identique à celui du CLI (ce n’est pas une simple minification).
+~~~bash
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --no-modify-path --profile minimal --default-toolchain 1.95.0
+. "$HOME/.cargo/env"
+cargo --version
+cargo install --quiet --path . --locked --root "$HOME/.local"
+export PATH="$HOME/.local/bin:$PATH"
+lm-resizer --version
+~~~
 
-Le header C est disponible ici : [include/lm_resizer.h](include/lm_resizer.h).
-Le wrapper WASM/npm est dans [packages/wasm](packages/wasm).
+Windows x86_64 (PowerShell) :
 
-La publication npm réelle demande des droits externes (`NPM_TOKEN`, `npm login`
-ou trusted publishing configuré). Les scripts de dry-run sont fournis pour
-vérifier localement le package sans publier.
+~~~powershell
+$rustupInstaller = Join-Path $env:TEMP 'rustup-init.exe'
+Invoke-WebRequest -Uri 'https://static.rust-lang.org/rustup/dist/x86_64-pc-windows-msvc/rustup-init.exe' -OutFile $rustupInstaller
+& $rustupInstaller -y --no-modify-path --profile minimal --default-toolchain 1.95.0
+$env:Path = "$(Join-Path $env:USERPROFILE '.cargo\bin');$env:Path"
+cargo --version
+$installRoot = Join-Path $env:USERPROFILE '.local'
+cargo install --quiet --path . --locked --root "$installRoot"
+$env:Path = "$installRoot\bin;$env:Path"
+lm-resizer --version
+~~~
 
-## Sécurité et vie privée
+Si Rust manque ou est trop ancien, les étapes rustup au début du bloc de votre plateforme installent la toolchain indiquée par le dépôt. Si rustup est déjà installé et son dossier bin dans le PATH, vous pouvez les omettre. `--no-modify-path` laisse vos fichiers de profil et le PATH permanent intacts ; les commandes suivantes règlent seulement le PATH du terminal courant. Avec le Rust de la distribution déjà installé, rustup peut afficher `cannot install while Rust is installed`, puis `continuing (because the -y flag is set and the error is ignorable)`. rustup déclare l'erreur ignorable et continue grâce à `-y` : vérifiez le code de sortie et `cargo --version` après activation de `.cargo/env` ; il doit afficher 1.95.0. Le Rust système reste installé. [Instructions officielles Rust](https://www.rust-lang.org/tools/install/).
 
-- Pas de collecteur de télémétrie activé par défaut.
-- Pas de runtime Python requis.
-- Les stores CCR, tee et statistiques sont locaux.
-- Les filtres projet doivent être vérifiés et approuvés.
-- La classification ML Magika/ONNX est **optionnelle et désactivée par défaut**
-  (détection déterministe locale, sans runtime ONNX ni modèle).
+Cargo télécharge ses dépendances dans `~/.cargo` (`%USERPROFILE%\.cargo` sous Windows) même si une compilation échoue ; rustup conserve les compilateurs dans `.rustup`. Ces caches sont distincts du préfixe `.local`. Si Cargo n'est pas en 1.95.0 dans ce checkout, vérifiez le PATH (`command -v cargo` sous Bash, `Get-Command cargo` sous PowerShell), `rustup show active-toolchain` et toute surcharge `RUSTUP_TOOLCHAIN`. Arrêtez-vous si `cargo install` échoue : les exemples et la désinstallation ci-dessous nécessitent un binaire effectivement installé. Si `~/.local/bin/lm-resizer` existe déjà (par exemple après une installation précompilée), Cargo refuse avec `binary lm-resizer already exists in destination` ; retirez ce fichier ou relancez avec `--force`.
 
-Pour activer la vraie classification ONNX, il faut **compiler avec la feature
-`magika`** *et* poser le flag à l’exécution (sinon le flag est sans effet) :
+Pour retirer un binaire installé avec Cargo :
 
-```bash
-cargo build --release --features magika
-LM_RESIZER_ENABLE_MAGIKA=1 lm-resizer ml-status --json   # -> "active (ort runtime, bundled Magika model)"
-```
+~~~bash
+cargo uninstall --root "$HOME/.local" lm-resizer
+~~~
 
-Cela utilise le crate officiel [`magika`](https://crates.io/crates/magika) de
-Google (modèle `standard_v3_3` embarqué, Apache-2.0). En cas d’erreur du modèle,
-la détection retombe sur le détecteur déterministe. ONNX = natif uniquement
-(jamais compilé dans le build WASM).
+Windows (PowerShell) :
 
-Voir aussi [SECURITY.md](SECURITY.md).
+~~~powershell
+cargo uninstall --root "$installRoot" lm-resizer
+~~~
 
-## Vérification release
+## Désinstaller
 
-Linux/macOS :
+Défaites ce que vous avez installé, dans cet ordre.
 
-```bash
-./scripts/check-release.sh
-./scripts/package-release.sh
-```
+1. Les crochets, projet par projet :
 
-Windows :
+~~~bash
+lm-resizer uninstall-hooks --client all --project-dir .
+~~~
 
-```powershell
-powershell -File scripts/check-release.ps1
-powershell -File scripts/package-release.ps1
-```
+   Cette commande retire les blocs de consignes, les scripts générés et les fichiers de crochets natifs des cinq clients (Codex, Claude, Gemini, Copilot, Cursor) s'ils sont encore exactement ceux qui ont été générés, pour le binaire courant ou pour le chemin de binaire écrit dans le fichier ; un fichier de crochet natif modifié à la main est laissé en place. Le contenu préexistant des fichiers de consignes est restauré ; les fichiers créés par une installation actuelle sont supprimés s’ils restent vides après retrait du bloc.
 
-Le packaging inclut le binaire, la documentation, les exemples, les fixtures
-provider, le wrapper WASM, `release-evidence.json` et `SHA256SUMS`.
+2. Les serveurs MCP, avec le même client et la même portée qu'`install` :
 
-## Statut d’implémentation
+~~~bash
+lm-resizer uninstall --client all --scope all --project-dir .
+~~~
 
-Implémenté en Rust :
+   `--scope all` couvre les configurations du projet et les globales (`project` ou `global` seules fonctionnent aussi). Cette commande retire seulement l'entrée `lm-resizer` de `.mcp.json` et `.cursor/mcp.json` (clé `mcpServers`), de `.vscode/mcp.json` (clé `servers`) et la table `[mcp_servers.lm_resizer]` de `~/.codex/config.toml` (Codex utilise la portée globale) ; les autres serveurs, les fichiers JSON et `~/.codex/config.toml` restent même vides, leur origine étant inconnue. `--scope project` ne modifie pas la configuration globale Codex.
 
-- pipeline de compression et store CCR ;
-- compression JSON, logs, diffs, sorties de recherche et code source ;
-- CLI, MCP, wrappers de commandes, hooks Claude/Codex et proxy HTTP ;
-- filtres TOML intégrés et filtres projet approuvables ;
-- récupération de sorties brutes et statistiques d’économies ;
-- découverte et évaluation de sessions Claude/Codex ;
-- API Rust haut niveau ;
-- ABI C/WASM minimale ;
-- fixtures provider OpenAI, Anthropic, Bedrock et Vertex ;
-- dashboard local optionnel ;
-- inspection image, nettoyage de transcripts vocaux et statut ML.
+3. Les données enregistrées. Lancez `lm-resizer config` pour connaître le dossier `state_directory`. Il suit cet ordre de priorité : `LM_RESIZER_STATE_DIR`, `%LOCALAPPDATA%\lm-resizer` sous Windows, `$XDG_STATE_HOME/lm-resizer` si `XDG_STATE_HOME` est absolu, puis `~/.local/state/lm-resizer`. Une variable vide compte comme absente. Les versions antérieures utilisaient `~/lm-resizer`. Ce dossier reste utilisé s’il contient un état reconnu et se trouve hors d’un dépôt Git ou d’un arbre source.
 
-Pas encore fourni :
+   Fermez les processus LM Resizer en cours et examinez le dossier affiché. Supprimez individuellement les fichiers que vous reconnaissez comme des données de LM Resizer :
 
-- publication npm réelle sans validation externe ;
-- signature Windows réelle sans certificat de signature ;
-- filtres très spécifiques à certains projets au-delà des filtres intégrés ;
-- intégrations agent-native plus profondes que les hooks actuels.
+   - `ccr.sqlite3` et ses fichiers SQLite associés, `ccr.sqlite3-wal`, `ccr.sqlite3-shm` et `ccr.sqlite3-journal`. Si `LM_RESIZER_STORE` est défini, vérifiez aussi ce chemin et ses fichiers associés.
+   - `exec-history.jsonl`, `hook-audit.jsonl`, `proxy-history.jsonl`, `retrieval-feedback.jsonl` et `trusted-filters.json`.
+   - Dans `tee/`, les archives de sortie brute que vous reconnaissez. Une archive achevée porte un nom de 64 caractères hexadécimaux minuscules suivis de `.log`. Une capture interrompue se nomme `partial-<pid>-<epoch>-<serial>.log`, avec 32 caractères hexadécimaux pour l’horodatage et 16 pour le numéro de série.
 
-## Documentation complémentaire
+   Sous Windows, indiquez chaque fichier confirmé à `Remove-Item -LiteralPath`. Sous Unix, indiquez chaque fichier confirmé à `rm --`. Laissez en place les fichiers étrangers au produit, les liens symboliques et les dossiers qui contiennent encore des fichiers.
 
-- Guide Claude/Codex : [docs/CLAUDE_CODEX.md](docs/CLAUDE_CODEX.md)
-- API : [docs/API.md](docs/API.md)
-- ABI : [docs/ABI.md](docs/ABI.md)
-- Release : [docs/RELEASE.md](docs/RELEASE.md)
-- Portage : [docs/PORTING.md](docs/PORTING.md)
-- Posts réseaux sociaux : [docs/SOCIAL_POSTS.md](docs/SOCIAL_POSTS.md)
+4. Le binaire : `cargo uninstall` comme indiqué dans « Compiler depuis les sources », ou supprimez `~/.local/bin/lm-resizer`.
+
+   Pour un binaire Windows copié manuellement, retirez le `lm-resizer.exe`
+   installé avec `Remove-Item -LiteralPath 'C:\your-install-directory\lm-resizer.exe'`.
+
+## Quand ne pas l'utiliser
+
+- Ne prenez pas une vue raccourcie pour une piste d'audit complète : inspectez l'original conservé pour la sécurité, la conformité ou les échecs subtils.
+- N'attendez pas un gain sur toute entrée : les sorties courtes ou peu répétitives peuvent rester intactes.
+- La réduction des jetons de sortie ne garantit pas une baisse directement proportionnelle de vos coûts d'API ni le succès de l'agent : la facturation réelle dépend aussi du cache de contexte multi-tours et de l'architecture des invites. Ni les tâches d'agent ni la facturation n'ont été testées ici.
+
+LM Resizer est sous licence Apache-2.0. [Contribution](CONTRIBUTING.md) · [Sécurité](SECURITY.md)
+
+[Crédits et licences des inspirations](THIRD-PARTY-NOTICES).
+
+Les tokenizers HuggingFace sont facultatifs : compilez avec `--features hf-tokenizer` pour charger un JSON local ou appeler `from_pretrained_verified(repo, commit, sha256)`. Les téléchargements Hub non épinglés sont refusés. La compilation par défaut exclut tokenizers et hf-hub ; l’option utilise fancy-regex sans compiler Oniguruma ni esaxx C++. SQLite et ring compilent toujours du C. Voir THIRD-PARTY-NOTICES pour les avis sur les dépendances facultatives et les téléchargements ONNX.
+
+Borne de ressources des métriques : au-delà de 2 Mio, ou pour une séquence sans
+espace de plus de 64 Kio, le comptage BPE utilise `bytes/4`, signalé par
+`token_count_method: approximate`. Ces comptes sont exclus des totaux historiques
+exacts. La compression et la récupération des octets originaux restent disponibles.
+
+Pour les grands journaux, le dimensionnement adaptatif estime la diversité sur
+512 éléments répartis dans le texte. La sélection parcourt toutes les lignes et
+CCR conserve l’original complet ; le calcul quadratique porte sur cet échantillon.

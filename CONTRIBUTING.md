@@ -1,8 +1,9 @@
 # Contributing
 
-This project is a Rust-only port. Keep contributions aligned with that boundary:
-no Python runtime surface, package manifest, helper script, or required Python
-tooling should be added.
+The native CLI and library have a Rust-only runtime. Do not add a Python runtime
+dependency or package manifest. Offline verification, packaging and demonstration
+scripts may use Python 3 and its standard library; Python is not required to run
+the native CLI.
 
 ## Local Verification
 
@@ -17,6 +18,15 @@ Windows:
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-release.ps1
 ```
+
+Some tests drive real command-line tools through `lm-resizer exec`. When one of
+them is missing from `PATH`, its test passes without running and prints a
+`[SKIP] …` line in the `cargo test` output.
+Install ripgrep (`rg`) to run the search test as well: it is often absent on
+Windows.
+
+The shell release scripts read binaries from Cargo's effective target directory,
+including `CARGO_TARGET_DIR` and Cargo configuration (`scripts/cargo-target-dir.sh` prints it).
 
 For release packaging changes, also run:
 

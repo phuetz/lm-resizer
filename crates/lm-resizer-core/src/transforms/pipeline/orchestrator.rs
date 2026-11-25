@@ -87,6 +87,33 @@ pub struct CompressionPipeline {
     config: PipelineConfig,
 }
 
+// Adapt legacy offloads that still call the infallible put: the pipeline
+// accepts a marker only after this invocation has successfully written it.
+struct CheckedOffloadStore<'a> {
+    inner: &'a dyn CcrStore,
+    written: std::sync::Mutex<Vec<String>>,
+}
+
+impl CcrStore for CheckedOffloadStore<'_> {
+    fn put(&self, hash: &str, payload: &str) {
+        let _ = self.try_put(hash, payload);
+    }
+    fn try_put(&self, hash: &str, payload: &str) -> Result<(), crate::ccr::CcrWriteError> {
+        self.inner.try_put(hash, payload)?;
+        self.written
+            .lock()
+            .expect("CCR write mutex poisoned")
+            .push(hash.to_string());
+        Ok(())
+    }
+    fn get(&self, hash: &str) -> Option<String> {
+        self.inner.get(hash)
+    }
+    fn len(&self) -> usize {
+        self.inner.len()
+    }
+}
+
 impl CompressionPipeline {
     pub fn builder() -> CompressionPipelineBuilder {
         CompressionPipelineBuilder::default()
@@ -161,8 +188,26 @@ impl CompressionPipeline {
                 );
                 continue;
             }
-            match offload.apply(&current, ctx, store) {
+            let checked_store = CheckedOffloadStore {
+                inner: store,
+                written: std::sync::Mutex::new(Vec::new()),
+            };
+            match offload.apply(&current, ctx, &checked_store) {
                 Ok(out) => {
+                    if !checked_store
+                        .written
+                        .lock()
+                        .expect("CCR write mutex poisoned")
+                        .contains(&out.cache_key)
+                        || store.get(&out.cache_key).as_deref() != Some(current.as_str())
+                    {
+                        tracing::warn!(
+                            target: "lm-resizer::pipeline",
+                            offload = offload.name(),
+                            "CCR storage failed or returned different content; offload discarded"
+                        );
+                        continue;
+                    }
                     if out.bytes_saved == 0 {
                         tracing::trace!(
                             target: "lm-resizer::pipeline",
@@ -460,6 +505,54 @@ mod tests {
             confidence_score: 0.5,
             name,
         }
+    }
+
+    #[test]
+    fn failed_store_never_accepts_an_offload() {
+        struct FailedStore;
+        impl CcrStore for FailedStore {
+            fn put(&self, _: &str, _: &str) {}
+            fn get(&self, _: &str) -> Option<String> {
+                None
+            }
+            fn len(&self) -> usize {
+                0
+            }
+        }
+        let pipeline = CompressionPipeline::builder()
+            .with_offload(test_offload("unrecoverable", 0.9))
+            .build();
+        let input = "x".repeat(100);
+        let result = pipeline.run(&input, ContentType::PlainText, &ctx(), &FailedStore);
+        assert_eq!(result.output, input);
+        assert_eq!(result.bytes_saved, 0);
+        assert!(result.cache_keys.is_empty());
+    }
+
+    #[test]
+    fn legacy_offload_cannot_hide_failed_write_behind_existing_value() {
+        struct OldValue(String);
+        impl CcrStore for OldValue {
+            fn put(&self, _: &str, _: &str) {}
+            fn get(&self, _: &str) -> Option<String> {
+                Some(self.0.clone())
+            }
+            fn len(&self) -> usize {
+                1
+            }
+        }
+        let pipeline = CompressionPipeline::builder()
+            .with_offload(test_offload("legacy", 0.9))
+            .build();
+        let input = "x".repeat(100);
+        let result = pipeline.run(
+            &input,
+            ContentType::PlainText,
+            &ctx(),
+            &OldValue(input.clone()),
+        );
+        assert_eq!(result.output, input);
+        assert!(result.cache_keys.is_empty());
     }
 
     #[test]

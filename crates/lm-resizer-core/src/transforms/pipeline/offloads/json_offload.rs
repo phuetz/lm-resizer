@@ -151,7 +151,9 @@ impl OffloadTransform for JsonOffload {
         // markers in `result.compressed` stay informational — the LLM
         // retrieves the full original via this outer hash.
         let key = md5_hex_24(content);
-        store.put(&key, content);
+        if store.try_put(&key, content).is_err() || store.get(&key).as_deref() != Some(content) {
+            return Err(TransformError::internal(NAME, "CCR storage failed"));
+        }
         let mut output = result.compressed;
         output.push_str("\n[json_offload CCR: hash=");
         output.push_str(&key);
@@ -202,6 +204,26 @@ mod tests {
     use super::*;
     use crate::ccr::InMemoryCcrStore;
     use crate::transforms::pipeline::config::PipelineConfig;
+
+    struct RejectingStore;
+    impl CcrStore for RejectingStore {
+        fn put(&self, _: &str, _: &str) {}
+        fn get(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn len(&self) -> usize {
+            0
+        }
+    }
+
+    #[test]
+    fn failed_storage_rejects_direct_json_offload() {
+        let input = build_tabular_array(500);
+        assert!(matches!(
+            offload().apply(&input, &CompressionContext::default(), &RejectingStore),
+            Err(TransformError::Internal { .. })
+        ));
+    }
 
     fn cfg() -> JsonOffloadConfig {
         PipelineConfig::default().offload.json

@@ -1,0 +1,30 @@
+[
+  {
+    "id": "json-jobs",
+    "file": "json-jobs.txt",
+    "command": "curl https://fixture.invalid/jobs",
+    "probes": [
+      "JOB-0167",
+      "E_BILLING_7391",
+      "9876",
+      "03:17 UTC"
+    ],
+    "origin": "synthétique",
+    "sha256": "98a109ff03dd0539b2d552f3970beef88e39f8996c31f7c37db04b212c11fc3e",
+    "exit_code": 0
+  },
+  {
+    "id": "json-search",
+    "file": "json-search.txt",
+    "command": "rg --json worker src",
+    "probes": [
+      "validateTrustBoundary",
+      "E_OWNER_83",
+      "src/module-121.ts",
+      "131"
+    ],
+    "origin": "synthétique",
+    "sha256": "4b74f8ef2767a727e385a69635bc57974473fd8126723759006813ec02c1a2c1",
+    "exit_code": 0
+  }
+]

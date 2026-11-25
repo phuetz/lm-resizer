@@ -486,7 +486,15 @@ impl DiffCompressor {
             // (typically the Python shim) is responsible — see the
             // method-level docs.
             if let Some(s) = store {
-                s.put(&key, content);
+                if s.try_put(&key, content).is_err() || s.get(&key).as_deref() != Some(content) {
+                    let failed = DiffCompressorStats {
+                        ccr_skipped_reason: Some("CCR storage failed".into()),
+                        output_lines: original_line_count,
+                        compression_ratio: 1.0,
+                        ..Default::default()
+                    };
+                    return (pass_through_result(content, original_line_count), failed);
+                }
             }
             cache_key = Some(key);
             stats.cache_key_emitted = true;
@@ -1428,6 +1436,26 @@ mod tests {
         assert!(r.compressed.contains(&format!("hash={key}")));
         // Original must round-trip through the store.
         assert_eq!(store.get(&key).as_deref(), Some(input.as_str()));
+    }
+
+    #[test]
+    fn failed_storage_preserves_direct_diff() {
+        struct Reject;
+        impl CcrStore for Reject {
+            fn put(&self, _: &str, _: &str) {}
+            fn get(&self, _: &str) -> Option<String> {
+                None
+            }
+            fn len(&self) -> usize {
+                0
+            }
+        }
+        let input = build_synthetic_diff(8);
+        let (result, stats) =
+            DiffCompressor::default().compress_with_store(&input, "", Some(&Reject));
+        assert_eq!(result.compressed, input);
+        assert!(result.cache_key.is_none());
+        assert!(!stats.cache_key_emitted);
     }
 
     #[test]

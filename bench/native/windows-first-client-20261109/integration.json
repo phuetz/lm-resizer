@@ -1,0 +1,206 @@
+{
+  "result": "PASS",
+  "events": [
+    {
+      "args": [
+        "install",
+        "--client",
+        "claude",
+        "--scope",
+        "project",
+        "--project-dir",
+        "D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été"
+      ],
+      "exit": 0,
+      "stdout": "Configured Claude Code MCP server at D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été\\.mcp.json\n",
+      "stderr": ""
+    },
+    {
+      "mcp_command": "D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\bin\\lm-resizer.exe",
+      "mcp_exit": 0,
+      "mcp_replies": [
+        {
+          "jsonrpc": "2.0",
+          "id": 1,
+          "result": {
+            "protocolVersion": "2024-11-05",
+            "capabilities": {
+              "tools": {}
+            },
+            "serverInfo": {
+              "name": "lm-resizer",
+              "version": "0.2.7"
+            }
+          }
+        },
+        {
+          "jsonrpc": "2.0",
+          "id": 2,
+          "result": {
+            "tools": [
+              {
+                "name": "lm_resizer_compress",
+                "description": "Compress tool output, logs, diffs, JSON, or text and return CCR retrieval keys.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "content": {
+                      "type": "string"
+                    },
+                    "query": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "content"
+                  ]
+                }
+              },
+              {
+                "name": "lm_resizer_tool_output",
+                "description": "Compress already captured output using the named command's filter; never execute that command.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "content": {
+                      "type": "string"
+                    },
+                    "command": {
+                      "type": "string"
+                    },
+                    "exit_code": {
+                      "type": "integer",
+                      "default": 0
+                    },
+                    "raw_on_failure": {
+                      "type": "boolean",
+                      "default": false
+                    },
+                    "query": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "content",
+                    "command"
+                  ]
+                }
+              },
+              {
+                "name": "lm_resizer_retrieve",
+                "description": "Retrieve original content by CCR hash.",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {
+                    "hash": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "hash"
+                  ]
+                }
+              },
+              {
+                "name": "lm_resizer_stats",
+                "description": "Return CCR store statistics and recorded activity (execution, retrieval and proxy history).",
+                "inputSchema": {
+                  "type": "object",
+                  "properties": {}
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "args": [
+        "install-hooks",
+        "--client",
+        "codex",
+        "--project-dir",
+        "D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été",
+        "--force"
+      ],
+      "exit": 0,
+      "stdout": "Installed hook helpers in D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été\\.lm-resizer\\hooks\n  updated D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été\\AGENTS.md\n",
+      "stderr": ""
+    },
+    {
+      "args": [
+        "install-hooks",
+        "--client",
+        "claude",
+        "--project-dir",
+        "D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été",
+        "--force"
+      ],
+      "exit": 0,
+      "stdout": "Installed hook helpers in D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été\\.lm-resizer\\hooks\n  updated D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été\\CLAUDE.md\n",
+      "stderr": ""
+    },
+    {
+      "args": [
+        "init-native-hooks",
+        "--client",
+        "all",
+        "--project-dir",
+        "D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été"
+      ],
+      "exit": 0,
+      "stdout": "Wrote native hook config under D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été\n  D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été\\.codex\\hooks.json\n  D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été\\.claude\\settings.json\n",
+      "stderr": ""
+    },
+    {
+      "args": [
+        "hook",
+        "--client",
+        "codex",
+        "--event",
+        "PreToolUse"
+      ],
+      "exit": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"allow\",\"permissionDecisionReason\":\"lm-resizer auto-rewrite\",\"updatedInput\":{\"command\":\"\\\"D:\\\\flotte\\\\20261109-20261109-win-lmr-premier-client-9nov\\\\18e74a510b524c8dbc55ab81d5d097c0\\\\src\\\\.flotte\\\\qa\\\\bin\\\\lm-resizer.exe\\\" exec -- git log -100\",\"description\":\"Essai synthétique\"}}}\n",
+      "stderr": ""
+    },
+    {
+      "args": [
+        "hook",
+        "--client",
+        "claude",
+        "--event",
+        "PreToolUse"
+      ],
+      "exit": 0,
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"updatedInput\":{\"command\":\"\\\"D:\\\\flotte\\\\20261109-20261109-win-lmr-premier-client-9nov\\\\18e74a510b524c8dbc55ab81d5d097c0\\\\src\\\\.flotte\\\\qa\\\\bin\\\\lm-resizer.exe\\\" exec -- git log -100\",\"description\":\"Essai synthétique\"}}}\n",
+      "stderr": ""
+    },
+    {
+      "args": [
+        "uninstall-hooks",
+        "--client",
+        "all",
+        "--project-dir",
+        "D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été"
+      ],
+      "exit": 0,
+      "stdout": "Removed 2 instruction blocks, 4 helper files and 2 native hook files\n  updated D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été\\AGENTS.md\n  updated D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été\\CLAUDE.md\n  removed helper D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été\\.lm-resizer\\hooks\\rewrite.sh\n  removed helper D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été\\.lm-resizer\\hooks\\rewrite.ps1\n  removed helper D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été\\.lm-resizer\\hooks\\AGENT_RULES.md\n  removed helper D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été\\.lm-resizer\\hooks\\README.md\n  removed native config D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été\\.codex\\hooks.json\n  removed native config D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été\\.claude\\settings.json\n",
+      "stderr": ""
+    },
+    {
+      "args": [
+        "uninstall",
+        "--client",
+        "claude",
+        "--scope",
+        "project",
+        "--project-dir",
+        "D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été"
+      ],
+      "exit": 0,
+      "stdout": "Removed Claude Code MCP server from D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\projet agent été\\.mcp.json\n",
+      "stderr": ""
+    }
+  ]
+}

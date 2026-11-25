@@ -11,14 +11,25 @@ archives to a release.
 - [ ] `dist/release-evidence.json` lists the WASM npm tarball.
 - [ ] `dist/release-evidence.json` lists the platform binary archive.
 - [ ] `dist/SHA256SUMS` lists hashes for release artifacts.
+- [ ] Each binary archive has a matching `.sig` made by
+      `scripts/sign-release.sh` with the maintainer key, outside GitHub.
+- [ ] Each binary archive has a matching `.sha256` sidecar, and the public
+      release contains both files.
 - [ ] `dist/release-evidence.json` lists provider cache fixtures.
 - [ ] The npm publish dry-run completed successfully.
 - [ ] `scripts/check-publish-readiness.ps1` or
       `scripts/check-publish-readiness.sh` completed successfully.
 - [ ] The local proxy preview smoke test completed successfully.
-- [ ] The release archive contains `release-evidence.json`, docs, examples,
-      fixtures, scripts, GitHub workflow/templates, contribution/security
-      guidance, the C header, and the WASM wrapper package.
+- [ ] The binary archive contains the executable, `release-evidence.json`,
+      user docs, license, contribution/security guidance, skills and their
+      installer. Development fixtures, workflows and WASM packages stay in
+      the repository or their separate distribution.
+- [ ] The packaged executable passes the source/JSON recovery test:
+      `LM_RESIZER_TEST_BINARY=/path/to/lm-resizer cargo test --test cli_retrieval`.
+- [ ] The separate install smoke jobs passed on Linux, macOS and Windows.
+- [ ] The Linux binary is static (`readelf -d` shows no `NEEDED`) and
+      `docker run` of it printed `--version` on `debian:12`, `ubuntu:20.04`,
+      `ubuntu:22.04` and `alpine:latest`.
 
 ## Publish Approval
 
@@ -38,6 +49,96 @@ archives to a release.
 
 ## Commands
 
+To prepare the next binary release, first merge the version-aligned code and
+create a new tag (`v0.2.7` for this change). Run **Prepare binary release draft**
+with that existing tag and `confirm=PREPARE_DRAFT`. The workflow builds four
+platform archives, verifies their checksums, and creates a draft with the
+archives and sidecars. Sign the draft outside GitHub (next section), then
+review its assets before publishing the draft manually.
+The prepared installer URLs below become usable only after that publication.
+Only then move this installation text into both READMEs and the website, and
+remove the unpublished-candidate notices together.
+Do not reuse the asset-free `v0.2.2` tag. The generated `dist` evidence and
+checksums (`dist/SHA256SUMS`, `dist/release-evidence.json`, archives) are build
+artifacts: `.gitignore` excludes them, `git ls-files dist` must print nothing,
+and `scripts/check-release.*` fails if a file under `dist/` is tracked. The
+copies tracked up to v0.2.3 were removed in the v0.2.4 preparation because they
+had gone stale (their Linux checksum matched no published archive and they
+listed one archive of four). The published hashes are the release assets
+`*.sha256` and `SHA256SUMS`, never a file from the repository.
+
+## Release signing, outside GitHub
+
+The installers accept only an archive signed by the maintainer's key (security
+audit of 21 October 2026): a `.sha256` served by the same release as the archive
+does not detect a replaced archive, because whoever can replace one asset (a
+stolen account or token, an edit of the draft) can replace both. The private key
+never goes to GitHub: no secret, no workflow step signs.
+
+An empty key is an intentional publication gate: installers fail with
+`RELEASE_KEY_NOT_CONFIGURED` before downloading or installing anything.
+`RELEASE_TAG=v0.2.7 CONFIRM=PREPARE_DRAFT node scripts/check-release-version.cjs`
+refuses draft preparation too. Never bypass signature verification or substitute
+a test key. This is RSA-3072/SHA-256 (not Minisign). The real key and publication
+remain the maintainer's responsibility.
+
+Once, before the first signed release (the maintainer only):
+
+1. Create the key on a machine you trust, protected by a passphrase, and keep a
+   backup offline:
+   `openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -aes-256-cbc -out lm-resizer-release.key`
+   then `openssl pkey -in lm-resizer-release.key -pubout -out lm-resizer-release.pub`.
+2. Write the public key into both installers with
+   `scripts/set-release-key.sh lm-resizer-release.pub`, commit `install.sh` and
+   `install.ps1`, and publish the printed SHA-256 fingerprint outside GitHub
+   (website, announcement) so that users can compare.
+3. In the repository settings, protect the tags `v*` (ruleset: no update, no
+   deletion, restricted creation) and enable immutable releases. The key in
+   `install.sh` is only as trustworthy as the tag it is fetched from; immutable
+   releases forbid replacing assets once a release is published, but not during
+   the draft: sign the draft yourself, then publish.
+
+For each release, after **Prepare binary release draft** and before publishing:
+
+```sh
+scripts/sign-release.sh --key lm-resizer-release.key --tag vX.Y.Z
+```
+
+The script refuses a release that is not a draft, downloads its archives,
+prints their `SHA256SUMS` and asks you to compare them with the hashes printed
+by the workflow step "Verify every archive and prepare aggregate checksums"
+(the draft can be edited between the workflow and your signature: a replaced
+archive would otherwise receive a valid signature), checks `SHA256SUMS`, signs each archive and `SHA256SUMS`, verifies every
+signature with the key written in the `install.sh` of the tag, and uploads the
+`.sig` files. `scripts/check-release-version.cjs` refuses to prepare a release
+whose installers carry no key, or two different keys. Without the `.sig`
+assets, both installers refuse the release: a forgotten signature is visible
+at the first installation test.
+
+Changing or revoking the key: create a new pair, run `scripts/set-release-key.sh`
+with the new public key, publish its fingerprint outside GitHub, and sign the
+next release with it. The installer of each tag keeps the key it was released
+with, so old tags keep verifying their own archives; immutable releases keep
+those archives from being replaced. If the private key leaks, say so outside
+GitHub with the new fingerprint, and treat any release signed after the leak
+as untrusted until it is re-signed with the new key.
+
+The Linux x86_64 archive is built by `scripts/build-linux-static.sh` (static
+musl binary built in an Alpine container, needs Docker) and packaged with
+`LM_RESIZER_BINARY=… LM_RESIZER_REQUIRE_STATIC=1 scripts/package-release.sh`,
+which refuses a dynamically linked binary. A binary built on `ubuntu-latest`
+needs GLIBC_2.39 and libstdc++ and does not start on Debian 12, Ubuntu 20.04/22.04
+or Alpine. The workflow proves the archive starts on those images before the
+draft is created.
+
+The tag must include `60d5cc6` and the v0.2.4, v0.2.5, v0.2.6 and v0.2.7 preparation commits. A local
+`dist/SHA256SUMS` is evidence for that local build only; it does not establish
+the hashes of GitHub assets. After publishing, run both README installers on
+clean accounts, check `lm-resizer --version` reports 0.2.7 and repeat source
+and JSON retrieval with the downloaded executable. Run the four platform
+installation checks before announcing the release. Binary publication does
+not require publishing the npm package.
+
 PowerShell:
 
 ```powershell
@@ -49,6 +150,20 @@ powershell -NoProfile -ExecutionPolicy Bypass -File scripts\publish-wasm.ps1
 ```
 
 POSIX shell:
+
+Binary archives require GNU tar. The recipe uses `tar` when it is GNU tar,
+otherwise `gtar` (the GNU tar alias on the macOS release runners). If neither
+is available, it stops before building or staging an archive.
+
+Archive entry timestamps default to the checked-out commit date. For a source
+export without `.git`, supply the source commit's Unix timestamp explicitly:
+`SOURCE_DATE_EPOCH=1700000000 ./scripts/package-release.sh` (replace the example
+with that commit's timestamp). The same variable can override the date in a
+checkout. Missing or invalid dates stop packaging before building.
+
+These settings normalize archive headers. `release-evidence.json` records the
+actual build time, so binary archive hashes identify one build, not a guarantee
+of byte-for-byte reproducibility across builds.
 
 ```bash
 ./scripts/check-release.sh
@@ -66,3 +181,44 @@ GitHub Actions:
 4. Approve the `npm-production` environment deployment.
 5. Prefer npm trusted publishing/OIDC. `NPM_TOKEN` remains supported as a
    fallback for repositories that have not enabled trusted publishing yet.
+
+## Prepared installation text after publication
+
+**Maintainer template, unavailable for the unpublished candidate.** Copy this
+text to both READMEs and the website only after the public signing key, tag and
+signed release assets are available and the download/install checks pass.
+While the key is empty, the entry points must offer an existing-checkout source
+installation instead. Do not substitute a test key.
+
+Linux and macOS:
+
+~~~sh
+curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.sh -o install.sh && sh install.sh
+export PATH="$HOME/.local/bin:$PATH"
+lm-resizer --version
+~~~
+
+Windows PowerShell:
+
+~~~powershell
+irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.ps1 | iex
+~~~
+
+The installer checks the archive signature with the embedded maintainer key,
+then its SHA-256 and binary version. Linux/macOS require `openssl`.
+`LM_RESIZER_INSTALL_DIR` selects the destination (default `~/.local/bin`).
+The Windows installer updates the user PATH. On Linux/macOS, add the destination
+to the shell PATH if needed. Prepared platforms are Linux x86_64, macOS
+x86_64/arm64 and Windows x86_64; a platform is validated only after its own
+installation smoke test passes. A fresh-machine duration has not been measured.
+
+Tagged sources (after publication), from any parent directory (the default state
+directory is `~/.local/state/lm-resizer`, so a clone at `~/lm-resizer` stays clean):
+
+~~~sh
+git clone --branch v0.2.7 https://github.com/phuetz/lm-resizer.git
+cd lm-resizer
+~~~
+
+Then follow the platform prerequisites and source-install commands in the README.
+The unpublished candidate uses an existing checkout instead of this tag.
