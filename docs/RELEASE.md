@@ -50,7 +50,7 @@ archives to a release.
 ## Commands
 
 To prepare the next binary release, first merge the version-aligned code and
-create a new tag (`v0.2.7` for this change). Run **Prepare binary release draft**
+create a new tag (`v0.2.8` for this change). Run **Prepare binary release draft**
 with that existing tag and `confirm=PREPARE_DRAFT`. The workflow builds four
 platform archives, verifies their checksums, and creates a draft with the
 archives and sidecars. Sign the draft outside GitHub (next section), then
@@ -77,7 +77,7 @@ never goes to GitHub: no secret, no workflow step signs.
 
 An empty key is an intentional publication gate: installers fail with
 `RELEASE_KEY_NOT_CONFIGURED` before downloading or installing anything.
-`RELEASE_TAG=v0.2.7 CONFIRM=PREPARE_DRAFT node scripts/check-release-version.cjs`
+`RELEASE_TAG=v0.2.8 CONFIRM=PREPARE_DRAFT node scripts/check-release-version.cjs`
 refuses draft preparation too. Never bypass signature verification or substitute
 a test key. This is RSA-3072/SHA-256 (not Minisign). The real key and publication
 remain the maintainer's responsibility.
@@ -131,10 +131,10 @@ needs GLIBC_2.39 and libstdc++ and does not start on Debian 12, Ubuntu 20.04/22.
 or Alpine. The workflow proves the archive starts on those images before the
 draft is created.
 
-The tag must include `60d5cc6` and the v0.2.4, v0.2.5, v0.2.6 and v0.2.7 preparation commits. A local
+The tag must include `60d5cc6` and the v0.2.4, v0.2.5, v0.2.6, v0.2.7 and v0.2.8 preparation commits. A local
 `dist/SHA256SUMS` is evidence for that local build only; it does not establish
 the hashes of GitHub assets. After publishing, run both README installers on
-clean accounts, check `lm-resizer --version` reports 0.2.7 and repeat source
+clean accounts, check `lm-resizer --version` reports 0.2.8 and repeat source
 and JSON retrieval with the downloaded executable. Run the four platform
 installation checks before announcing the release. Binary publication does
 not require publishing the npm package.
@@ -193,7 +193,7 @@ installation instead. Do not substitute a test key.
 Linux and macOS:
 
 ~~~sh
-curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.sh -o install.sh && sh install.sh
+curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.8/install.sh -o install.sh && sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
 lm-resizer --version
 ~~~
@@ -201,7 +201,7 @@ lm-resizer --version
 Windows PowerShell:
 
 ~~~powershell
-irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.ps1 | iex
+irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.8/install.ps1 | iex
 ~~~
 
 The installer checks the archive signature with the embedded maintainer key,
@@ -216,7 +216,7 @@ Tagged sources (after publication), from any parent directory (the default state
 directory is `~/.local/state/lm-resizer`, so a clone at `~/lm-resizer` stays clean):
 
 ~~~sh
-git clone --branch v0.2.7 https://github.com/phuetz/lm-resizer.git
+git clone --branch v0.2.8 https://github.com/phuetz/lm-resizer.git
 cd lm-resizer
 ~~~
 
