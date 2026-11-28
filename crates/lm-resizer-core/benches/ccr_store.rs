@@ -89,13 +89,11 @@ impl CcrStore for LegacyMutexStore {
 
     fn get(&self, hash: &str) -> Option<String> {
         let mut g = self.inner.lock().unwrap();
-        let entry = g.map.get(hash)?;
-        if entry.inserted.elapsed() > self.ttl {
+        if g.map.get(hash)?.inserted.elapsed() > self.ttl {
             g.map.remove(hash);
-            None
-        } else {
-            Some(entry.payload.clone())
+            return None;
         }
+        g.map.get(hash).map(|e| e.payload.clone())
     }
 
     fn len(&self) -> usize {
