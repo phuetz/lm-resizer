@@ -24,6 +24,10 @@ aligned to 0.2.8. It has not been published by this preparation process.
   lock is refreshed: rustls 0.23.46, rustls-webpki 0.103.17, webpki-roots
   1.0.12, url 2.5.9, tokio 1.54.1, anyhow 1.0.105, rustix 1.1.6 and
   crossbeam-epoch 0.9.21 among others.
+- The minimum Rust version for `lm-resizer-core` and `lm-resizer-wasm` rises
+  from 1.86 to 1.89, forced by the RUSTSEC-2026-0459 fix (`rusqlite` 0.43 needs
+  1.89; `libsqlite3-sys` 0.40 and `encoding_rs` 0.8.44 need 1.88). The CLI
+  keeps its 1.91 minimum.
 - Version 0.2.8 is aligned across the Cargo manifests, the lock, the npm
   package, the plugin metadata, both installers and the release documentation.
 - crates.io metadata is prepared: `documentation` for the CLI crate, a versioned

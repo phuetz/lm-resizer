@@ -36,6 +36,11 @@ plus the publication-readiness corrections below.
   rustls-webpki, webpki-roots, url, tokio, anyhow, rustix and crossbeam-epoch
   among others. `cargo audit` reports no vulnerability; the two unmaintained
   transitive crates (`number_prefix`, `paste`) have no fixed upgrade.
+- The minimum Rust version for `lm-resizer-core` and `lm-resizer-wasm` rises
+  from 1.86 to **1.89**. The RUSTSEC-2026-0459 fix forces it: `rusqlite` 0.43
+  requires 1.89, `libsqlite3-sys` 0.40 and `encoding_rs` 0.8.44 require 1.88.
+  The workspace `rust-version`, the CI `minimum-rust` matrix, both crate
+  READMEs and the documentation are aligned; the CLI keeps its 1.91 minimum.
 
 ### Publication metadata
 - Version 0.2.8 is aligned across the Cargo manifests, the npm package, the

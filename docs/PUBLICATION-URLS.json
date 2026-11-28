@@ -413,7 +413,7 @@
       "file": "crates/lm-resizer-core/README.md",
       "line": 4,
       "kind": "destination_reference",
-      "text": "used by [LM Resizer](https://github.com/phuetz/lm-resizer). Requires Rust 1.86."
+      "text": "used by [LM Resizer](https://github.com/phuetz/lm-resizer). Requires Rust 1.89."
     },
     {
       "file": "crates/lm-resizer-core/README.md",
