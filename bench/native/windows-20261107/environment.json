@@ -1,0 +1,18 @@
+{
+  "date": "2026-11-07T18:48:57.1107155+01:00",
+  "head": "0a0fcc0756593cf06eac72d7bed472ebfdbeca53",
+  "branch": "sol/win-lmr-suite-0-2-7-7nov-2026-11-07",
+  "windows": {
+    "WindowsProductName": "Windows 10 Pro",
+    "WindowsVersion": "2009",
+    "OsVersion": "10.0.28020",
+    "OsBuildNumber": "28020",
+    "OsArchitecture": "64 bits"
+  },
+  "rustc": "rustc 1.95.0 (59807616e 2026-04-14)",
+  "cargo": "cargo 1.95.0 (f2d3ce0bd 2026-03-21)",
+  "python": "Python 3.12.10",
+  "node": "v24.14.0",
+  "dotnet": "10.0.300",
+  "installed_lmr_sha256": "A20A74780B091A2FFE81A070C01B368AC0658027CA7E5C2AA37FA0BF0C9EF023"
+}

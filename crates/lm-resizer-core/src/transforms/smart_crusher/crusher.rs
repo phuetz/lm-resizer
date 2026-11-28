@@ -611,6 +611,9 @@ impl SmartCrusher {
         };
         if let CellClass::Opaque(kind) = classify_cell(&Value::String(s.to_string()), &cfg) {
             let marker = emit_opaque_ccr_marker(s, &kind, self.ccr_store.as_ref());
+            if marker == s {
+                return (Value::String(marker), String::new());
+            }
             let kind_label = opaque_kind_label(&kind);
             return (Value::String(marker), format!("string_ccr:{kind_label}"));
         }
@@ -773,7 +776,19 @@ impl SmartCrusher {
             let h = hash_canonical(&canonical);
             let marker = format!("<<ccr:{h} {dropped_count}_rows_offloaded>>");
             if let Some(store) = &self.ccr_store {
-                store.put(&h, &canonical);
+                if store.try_put(&h, &canonical).is_err()
+                    || store.get(&h).as_deref() != Some(canonical.as_str())
+                {
+                    tracing::warn!("CCR storage failed; array offload discarded");
+                    return CrushArrayResult {
+                        items: items.to_vec(),
+                        strategy_info: "storage-failure".to_string(),
+                        ccr_hash: None,
+                        dropped_summary: String::new(),
+                        compacted: None,
+                        compaction_kind: None,
+                    };
+                }
             }
             (Some(h), marker)
         } else {
@@ -1487,6 +1502,32 @@ mod tests {
             result.dropped_summary
         );
         assert!(result.dropped_summary.contains("rows_offloaded"));
+    }
+
+    #[test]
+    fn failed_storage_preserves_array_rows() {
+        struct Reject;
+        impl CcrStore for Reject {
+            fn put(&self, _: &str, _: &str) {}
+            fn get(&self, _: &str) -> Option<String> {
+                None
+            }
+            fn len(&self) -> usize {
+                0
+            }
+        }
+        let cfg = SmartCrusherConfig {
+            lossless_min_savings_ratio: 0.99,
+            ..Default::default()
+        };
+        let c = SmartCrusherBuilder::new(cfg)
+            .with_ccr_store(Arc::new(Reject))
+            .build();
+        let items: Vec<Value> = (0..50).map(|_| json!({"status": "ok"})).collect();
+        let result = c.crush_array(&items, "", 1.0);
+        assert_eq!(result.items, items);
+        assert!(result.ccr_hash.is_none());
+        assert!(result.dropped_summary.is_empty());
     }
 
     #[test]

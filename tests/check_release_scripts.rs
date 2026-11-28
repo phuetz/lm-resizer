@@ -47,3 +47,12 @@ fn powershell_scripts_avoid_partial_name_assembly_load() {
         "install.ps1 doit charger ZipFile via Add-Type -AssemblyName"
     );
 }
+
+#[test]
+fn cargo_lock_does_not_contain_yanked_der_package() {
+    let lock = fs::read_to_string("Cargo.lock").expect("failed to read Cargo.lock");
+    assert!(
+        !lock.contains("\nname = \"der\"\n"),
+        "Cargo.lock must not pull yanked crate `der`"
+    );
+}

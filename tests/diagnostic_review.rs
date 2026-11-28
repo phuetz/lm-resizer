@@ -1,4 +1,4 @@
-//! Grok3: preserve values, panic bodies and locations, not just the verdict.
+//! Diagnostic contract: preserve values, panic bodies and locations, not just the verdict.
 use std::process::Command;
 
 #[test]
@@ -126,7 +126,7 @@ fn direct_grep_and_rg_keep_source_matches_even_when_named_error_or_panic() {
         assert!(out.status.success());
         let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
         let view = report["output"].as_str().unwrap();
-        assert!(view.contains("399 matches"));
+        assert!(view.contains("399 matching lines"));
         let mut shown = 0;
         for line in view.lines() {
             if let Some(caps) = location.captures(line) {

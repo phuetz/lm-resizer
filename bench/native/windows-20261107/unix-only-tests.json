@@ -1,0 +1,23 @@
+{
+  "methods": {
+    "api_key_hygiene": [
+      "key_from_environment_is_not_forwarded_in_argv",
+      "key_from_flag_is_not_forwarded_to_the_proxy_argv",
+      "key_file_must_be_private_and_is_not_forwarded_in_argv"
+    ],
+    "proxy_security": [
+      "upstream_redirect_is_not_followed_with_the_api_key",
+      "request_with_a_foreign_host_header_is_refused",
+      "non_loopback_listen_requires_an_explicit_flag",
+      "browser_requests_from_another_origin_never_reach_the_upstream",
+      "clients_without_a_foreign_origin_still_reach_the_upstream"
+    ],
+    "stats_interfaces": [
+      "mcp_stats_matches_cli_with_exec_history",
+      "http_stats_matches_cli_with_exec_history"
+    ]
+  },
+  "current_method_count": 10,
+  "historical_linux_failures_in_mission": 9,
+  "methods_executed_on_windows": 0
+}

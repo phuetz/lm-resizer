@@ -25,7 +25,7 @@ $required = @(
   "index.js",
   "index.d.ts",
   "README.md",
-  "LICENSE",
+  "LICENSE", "THIRD-PARTY-NOTICES",
   "lm_resizer_wasm.wasm"
 )
 foreach ($path in $required) {

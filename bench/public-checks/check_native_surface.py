@@ -10,8 +10,12 @@ import subprocess
 
 def check(binary):
     binary = str(Path(binary).resolve())
-    strings = subprocess.check_output(['strings', binary])
-    assert not any(name in strings.lower() for name in [b'rtk', b'headroom']), 'forbidden name in published binary strings'
+    # Match printable ASCII runs like strings' default scan, without an external
+    # executable (not present on a stock Windows host). Keep runs separate.
+    strings = b'\n'.join(re.findall(rb'[\x20-\x7e]{4,}', Path(binary).read_bytes()))
+    # Product labels may have '-' or '_' suffixes; TLS names such as CertKeyShare
+    # and certkey must not be mistaken for a product named "rtk".
+    assert not re.search(rb'(?i)(?<![a-z0-9])(?:rtk|headroom)(?![a-z0-9])', strings), 'forbidden name in published binary strings'
     tree = subprocess.check_output(['cargo', 'tree', '-p', 'lm-resizer', '--locked', '--prefix', 'none'], text=True)
     packages = [line.split()[0].lower() for line in tree.splitlines() if line.split()]
     assert not any(any(name in package for package in packages) for name in ['rtk', 'headroom']), 'forbidden product dependency'

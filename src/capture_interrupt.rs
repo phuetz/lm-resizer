@@ -18,6 +18,30 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_PARTIAL_TEE: AtomicU64 = AtomicU64::new(0);
 
+pub(crate) fn is_tee_archive_name(name: &str) -> bool {
+    let Some(stem) = name.strip_suffix(".log") else {
+        return false;
+    };
+    let is_hex = |text: &str, width| {
+        text.len() == width
+            && text
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    };
+    let Some(partial) = stem.strip_prefix("partial-") else {
+        return is_hex(stem, 64);
+    };
+    let mut parts = partial.splitn(3, '-');
+    matches!(
+        (parts.next(), parts.next(), parts.next()),
+        (Some(pid), Some(epoch), Some(serial))
+            if !pid.is_empty()
+                && pid.bytes().all(|byte| byte.is_ascii_digit())
+                && is_hex(epoch, 32)
+                && is_hex(serial, 16)
+    )
+}
+
 /// A tee file written and flushed incrementally during capture.
 ///
 /// Failure to create or update state must never prevent the producer from
@@ -102,6 +126,18 @@ impl DurableTee {
             if file.sync_all().is_err() {
                 crate::warn_state_unwritable(&path);
             }
+        }
+        // A complete silent command has no bytes to recover. Remove the
+        // incremental file instead of publishing the SHA-256 of an empty log.
+        // An incomplete capture is different: preserve its partial evidence.
+        if self.complete && raw.is_empty() {
+            if let Err(error) = std::fs::remove_file(&path) {
+                eprintln!(
+                    "lm-resizer: impossible de supprimer l'archive vide {} : {error}",
+                    path.display()
+                );
+            }
+            return None;
         }
         if !self.complete {
             return path

@@ -7,6 +7,11 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
+/// Dossier d'état par défaut d'un HOME vierge (XDG ; `~/lm-resizer` jusqu'à la 0.2.7).
+fn default_state(home: &Path) -> std::path::PathBuf {
+    home.join(".local").join("state").join("lm-resizer")
+}
+
 fn mode(path: &Path) -> u32 {
     fs::metadata(path).unwrap().permissions().mode() & 0o7777
 }
@@ -38,7 +43,7 @@ fn state_directory_and_files_are_private_whatever_the_umask() {
         home.path(),
         &["exec", "--", "printf", "%s", "Bearer sk-hist-SECRET"],
     );
-    let state = home.path().join("lm-resizer");
+    let state = default_state(home.path());
     assert_eq!(mode(&state), 0o700, "dossier d'état");
     assert_eq!(mode(&state.join("tee")), 0o700, "dossier tee");
     assert_eq!(mode(&state.join("exec-history.jsonl")), 0o600, "historique");
@@ -61,7 +66,7 @@ fn ccr_database_is_private_whatever_the_umask() {
         home.path(),
         &["compress", "--input", input.to_str().unwrap()],
     );
-    let database = home.path().join("lm-resizer").join("ccr.sqlite3");
+    let database = default_state(home.path()).join("ccr.sqlite3");
     assert!(database.exists(), "le store CCR n'a pas été créé");
     assert_eq!(mode(&database), 0o600, "base CCR");
     assert_eq!(mode(database.parent().unwrap()), 0o700, "dossier d'état");

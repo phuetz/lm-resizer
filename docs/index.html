@@ -99,7 +99,7 @@
 <body>
 <div class="wrap">
   <header>
-    <div class="brand"><span class="mark">&gt;_</span> lm-resizer <span class="version">0.2.7</span></div>
+    <div class="brand"><span class="mark">&gt;_</span> lm-resizer <span class="version">0.2.8</span></div>
     <nav>
       <a href="#why">Why</a>
       <a href="#together">Together</a>
@@ -136,32 +136,21 @@
         </div>
         <div class="flow">
           <div class="terminal">
-            <strong>Noisy input</strong><br>
-            <span class="green">INFO</span> running cargo build<br>
-            <span class="cyan">DEBUG</span> cache miss abc123<br>
-            <span class="amber">WARN</span> repeated stack trace<br>
-            <span class="red">ERROR</span> expected `}` at line 87<br>
-            ...<br>
-            1,284 repeated lines<br>
-            huge provider JSON payload<br>
-            diff noise and search output
+            <strong>Reproducible synthetic input</strong><br>
+            <code>python3 -c "print('INFO worker ready\n'*200,end='')"</code><br><br>
+            INFO worker ready<br>
+            <span class="cyan">200 identical lines, 3600 bytes</span>
           </div>
           <div>
             <div class="compressor"><div><b>&gt;_</b>filter<br>score<br>offload</div></div>
             <div class="arrow">→</div>
           </div>
           <div class="terminal">
-            <strong>Compressed output</strong><br>
-            <span class="green">SUMMARY</span><br>
-            Parser failure in src/parser/mod.rs at line 87.<br>
-            <hr>
-            <span class="green">RELEVANT CONTEXT</span><br>
-            85 let item = parse_item(tokens)?;<br>
-            86 items.push(item);<br>
-            87 // expected `}`<br>
-            <hr>
-            <span class="green">RECOVERY</span><br>
-            [raw: &lt;tee-id&gt;] → lm-resizer tee read &lt;tee-id&gt;
+            <strong>Actual CLI output</strong><br>
+            <code>lm-resizer exec -- python3 -c "print('INFO worker ready\n'*200,end='')"</code><br><br>
+            INFO worker ready<br>
+            [repeat 199 more]<br>
+            [tee:f0865c555d97] lm-resizer tee read f0865c555d97
           </div>
         </div>
         <div class="metrics">
@@ -193,7 +182,7 @@
       <div class="grid3" style="margin-bottom:18px">
         <div class="card"><h3>Code Explorer (separate project)</h3><p>Answers structural questions: where is the logic, what calls this, what changes if this symbol moves?</p></div>
         <div class="card"><h3><a href="https://github.com/phuetz/lm-resizer">lm-resizer</a></h3><p>Filters the noisy outputs produced while the agent tests, searches, builds, reviews and calls providers.</p></div>
-        <div class="card"><h3>Code Buddy toolchain</h3><p>A practical direction for agentic coding: map the repo, preserve context, orchestrate the work.</p></div>
+        <div class="card"><h3>Recoverable output</h3><p>Inspect the compact view, then retrieve the original bytes when complete evidence matters.</p></div>
       </div>
       <h2>Agent alone vs. agent with lm-resizer</h2>
       <p class="lead">The point is not only to compress text. The point is to make Claude Code and Codex easier to trust because the prompt contains less waste and more useful evidence.</p>
@@ -243,20 +232,16 @@
 
     <section id="start">
       <h2>Quick start</h2>
-      <p>Install signed v0.2.7 release archives on Linux or macOS:</p>
-      <pre>bash -o pipefail -c 'curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.sh | sh'</pre>
-      <p>For Windows, use the <a href="https://github.com/phuetz/lm-resizer/blob/master/README.md">PowerShell command in the README</a>. To build from source:</p>
+      <p><b>Release candidate 0.2.8, unpublished.</b> Signed downloads are unavailable until the maintainer publishes the signing key and release assets. Use an existing checkout and the <a href="https://github.com/phuetz/lm-resizer/blob/main/README.md#install-from-source">source-install prerequisites and platform commands</a>. Prepared release text is in the <a href="RELEASE.md#prepared-installation-text-after-publication">release checklist</a>. The latest published binary release is <a href="https://github.com/phuetz/lm-resizer/releases/tag/v0.2.6">v0.2.6</a> (12 October 2026, SHA-256 checksums without a signature); its installation steps are in that tag's README.</p>
       <div class="grid2">
-        <pre><span class="c"># Build the local binary</span>
-git clone https://github.com/phuetz/lm-resizer
-cd lm-resizer
+        <pre><span class="c"># From an existing checkout, with Rust 1.95.0 and C/C++ prerequisites</span>
 cargo install --quiet --path . --locked --root "$HOME/.local"
 export PATH="$HOME/.local/bin:$PATH"
 
 <span class="c"># Create a sample, then compress it</span>
 awk 'BEGIN { for (i=1; i&lt;=200; i++) print "worker queue: repeated diagnostic context" }' &gt; tool-output.txt
 <span class="k">lm-resizer</span> compress --input tool-output.txt --json
-<span class="k">lm-resizer</span> exec --stream -- cargo build</pre>
+<span class="k">lm-resizer</span> exec --stream -- git status</pre>
         <pre><span class="c"># Run the local proxy</span>
 <span class="k">lm-resizer</span> serve --bind 127.0.0.1:8787
 
@@ -270,7 +255,7 @@ awk 'BEGIN { for (i=1; i&lt;=200; i++) print "worker queue: repeated diagnostic 
     <section id="about">
       <h2>Part of a visible agent-tooling story</h2>
       <div class="about">
-        <p><b>lm-resizer is the context-budget layer.</b> Code Explorer maps the codebase, Code Buddy orchestrates coding work, and lm-resizer keeps command output, diffs, logs and provider payloads small enough for agents to use effectively.</p>
+        <p><b>lm-resizer is the context-budget layer.</b> Code Explorer maps the codebase, and lm-resizer keeps command output, diffs, logs and provider payloads small enough for agents to use effectively.</p>
         <p>Created by <b>LM Resizer contributors</b> as part of a practical toolchain for developers who want AI agents to work on real repositories, not just demos.</p>
         <p>Built in Rust, local-first, Apache-2.0 licensed, and designed for real Claude Code, Codex and MCP workflows.</p>
       </div>

@@ -1,4 +1,4 @@
-# LM Resizer 0.2.7 — prédistribution locale NON SIGNÉE
+# LM Resizer 0.2.8 — prédistribution locale NON SIGNÉE
 
 Cette archive d'essai contient les binaires Linux x86_64 statique et Windows
 x86_64, la licence Apache-2.0 et les notices tierces. Aucune compilation, aucun
@@ -8,8 +8,9 @@ PowerShell 5.1 ou ultérieur et le runtime Microsoft Visual C++ x64
 (`VCRUNTIME140.dll`, plus l'UCRT du système). Ce runtime était déjà présent sur
 la machine de recette Windows 11 ; il n'est pas fourni par cette archive.
 Une machine Windows vierge sans ce runtime n'a pas été testée. Si Windows
-signale cette DLL absente, installer le Microsoft Visual C++ Redistributable
-x64 ; aucun compilateur n'est nécessaire.
+signale cette DLL absente, conserver l'erreur et demander au mainteneur de préparer
+le prérequis ; aucun compilateur n'est nécessaire. La durée d'installation sur
+une machine vierge n'a pas été mesurée.
 
 **Ce n'est pas une release signée.** Le SHA-256 permet de comparer les octets à
 l'empreinte transmise séparément ; il ne garantit pas l'identité de l'auteur.
@@ -28,7 +29,7 @@ dossier. Ne pas lancer les installateurs de publication `install.sh` ou
 Dans PowerShell, se placer dans le sous-dossier extrait `windows-x86_64` :
 
 ```powershell
-$dest = Join-Path $env:USERPROFILE 'LM Resizer local 0.2.7'
+$dest = Join-Path $env:USERPROFILE 'LM Resizer local 0.2.8'
 & .\manage-windows.ps1 -Action install -Destination $dest
 & "$dest\lm-resizer.exe" --version
 & "$dest\lm-resizer.exe" exec --json --raw-on-failure -- cmd.exe /d /c 'echo premier essai'
@@ -49,7 +50,7 @@ la redirection PowerShell 5.1 peut transcoder le texte.
 Se placer dans le sous-dossier extrait `linux-x86_64` :
 
 ```sh
-dest="$HOME/LM Resizer local 0.2.7"
+dest="$HOME/LM Resizer local 0.2.8"
 sh ./manage-linux.sh install "$dest"
 "$dest/lm-resizer" --version
 "$dest/lm-resizer" exec --json --raw-on-failure -- sh -c 'echo premier essai'

@@ -42,7 +42,7 @@
 //! two real-world inputs. The hand-rolled parser here fixes both:
 //!
 //! - **Windows paths.** `^([^:]+):(\d+):(.*)$` captured only the drive
-//!   letter for `C:\Users\foo\bar.py:42:line`, then the `\d+` group
+//!   letter for `C:\workspace\fixture\bar.py:42:line`, then the `\d+` group
 //!   failed (next char is `\`). Result: every Windows-formatted line
 //!   silently dropped from `file_matches`. Rust parser detects
 //!   `[A-Za-z]:[\\/]` drive-prefix and starts the line-number scan
@@ -330,7 +330,24 @@ impl SearchCompressor {
                 stats.ccr_skip_reason = Some("compression ratio too high");
             } else if let Some(store) = store {
                 let key = md5_hex_24(content);
-                store.put(&key, content);
+                if store.try_put(&key, content).is_err()
+                    || store.get(&key).as_deref() != Some(content)
+                {
+                    stats.ccr_skip_reason = Some("CCR storage failed");
+                    return (
+                        SearchCompressionResult {
+                            compressed: content.to_string(),
+                            original: content.to_string(),
+                            original_match_count: original_count,
+                            compressed_match_count: original_count,
+                            files_affected: scored.len(),
+                            compression_ratio: 1.0,
+                            cache_key: None,
+                            summaries: BTreeMap::new(),
+                        },
+                        stats,
+                    );
+                }
                 let marker = format!(
                     "\n[{} matches compressed to {}. Retrieve more: hash={}]",
                     original_count, compressed_count, key
@@ -730,8 +747,12 @@ mod tests {
         // Pre-3e2 Python regex misread the drive colon as the
         // line-number-marker separator and silently dropped this line.
         assert_eq!(
-            parse_line(r"C:\Users\foo\bar.py:42:def main():"),
-            Some((r"C:\Users\foo\bar.py".into(), 42, "def main():".into()))
+            parse_line(r"C:\workspace\fixture\bar.py:42:def main():"),
+            Some((
+                r"C:\workspace\fixture\bar.py".into(),
+                42,
+                "def main():".into()
+            ))
         );
     }
 
@@ -739,8 +760,12 @@ mod tests {
     fn fixed_in_3e2_handles_windows_path_with_forward_slash() {
         // Ripgrep on Windows often emits forward-slash paths.
         assert_eq!(
-            parse_line("C:/Users/foo/bar.py:42:def main():"),
-            Some(("C:/Users/foo/bar.py".into(), 42, "def main():".into()))
+            parse_line("C:/workspace/fixture/bar.py:42:def main():"),
+            Some((
+                "C:/workspace/fixture/bar.py".into(),
+                42,
+                "def main():".into()
+            ))
         );
     }
 
@@ -903,6 +928,34 @@ src/main.py-44-context line";
         // Round-trip via the store.
         let key = result.cache_key.as_ref().unwrap();
         assert_eq!(store.get(key).unwrap(), content);
+    }
+
+    #[test]
+    fn failed_storage_preserves_search_results() {
+        struct Reject;
+        impl CcrStore for Reject {
+            fn put(&self, _: &str, _: &str) {}
+            fn get(&self, _: &str) -> Option<String> {
+                None
+            }
+            fn len(&self) -> usize {
+                0
+            }
+        }
+        let compressor = SearchCompressor::new(SearchCompressorConfig {
+            max_matches_per_file: 2,
+            max_total_matches: 4,
+            min_matches_for_ccr: 5,
+            min_compression_ratio_for_ccr: 0.95,
+            ..Default::default()
+        });
+        let content: String = (1..=12)
+            .map(|i| format!("src/main.py:{i}:line content {i}\n"))
+            .collect();
+        let (result, stats) = compressor.compress_with_store(&content, "", 1.0, Some(&Reject));
+        assert_eq!(result.compressed, content);
+        assert!(result.cache_key.is_none());
+        assert!(!stats.ccr_emitted);
     }
 
     #[test]

@@ -50,7 +50,9 @@ if (-not $signtool -and -not $DryRun) {
 }
 
 $targets = @()
-$releaseExe = Join-Path $root "target\release\lm-resizer.exe"
+. (Join-Path $PSScriptRoot "cargo-target-dir.ps1")
+$targetDir = Get-CargoTargetDirectory $root
+$releaseExe = Join-Path $targetDir "release/lm-resizer.exe"
 if (Test-Path $releaseExe) { $targets += $releaseExe }
 $distRoot = Join-Path $root "dist"
 if (Test-Path $distRoot) {

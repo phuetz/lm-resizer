@@ -209,9 +209,8 @@ n'entraîne pas l'autre ; les deux peuvent pourtant être présents ensemble.
   `:diagnostic-guard`. Le chemin de capture par défaut d'`exec` préfixe en plus
   un nom non natif par `native:` (rejoué : `native:toml:make:diagnostic-guard`,
   étapes vides, stderr vide). `exec --stream` et `tool-output` ne préfixent
-  pas `native:`. `hook` hors `PreToolUse` / `BeforeTool` applique le même filtre : rejoué,
-  `hook --event PostToolUse` enregistre `toml:make:diagnostic-guard`. `pipe` et
-  `discover` appellent aussi ce filtre. `exec` et `tool-output` ne sont donc
+  pas `native:`. `hook --event PostToolUse` ne comptabilise aucune économie :
+  la sortie a déjà été reçue. `pipe` et `discover` appellent aussi ce filtre. `exec` et `tool-output` ne sont donc
   pas les seules commandes à le faire. `PreToolUse` réécrit la commande, il ne
   pose pas ce suffixe.
 - **Le suffixe n'est pas posé sur tous les chemins.** `exec --raw-on-failure`
@@ -268,6 +267,10 @@ fait que le décrire.
 | `LM_RESIZER_TEE` | `0` coupe l'archive du brut de `exec` (`[raw: …]`, `tee_hint`) ; le hash CCR de `compress` reste émis. |
 | `LM_RESIZER_STORE`, `LM_RESIZER_STATE_DIR` | Chemin du store CCR et dossier d'état ; voir [PROXY-MCP](PROXY-MCP.md). |
 
+Sur Unix, si le chemin d’état contient des octets invalides en UTF-8, `lm-resizer config`
+affiche un chemin lisible dans `state_directory` et les octets exacts du chemin dans
+le tableau JSON `state_directory_bytes`.
+
 ## Ce qui n'a pas été rejoué de bout en bout
 
 - `--api-key`, `LM_RESIZER_UPSTREAM`, `LM_RESIZER_API_KEY` : le texte vient de
@@ -292,6 +295,8 @@ In stats reports, `entries` and `empty` describe only the CCR store, identified 
 ## Local HTTP proxy
 
 Start `lm-resizer serve --bind 127.0.0.1:8787` for a local preview, or use `lm-resizer wrap <agent> -- <arguments>` to start the proxy and launch an agent through it. Configure an upstream explicitly to forward provider requests; without one the provider routes return a preview. The proxy has no client authentication.
+
+Provider authentication comes from the proxy configuration, not from incoming client credentials. The HTTP proxy forwards `anthropic-version`, `anthropic-beta`, `openai-organization`, `openai-project`, `openai-beta` and `x-request-id`; it supplies the default Anthropic version if none was sent. Responses retain `Retry-After`, request identifiers and provider rate-limit headers on JSON, raw and streaming paths. Connection and framing headers are not forwarded; content encoding is retained only for unmodified raw or streaming bodies.
 
 `GET /health` checks readiness; `POST /compress` compresses text, `GET /retrieve/<hash>` returns a CCR entry, and `GET /stats` reports counters. Provider routes include `POST /v1/chat/completions`, `POST /v1/responses` and `POST /v1/messages`. `/dashboard` is optional. See [API.md](API.md) for the request format.
 

@@ -50,19 +50,23 @@ function scan(name, bytes, needles) {
 }
 
 function members(file) {
-  if (/\.(tar\.gz|tgz|tar)$/.test(file)) {
-    const list = spawnSync('tar', ['-tf', file], { encoding: 'utf8', maxBuffer: 64 << 20 });
-    if (list.status !== 0) throw new Error(`tar -tf ${file}: ${list.stderr}`);
-    return list.stdout.split('\n').filter(name => name && !name.endsWith('/')).map(name => {
-      const body = spawnSync('tar', ['-xOf', file, name], { maxBuffer: 1 << 30 });
-      if (body.status !== 0) throw new Error(`tar -xOf ${file} ${name}: ${body.stderr}`);
+  const windowsZip = process.platform === 'win32' && /\.zip$/.test(file);
+  if (windowsZip || /\.(tar\.gz|tgz|tar)$/.test(file)) {
+    // Windows ships BSD tar with ZIP support, even when unzip is absent.
+    const tar = windowsZip ? path.join(process.env.SystemRoot, 'System32', 'tar.exe') : 'tar';
+    const list = spawnSync(tar, ['-tf', file], { encoding: 'utf8', maxBuffer: 64 << 20 });
+    if (list.status !== 0) throw new Error(`${tar} -tf ${file}: ${list.error?.message ?? list.stderr}`);
+    // Native Windows tar emits CRLF; the terminator is not part of a member name.
+    return list.stdout.split(/\r?\n/).filter(name => name && !name.endsWith('/')).map(name => {
+      const body = spawnSync(tar, ['-xOf', file, name], { maxBuffer: 1 << 30 });
+      if (body.status !== 0) throw new Error(`${tar} -xOf ${file} ${name}: ${body.error?.message ?? body.stderr}`);
       return { name: `${path.basename(file)}:${name}`, bytes: body.stdout };
     });
   }
   if (/\.zip$/.test(file)) {
     const list = spawnSync('unzip', ['-Z1', file], { encoding: 'utf8', maxBuffer: 64 << 20 });
     if (list.status !== 0) throw new Error(`unzip -Z1 ${file}: ${list.stderr}`);
-    return list.stdout.split('\n').filter(name => name && !name.endsWith('/')).map(name => {
+    return list.stdout.split(/\r?\n/).filter(name => name && !name.endsWith('/')).map(name => {
       const body = spawnSync('unzip', ['-p', file, name], { maxBuffer: 1 << 30 });
       if (body.status !== 0) throw new Error(`unzip -p ${file} ${name}: ${body.stderr}`);
       return { name: `${path.basename(file)}:${name}`, bytes: body.stdout };

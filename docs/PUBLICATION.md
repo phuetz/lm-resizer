@@ -1,4 +1,4 @@
-# Publication de la candidate 0.2.7
+# Publication de la candidate 0.2.8
 
 La candidate n'est pas une release. Les signatures, l'identité Git publique,
 le tag, le push et la release appartiennent au mainteneur. Aucun de ces gestes

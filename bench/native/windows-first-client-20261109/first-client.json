@@ -1,0 +1,1481 @@
+[
+  {
+    "shell": "pwsh",
+    "case": "git-log",
+    "command": [
+      "pwsh",
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "& 'lm-resizer' 'exec' '--json' '--' 'git' 'log' '-100'; exit $LASTEXITCODE"
+    ],
+    "exit": 0,
+    "original_bytes": 35104,
+    "compressed_bytes": 26441,
+    "duration_ms": 356.2,
+    "tee": "5f41cdaeca92",
+    "recovery_ms": 288.26,
+    "original_sha256": "5f41cdaeca92468e979d48d43aa2136943d6d9e951cb94f2db76f5359213a245",
+    "recovered_sha256": "5f41cdaeca92468e979d48d43aa2136943d6d9e951cb94f2db76f5359213a245",
+    "comparison": "independent producer",
+    "test_counts": [],
+    "result": "PASS"
+  },
+  {
+    "shell": "pwsh",
+    "case": "dir-s",
+    "command": [
+      "pwsh",
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "& 'lm-resizer' 'exec' '--json' '--' 'cmd.exe' '/d' '/c' 'dir' '/s' '/b' 'D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\arbre été'; exit $LASTEXITCODE"
+    ],
+    "exit": 0,
+    "original_bytes": 122496,
+    "compressed_bytes": 122496,
+    "duration_ms": 310.15,
+    "tee": "da7716f34b10",
+    "recovery_ms": 279.13,
+    "original_sha256": "da7716f34b108b29e8c5f5c42c449167916e74587082a9c0597235a8ec051edc",
+    "recovered_sha256": "da7716f34b108b29e8c5f5c42c449167916e74587082a9c0597235a8ec051edc",
+    "comparison": "independent producer",
+    "test_counts": [],
+    "result": "PASS"
+  },
+  {
+    "shell": "pwsh",
+    "case": "failure",
+    "command": [
+      "pwsh",
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' 'D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\emit.py' 'D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\failure.bin' '37'; exit $LASTEXITCODE"
+    ],
+    "exit": 37,
+    "original_bytes": 44,
+    "compressed_bytes": 44,
+    "duration_ms": 304.77,
+    "tee": "d39beaa707be",
+    "recovery_ms": 247.27,
+    "original_sha256": "d39beaa707be57a44f7618a58d4c6ab399d0e872d9fdb20bda8a90391cf9b045",
+    "recovered_sha256": "d39beaa707be57a44f7618a58d4c6ab399d0e872d9fdb20bda8a90391cf9b045",
+    "comparison": "independent producer",
+    "test_counts": [],
+    "result": "PASS"
+  },
+  {
+    "shell": "pwsh",
+    "case": "accents-utf8",
+    "command": [
+      "pwsh",
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' 'D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\emit.py' 'D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\utf8.bin' '0'; exit $LASTEXITCODE"
+    ],
+    "exit": 0,
+    "original_bytes": 26400,
+    "compressed_bytes": 26400,
+    "duration_ms": 345.9,
+    "tee": "40aca85c77e2",
+    "recovery_ms": 235.66,
+    "original_sha256": "40aca85c77e2584b83212099a1ff15ca43295b8511a10bb15cc427d6b53a6146",
+    "recovered_sha256": "40aca85c77e2584b83212099a1ff15ca43295b8511a10bb15cc427d6b53a6146",
+    "comparison": "independent producer",
+    "test_counts": [],
+    "result": "PASS"
+  },
+  {
+    "shell": "pwsh",
+    "case": "utf16",
+    "command": [
+      "pwsh",
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' 'D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\emit.py' 'D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\utf16.bin' '23'; exit $LASTEXITCODE"
+    ],
+    "exit": 23,
+    "original_bytes": 12664,
+    "compressed_bytes": 6935,
+    "duration_ms": 319.99,
+    "tee": "3fb0cd4b8370",
+    "recovery_ms": 250.15,
+    "original_sha256": "3fb0cd4b8370183b8946f36bb62cb4ee972bac68ce003862283e22a764c83b0d",
+    "recovered_sha256": "3fb0cd4b8370183b8946f36bb62cb4ee972bac68ce003862283e22a764c83b0d",
+    "comparison": "independent producer",
+    "test_counts": [],
+    "result": "PASS"
+  },
+  {
+    "shell": "pwsh",
+    "case": "json-demo",
+    "command": [
+      "pwsh",
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' 'D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\emit.py' 'D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\fixtures\\json-synthetic\\json-jobs.txt' '0'; exit $LASTEXITCODE"
+    ],
+    "exit": 0,
+    "original_bytes": 36751,
+    "compressed_bytes": 2700,
+    "duration_ms": 312.0,
+    "tee": "98a109ff03dd",
+    "recovery_ms": 269.93,
+    "original_sha256": "98a109ff03dd0539b2d552f3970beef88e39f8996c31f7c37db04b212c11fc3e",
+    "recovered_sha256": "98a109ff03dd0539b2d552f3970beef88e39f8996c31f7c37db04b212c11fc3e",
+    "comparison": "independent producer",
+    "test_counts": [],
+    "result": "PASS"
+  },
+  {
+    "shell": "pwsh",
+    "case": "cargo-test",
+    "command": [
+      "pwsh",
+      "-NoProfile",
+      "-NonInteractive",
+      "-Command",
+      "& 'lm-resizer' 'exec' '--json' '--' 'cargo' 'test' '--workspace' '--release' '--locked' '--offline' '--no-fail-fast'; exit $LASTEXITCODE"
+    ],
+    "exit": 0,
+    "original_bytes": 137762,
+    "compressed_bytes": 137762,
+    "duration_ms": 22064.98,
+    "tee": "dd5e417f8e69",
+    "recovery_ms": 253.05,
+    "original_sha256": "dd5e417f8e692af0066e89a7f8a4dda9b7cb5f5f4bda5ba91fca7c2373ea8149",
+    "recovered_sha256": "dd5e417f8e692af0066e89a7f8a4dda9b7cb5f5f4bda5ba91fca7c2373ea8149",
+    "comparison": "execution archive",
+    "test_counts": [
+      {
+        "passed": 352,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 4,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 6,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 8,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 11,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 9,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 905,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 12,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 15,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 14,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 7,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 14,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 6,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 12,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 4,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 6,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 2,
+        "measured": 0,
+        "filtered": 0
+      }
+    ],
+    "result": "PASS"
+  },
+  {
+    "shell": "cmd",
+    "case": "git-log",
+    "command": [
+      "cmd.exe",
+      "/d",
+      "/c",
+      "D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\client-command.cmd"
+    ],
+    "exit": 0,
+    "original_bytes": 35104,
+    "compressed_bytes": 26441,
+    "duration_ms": 146.99,
+    "tee": "5f41cdaeca92",
+    "recovery_ms": 40.72,
+    "original_sha256": "5f41cdaeca92468e979d48d43aa2136943d6d9e951cb94f2db76f5359213a245",
+    "recovered_sha256": "5f41cdaeca92468e979d48d43aa2136943d6d9e951cb94f2db76f5359213a245",
+    "comparison": "independent producer",
+    "test_counts": [],
+    "result": "PASS"
+  },
+  {
+    "shell": "cmd",
+    "case": "dir-s",
+    "command": [
+      "cmd.exe",
+      "/d",
+      "/c",
+      "D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\client-command.cmd"
+    ],
+    "exit": 0,
+    "original_bytes": 122496,
+    "compressed_bytes": 122496,
+    "duration_ms": 90.34,
+    "tee": "da7716f34b10",
+    "recovery_ms": 46.61,
+    "original_sha256": "da7716f34b108b29e8c5f5c42c449167916e74587082a9c0597235a8ec051edc",
+    "recovered_sha256": "da7716f34b108b29e8c5f5c42c449167916e74587082a9c0597235a8ec051edc",
+    "comparison": "independent producer",
+    "test_counts": [],
+    "result": "PASS"
+  },
+  {
+    "shell": "cmd",
+    "case": "failure",
+    "command": [
+      "cmd.exe",
+      "/d",
+      "/c",
+      "D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\client-command.cmd"
+    ],
+    "exit": 37,
+    "original_bytes": 44,
+    "compressed_bytes": 44,
+    "duration_ms": 123.85,
+    "tee": "d39beaa707be",
+    "recovery_ms": 44.38,
+    "original_sha256": "d39beaa707be57a44f7618a58d4c6ab399d0e872d9fdb20bda8a90391cf9b045",
+    "recovered_sha256": "d39beaa707be57a44f7618a58d4c6ab399d0e872d9fdb20bda8a90391cf9b045",
+    "comparison": "independent producer",
+    "test_counts": [],
+    "result": "PASS"
+  },
+  {
+    "shell": "cmd",
+    "case": "accents-utf8",
+    "command": [
+      "cmd.exe",
+      "/d",
+      "/c",
+      "D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\client-command.cmd"
+    ],
+    "exit": 0,
+    "original_bytes": 26400,
+    "compressed_bytes": 26400,
+    "duration_ms": 102.87,
+    "tee": "40aca85c77e2",
+    "recovery_ms": 35.73,
+    "original_sha256": "40aca85c77e2584b83212099a1ff15ca43295b8511a10bb15cc427d6b53a6146",
+    "recovered_sha256": "40aca85c77e2584b83212099a1ff15ca43295b8511a10bb15cc427d6b53a6146",
+    "comparison": "independent producer",
+    "test_counts": [],
+    "result": "PASS"
+  },
+  {
+    "shell": "cmd",
+    "case": "utf16",
+    "command": [
+      "cmd.exe",
+      "/d",
+      "/c",
+      "D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\client-command.cmd"
+    ],
+    "exit": 23,
+    "original_bytes": 12664,
+    "compressed_bytes": 6935,
+    "duration_ms": 110.48,
+    "tee": "3fb0cd4b8370",
+    "recovery_ms": 47.19,
+    "original_sha256": "3fb0cd4b8370183b8946f36bb62cb4ee972bac68ce003862283e22a764c83b0d",
+    "recovered_sha256": "3fb0cd4b8370183b8946f36bb62cb4ee972bac68ce003862283e22a764c83b0d",
+    "comparison": "independent producer",
+    "test_counts": [],
+    "result": "PASS"
+  },
+  {
+    "shell": "cmd",
+    "case": "json-demo",
+    "command": [
+      "cmd.exe",
+      "/d",
+      "/c",
+      "D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\client-command.cmd"
+    ],
+    "exit": 0,
+    "original_bytes": 36751,
+    "compressed_bytes": 2700,
+    "duration_ms": 115.21,
+    "tee": "98a109ff03dd",
+    "recovery_ms": 40.28,
+    "original_sha256": "98a109ff03dd0539b2d552f3970beef88e39f8996c31f7c37db04b212c11fc3e",
+    "recovered_sha256": "98a109ff03dd0539b2d552f3970beef88e39f8996c31f7c37db04b212c11fc3e",
+    "comparison": "independent producer",
+    "test_counts": [],
+    "result": "PASS"
+  },
+  {
+    "shell": "cmd",
+    "case": "cargo-test",
+    "command": [
+      "cmd.exe",
+      "/d",
+      "/c",
+      "D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src\\.flotte\\qa\\client-command.cmd"
+    ],
+    "exit": 0,
+    "original_bytes": 137762,
+    "compressed_bytes": 137762,
+    "duration_ms": 22535.43,
+    "tee": "fdcd96f751e6",
+    "recovery_ms": 66.69,
+    "original_sha256": "fdcd96f751e63a599c2772e503d1f9b7e3d97462d67f338397ecf3addfc46584",
+    "recovered_sha256": "fdcd96f751e63a599c2772e503d1f9b7e3d97462d67f338397ecf3addfc46584",
+    "comparison": "execution archive",
+    "test_counts": [
+      {
+        "passed": 352,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 4,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 6,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 8,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 11,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 0,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 9,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 905,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 12,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 15,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 14,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 7,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 14,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 6,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 2,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 3,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 12,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 4,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 6,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 5,
+        "failed": 0,
+        "ignored": 0,
+        "measured": 0,
+        "filtered": 0
+      },
+      {
+        "passed": 1,
+        "failed": 0,
+        "ignored": 2,
+        "measured": 0,
+        "filtered": 0
+      }
+    ],
+    "result": "PASS"
+  }
+]

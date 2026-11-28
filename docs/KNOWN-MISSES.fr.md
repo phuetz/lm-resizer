@@ -19,7 +19,7 @@ La migration des filtres est en cours. Les mesures antérieures ne décrivent pa
 
 Limites : une commande qui a une vue, hors de cette liste, et qui pose une question (un test qui lit l'entrée, un `cargo test` qui lance un serveur) reste enveloppée et son invite n'apparaît qu'à la fin. `lm-resizer exec --stream` montre la sortie en direct.
 
-**Arrêt brutal d'`exec`** : sous Linux, l'enfant lancé par `exec` reçoit SIGKILL quand `lm-resizer` meurt, même par `kill -9` (`PR_SET_PDEATHSIG`). Ses propres enfants ne sont pas couverts (mesuré le 9 octobre, rejoué par le contre-audit du même jour) :
+**Arrêt brutal d'`exec`** : sous Linux, l'enfant lancé par `exec` reçoit SIGKILL quand `lm-resizer` meurt, même par `kill -9` (`PR_SET_PDEATHSIG`). Ses propres enfants ne sont pas couverts (mesuré le 9 octobre, rejoué le même jour) :
 
 ```sh
 lm-resizer exec -- sh -c 'sleep 47' & sleep 1; kill -9 $!; sleep 1; pgrep -af '^sleep 47'
@@ -49,4 +49,4 @@ Preuves : `tests/test_runner_raw.rs` lance un vrai Cargo et un vrai Git, sur 23 
 
 Autres limites : la configuration est lue là où `lm-resizer` s'exécute ; les lignes de corps sont coupées à 100 caractères dans la vue, le titre ne l'est jamais ; la garde de contenu (`commit <hash>` ou mot de 4 à 40 chiffres hexadécimaux en début de ligne, et son sujet) reste un dernier rempart sur les voies réduites, reconnaît un hash en début de ligne (même indenté, ou suivi d'un NUL : `%H%x00%s`) ou en fin de ligne après un sujet (`%s %H`, 7 à 40 chiffres) ; la prose des messages au format par défaut n'est pas lue. Un mot comme `added` ou `face` en début de ligne peut lui faire rendre le brut (moins de compression, jamais de perte).
 
-Conséquence mesurée sur le banc de 61 captures : les cinq captures `git log` de plusieurs commits, passées par `pipe`, passent de 91 à 97 % de « réduction » (premier commit seul, comme l'oracle de comparaison, qui le fait toujours) à 0 % ; les deux captures `npm test` (`TypeScript-test`, `visible-jest`) sont brutes. Rejeu du 15 octobre : médiane 0 %, moyenne 20,81 %, contre 4,87 % / 27,61 % auparavant. Les seuils actuels sont 0,00 % / 23,09 % et la moyenne reste sous le plancher ; [détail](../bench/native/test-output-raw-20261015.md).
+Le comparatif de 61 captures est historique et non rejouable depuis cet arbre public. Le README décrit les exemples et contrôles fournis ; les lanceurs de tests reconnus conservent leur corps intégral.

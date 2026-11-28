@@ -16,7 +16,7 @@ use base64::Engine;
 use clap::{Parser, Subcommand, ValueEnum};
 use flate2::read::{GzDecoder, ZlibDecoder};
 use futures_util::{SinkExt, StreamExt};
-use lm_resizer_core::ccr::{from_config, CcrBackendConfig, CcrStore, InMemoryCcrStore};
+use lm_resizer_core::ccr::{from_config, CcrBackendConfig, CcrStore};
 use lm_resizer_core::compute_frozen_count;
 use lm_resizer_core::default_pipeline;
 use lm_resizer_core::transforms::{
@@ -50,6 +50,7 @@ mod file_views;
 mod inspection_views;
 mod json_columns;
 mod lossless_filters;
+mod mcp_ownership;
 mod mcp_proxy;
 mod outline_view;
 mod package_views;
@@ -285,7 +286,7 @@ enum Commands {
     Smart {
         /// Source file to summarize.
         input: PathBuf,
-        /// Résumer la structure syntaxique localement, avec signatures et lignes.
+        /// Summarize syntactic structure locally with signatures and line ranges.
         #[arg(long)]
         ast: bool,
         /// User query used by relevance-aware compressors.
@@ -344,6 +345,7 @@ enum Commands {
     /// reports `compression générique annulée, elle omettait « … »`. A
     /// `[tee:<id>]` line may follow when the saving pays for it. `tool-output`
     /// applies the same pipeline guard silently.
+    #[command(override_usage = "lm-resizer exec [OPTIONS] -- <COMMAND>...")]
     Exec {
         /// User query used by relevance-aware compressors.
         #[arg(short, long, default_value = "")]
@@ -1688,13 +1690,24 @@ async fn run(cli: Cli) -> Result<()> {
             );
         }
         Commands::Config {} => {
-            println!(
-                "{}",
-                serde_json::to_string_pretty(&json!({
-                    "state_directory": default_state_dir()?, "tee": std::env::var("LM_RESIZER_TEE").unwrap_or_else(|_|"1".into()),
-                    "capture": "native ordered; separate for stream and raw-on-failure", "tokenizer": "o200k_base"
-                }))?
-            );
+            let state_dir = default_state_dir()?;
+            let config = json!({
+                "state_directory": state_dir.to_string_lossy(),
+                "tee": std::env::var("LM_RESIZER_TEE").unwrap_or_else(|_| "1".into()),
+                "capture": "native ordered; separate for stream and raw-on-failure",
+                "tokenizer": "o200k_base"
+            });
+            #[cfg(unix)]
+            let config = {
+                use std::os::unix::ffi::OsStrExt;
+
+                let mut config = config;
+                if state_dir.to_str().is_none() {
+                    config["state_directory_bytes"] = json!(state_dir.as_os_str().as_bytes());
+                }
+                config
+            };
+            println!("{}", serde_json::to_string_pretty(&config)?);
         }
         Commands::Format { tool, args } => {
             let mut command = vec![tool.clone()];
@@ -2447,7 +2460,7 @@ async fn run(cli: Cli) -> Result<()> {
             // Le nom du client est lu sans tenir compte de la casse (`Cursor`, `CURSOR`).
             let client = client.to_ascii_lowercase();
             // PreToolUse: rewrite a supported Bash command to run through `lm-resizer exec --`
-            // (in-place output substitution, the native role). PostToolUse: measure-only telemetry.
+            // (in-place output substitution, the native role). PostToolUse cannot save output retroactively.
             if event == "Capabilities" {
                 // Side-effect-free handshake for clients requiring these contracts.
                 println!(
@@ -2670,6 +2683,7 @@ fn write_private_state(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     #[cfg(not(unix))]
     let mut file = std::fs::OpenOptions::new()
         .create(true)
+        .truncate(false)
         .write(true)
         .open(path)?;
     file.set_len(0)?;
@@ -2782,22 +2796,91 @@ fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 fn default_store_path() -> Result<PathBuf> {
-    if let Ok(path) = std::env::var("LM_RESIZER_STORE") {
-        return Ok(PathBuf::from(path));
+    if let Some(path) = env_path("LM_RESIZER_STORE") {
+        return Ok(path);
     }
     Ok(default_state_dir()?.join("ccr.sqlite3"))
 }
 
+/// Chemin lu dans une variable d'environnement ; `None` si elle est absente ou vide. Une variable
+/// vide, fréquente dans un script ou une CI, valait avant `PathBuf::from("")`, c'est-à-dire le
+/// dossier courant : l'état se dispersait dans chaque dossier de travail (essai du 23/11/2026, G7).
+fn env_path(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+/// Fichiers que lm-resizer écrit à la racine de son dossier d'état.
+const LEGACY_STATE_FILES: [&str; 6] = [
+    "ccr.sqlite3",
+    "exec-history.jsonl",
+    "hook-audit.jsonl",
+    "trusted-filters.json",
+    "retrieval-feedback.jsonl",
+    "proxy-history.jsonl",
+];
+
+/// Dossier d'état : `LM_RESIZER_STATE_DIR`, sinon `%LOCALAPPDATA%\lm-resizer` (Windows), sinon
+/// `$XDG_STATE_HOME/lm-resizer` (absolu seulement, comme le veut XDG), sinon
+/// `~/.local/state/lm-resizer`. Jusqu'à la 0.2.7, ce dernier cas était `~/lm-resizer`, le dossier
+/// même que crée `git clone` lancé depuis HOME : l'état s'écrivait dans le clone et
+/// `rm -rf ~/lm-resizer` effaçait le clone (G1). Un `~/lm-resizer` qui contient déjà de l'état et
+/// n'est pas un dépôt reste utilisé, pour ne rien perdre ni déplacer.
 fn default_state_dir() -> Result<PathBuf> {
-    if let Ok(path) = std::env::var("LM_RESIZER_STATE_DIR") {
-        return Ok(PathBuf::from(path));
+    if let Some(path) = env_path("LM_RESIZER_STATE_DIR") {
+        return Ok(path);
     }
-    let base = std::env::var("LOCALAPPDATA")
-        .or_else(|_| std::env::var("XDG_STATE_HOME"))
-        .or_else(|_| std::env::var("HOME"))
-        .or_else(|_| std::env::var("USERPROFILE"))
+    if let Some(base) = env_path("LOCALAPPDATA") {
+        return Ok(base.join("lm-resizer"));
+    }
+    if let Some(base) = env_path("XDG_STATE_HOME").filter(|path| path.is_absolute()) {
+        return Ok(base.join("lm-resizer"));
+    }
+    let home = env_path("HOME")
+        .or_else(|| env_path("USERPROFILE"))
         .context("could not determine a home/state directory")?;
-    Ok(PathBuf::from(base).join("lm-resizer"))
+    let legacy = home.join("lm-resizer");
+    if is_legacy_state_dir(&legacy) {
+        return Ok(legacy);
+    }
+    Ok(home.join(".local").join("state").join("lm-resizer"))
+}
+
+/// Vrai si `dir` porte l'état d'une version antérieure et n'est pas un dépôt ni un arbre source.
+fn is_legacy_state_dir(dir: &Path) -> bool {
+    let present = |name: &str| dir.join(name).symlink_metadata().is_ok();
+    if present(".git") || present("Cargo.toml") {
+        return false;
+    }
+    if LEGACY_STATE_FILES.iter().any(|name| {
+        dir.join(name)
+            .symlink_metadata()
+            .is_ok_and(|metadata| metadata.is_file())
+    }) {
+        return true;
+    }
+
+    // Un ancien état peut ne contenir que des archives, y compris des captures interrompues.
+    let tee = dir.join("tee");
+    if !tee
+        .symlink_metadata()
+        .is_ok_and(|metadata| metadata.is_dir())
+    {
+        return false;
+    }
+    std::fs::read_dir(tee).is_ok_and(|mut entries| {
+        entries.any(|entry| {
+            let Ok(entry) = entry else {
+                return false;
+            };
+            entry
+                .file_name()
+                .to_str()
+                .is_some_and(capture_interrupt::is_tee_archive_name)
+                && entry.file_type().is_ok_and(|file_type| file_type.is_file())
+        })
+    })
 }
 
 fn open_store(path: Option<PathBuf>) -> Result<Box<dyn CcrStore>> {
@@ -3048,7 +3131,19 @@ fn compress_text_with_metrics(
     };
     if let Some(output) = compact_json_rows(content) {
         let key = lm_resizer_core::ccr::compute_key(content.as_bytes());
-        store.put(&key, content);
+        if store.try_put(&key, content).is_err() || store.get(&key).as_deref() != Some(content) {
+            eprintln!("lm-resizer: stockage CCR impossible ; entrée conservée");
+            return Ok(CompressReport {
+                tokens: tokens(content),
+                content_type: "json".to_string(),
+                original_bytes: content.len(),
+                compressed_bytes: content.len(),
+                bytes_saved: 0,
+                steps_applied: Vec::new(),
+                cache_keys: Vec::new(),
+                output: content.to_string(),
+            });
+        }
         return Ok(CompressReport {
             tokens: tokens(&output),
             content_type: "json".to_string(),
@@ -3109,7 +3204,21 @@ fn compress_text_with_metrics(
     let mut cache_keys = result.cache_keys;
     if output != content {
         let original_key = lm_resizer_core::ccr::compute_key(content.as_bytes());
-        store.put(&original_key, content);
+        if store.try_put(&original_key, content).is_err()
+            || store.get(&original_key).as_deref() != Some(content)
+        {
+            eprintln!("lm-resizer: stockage CCR impossible ; entrée conservée");
+            return Ok(CompressReport {
+                tokens: tokens(content),
+                content_type: detection.content_type.as_str().to_string(),
+                original_bytes: content.len(),
+                compressed_bytes: content.len(),
+                bytes_saved: 0,
+                steps_applied: Vec::new(),
+                cache_keys: Vec::new(),
+                output: content.to_string(),
+            });
+        }
         for key in &cache_keys {
             output = output.replace(&format!("hash={key}]"), &format!("hash={original_key}]"));
         }
@@ -3328,7 +3437,12 @@ fn run_inspected_command(
     } else {
         drop_unrecoverable_json_view(&mut output, &raw, captured.code);
     }
-    if mode.is_none() && !has_launch_error && output != raw && output.len() >= raw.len() {
+    if mode.is_none()
+        && !(non_utf8 && tee_hint.is_some())
+        && !has_launch_error
+        && output != raw
+        && output.len() >= raw.len()
+    {
         output = raw.clone();
         compression_steps = vec!["passthrough_larger".to_string()];
         cache_keys.clear();
@@ -3457,13 +3571,19 @@ fn run_exec_command(
     let phase = Instant::now();
     if let (Some(store), false) = (store, compressed.cache_keys.is_empty()) {
         let key = lm_resizer_core::ccr::compute_key(raw.as_bytes());
-        store.put(&key, &raw);
-        for intermediate in &compressed.cache_keys {
-            compressed.output = compressed
-                .output
-                .replace(&format!("hash={intermediate}]"), &format!("hash={key}]"));
+        if store.try_put(&key, &raw).is_err() || store.get(&key).as_deref() != Some(raw.as_str()) {
+            eprintln!("lm-resizer: stockage CCR impossible ; entrée conservée");
+            compressed.output = raw.clone();
+            compressed.steps_applied.clear();
+            compressed.cache_keys.clear();
+        } else {
+            for intermediate in &compressed.cache_keys {
+                compressed.output = compressed
+                    .output
+                    .replace(&format!("hash={intermediate}]"), &format!("hash={key}]"));
+            }
+            compressed.cache_keys = vec![key];
         }
-        compressed.cache_keys = vec![key];
     }
     // La pipeline peut réduire une sortie que le filtre n'a pas modifiée.
     // Le tee doit couvrir les omissions de toutes les étapes d'exec.
@@ -3490,7 +3610,11 @@ fn run_exec_command(
     }
     prepend_failure_status(&mut final_output, exit_code);
 
-    if !failed_to_launch && final_output != raw && final_output.len() >= raw.len() {
+    if !failed_to_launch
+        && !(non_utf8 && tee_hint.is_some() && !(raw_on_failure && exit_code != 0))
+        && final_output != raw
+        && final_output.len() >= raw.len()
+    {
         final_output = raw.clone();
         compressed.steps_applied = vec!["passthrough_larger".to_string()];
         compressed.cache_keys.clear();
@@ -3580,11 +3704,17 @@ fn process_captured_output(
     }
     if output != raw {
         let key = lm_resizer_core::ccr::compute_key(raw.as_bytes());
-        store.put(&key, raw);
-        for intermediate in &keys {
-            output = output.replace(&format!("hash={intermediate}]"), &format!("hash={key}]"));
+        if store.try_put(&key, raw).is_err() || store.get(&key).as_deref() != Some(raw) {
+            eprintln!("lm-resizer: stockage CCR impossible ; entrée conservée");
+            output = raw.to_string();
+            steps.clear();
+            keys.clear();
+        } else {
+            for intermediate in &keys {
+                output = output.replace(&format!("hash={intermediate}]"), &format!("hash={key}]"));
+            }
+            keys = vec![key];
         }
-        keys = vec![key];
     }
     // Une vue raccourcie finit par un retour à la ligne (l'invite ne se colle pas à sa dernière
     // ligne) ; une sortie rendue à l'identique garde ses octets.
@@ -3674,13 +3804,14 @@ fn decode_captured_bytes(bytes: &[u8]) -> (String, bool) {
     let utf16_le = bytes.starts_with(&[0xff, 0xfe]);
     let utf16_be = bytes.starts_with(&[0xfe, 0xff]);
     if (utf16_le || utf16_be) && bytes.len().is_multiple_of(2) {
-        let units: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
-            .map(|pair| {
+        let (pairs, _) = bytes[2..].as_chunks::<2>();
+        let units: Vec<u16> = pairs
+            .iter()
+            .map(|&pair| {
                 if utf16_le {
-                    u16::from_le_bytes([pair[0], pair[1]])
+                    u16::from_le_bytes(pair)
                 } else {
-                    u16::from_be_bytes([pair[0], pair[1]])
+                    u16::from_be_bytes(pair)
                 }
             })
             .collect();
@@ -4865,6 +4996,10 @@ impl SecureConfigTarget {
     }
 
     fn read(&self) -> std::io::Result<Option<String>> {
+        Ok(self.read_with_file()?.map(|(content, _)| content))
+    }
+
+    fn read_with_file(&self) -> std::io::Result<Option<(String, std::fs::File)>> {
         #[cfg(unix)]
         let file = {
             use rustix::fs::{openat, Mode, OFlags};
@@ -4886,7 +5021,46 @@ impl SecureConfigTarget {
         let mut content = String::new();
         let mut file = file;
         file.read_to_string(&mut content)?;
-        Ok(Some(content))
+        Ok(Some((content, file)))
+    }
+
+    fn create_new(&self, bytes: &[u8]) -> std::io::Result<std::fs::File> {
+        #[cfg(unix)]
+        let mut file = {
+            use rustix::fs::{openat, Mode, OFlags};
+            let flags =
+                OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+            std::fs::File::from(openat(
+                &self.dir,
+                self.name.as_os_str(),
+                flags,
+                Mode::from_bits_truncate(0o600),
+            )?)
+        };
+        #[cfg(not(unix))]
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&self.path)?;
+        file.write_all(bytes)?;
+        Ok(file)
+    }
+
+    fn remove(&self) -> std::io::Result<()> {
+        #[cfg(unix)]
+        {
+            rustix::fs::unlinkat(
+                &self.dir,
+                self.name.as_os_str(),
+                rustix::fs::AtFlags::empty(),
+            )?;
+            Ok(())
+        }
+        #[cfg(not(unix))]
+        {
+            std::fs::remove_file(&self.path)
+        }
     }
 
     fn write(&self, bytes: &[u8]) -> std::io::Result<()> {
@@ -5632,17 +5806,43 @@ fn filter_diff_summary(raw: &str) -> String {
 }
 
 fn filter_journal(raw: &str) -> String {
-    let mut info = 0;
+    // Only recognize journalctl's short timestamp. Preserve host, unit, PID and
+    // message exactly; never merge diagnostics or unrecognized continuation lines.
+    let timestamp = Regex::new(
+        r"^(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) +[0-9]{1,2} [0-9]{2}:[0-9]{2}:[0-9]{2} ",
+    )
+    .expect("journal timestamp regex");
+    let lines: Vec<_> = raw.lines().collect();
     let mut kept = Vec::new();
-    for line in raw.lines() {
-        if line.split_whitespace().nth(1) == Some("INFO") && !FAILURE_SIGNAL.is_match(line) {
-            info += 1;
-        } else {
-            kept.push(line.to_string());
+    let mut index = 0;
+    while index < lines.len() {
+        let first = lines[index];
+        let mut end = index + 1;
+        if !FAILURE_SIGNAL.is_match(first) {
+            if let Some(prefix) = timestamp.find(first) {
+                let message = &first[prefix.end()..];
+                while end < lines.len() && !FAILURE_SIGNAL.is_match(lines[end]) {
+                    let Some(next_prefix) = timestamp.find(lines[end]) else {
+                        break;
+                    };
+                    if &lines[end][next_prefix.end()..] != message {
+                        break;
+                    }
+                    end += 1;
+                }
+            }
         }
-    }
-    if info > 0 {
-        kept.push(format!("{info} INFO lines; raw: tee list"));
+        kept.push(first.to_string());
+        if end - index > 2 {
+            kept.push(format!(
+                "[{} repeated journal records; original: tee list]",
+                end - index - 2
+            ));
+        }
+        if end - index > 1 {
+            kept.push(lines[end - 1].to_string());
+        }
+        index = end;
     }
     append_omitted(kept, 0)
 }
@@ -6098,7 +6298,7 @@ fn tee_raw_bytes_if_useful(raw: &[u8], output: &str) -> Result<Option<String>> {
 }
 
 fn archive_raw_bytes(raw: &[u8]) -> Result<Option<String>> {
-    if std::env::var("LM_RESIZER_TEE").ok().as_deref() == Some("0") {
+    if raw.is_empty() || std::env::var("LM_RESIZER_TEE").ok().as_deref() == Some("0") {
         return Ok(None);
     }
     let Ok(state_dir) = default_state_dir() else {
@@ -6940,7 +7140,7 @@ fn run_native_hook(client: &str, event: &str) -> NativeHookRunReport {
         .and_then(|_| serde_json::from_str::<Value>(&input).ok());
     let command = value.as_ref().and_then(extract_hook_command);
     let output = value.as_ref().and_then(extract_hook_output);
-    let mut report = NativeHookRunReport {
+    let report = NativeHookRunReport {
         client: client.to_string(),
         event: event.to_string(),
         command_found: command.is_some(),
@@ -6951,45 +7151,10 @@ fn run_native_hook(client: &str, event: &str) -> NativeHookRunReport {
         error: None,
     };
 
-    let (Some(command), Some(output)) = (command, output) else {
-        return report;
-    };
-    let parts = split_command_for_filter(&command);
-    if parts.is_empty() || output.is_empty() {
-        return report;
-    }
-    let (filter, filtered) = filter_command_output(&parts, &output);
-    let store = InMemoryCcrStore::default();
-    match compress_text(&filtered, &format!("{client} {event} hook"), &store).and_then(
-        |compressed| {
-            let exec_report = ExecReport {
-                streams: None,
-                tokens: TokenCounts::measure(&output, &compressed.output),
-                command: command.clone(),
-                exit_code: extract_hook_exit_code(value.as_ref()).unwrap_or(0),
-                filter: filter.clone(),
-                original_bytes: output.len(),
-                filtered_bytes: filtered.len(),
-                compressed_bytes: compressed.compressed_bytes,
-                bytes_saved: signed_byte_savings(output.len(), compressed.compressed_bytes),
-                compression_steps: compressed.steps_applied,
-                cache_keys: compressed.cache_keys,
-                tee_hint: None,
-                output: compressed.output,
-            };
-            record_exec_history(&exec_report, Duration::ZERO)?;
-            Ok(exec_report)
-        },
-    ) {
-        Ok(exec_report) => {
-            report.recorded = true;
-            report.filter = Some(exec_report.filter);
-            report.bytes_saved = exec_report.bytes_saved.max(0) as usize;
-        }
-        Err(err) => {
-            report.error = Some(err.to_string());
-        }
-    }
+    // PostToolUse runs after the client has already received the output.  It
+    // cannot realize savings, including when an old configuration still calls it.
+    // Keep the report for compatibility, but never record prospective savings.
+
     report
 }
 
@@ -7042,6 +7207,7 @@ fn extract_hook_output(value: &Value) -> Option<String> {
     )
 }
 
+#[cfg(test)]
 fn extract_hook_exit_code(value: Option<&Value>) -> Option<i32> {
     let value = value?;
     for path in ["/tool_response/exit_code", "/exit_code", "/status"] {
@@ -7473,10 +7639,11 @@ fn image_dimensions(bytes: &[u8]) -> (String, Option<u32>, Option<u32>) {
             _ => ("png".to_string(), None, None),
         };
     }
-    if bytes.len() >= 10 && bytes.starts_with(b"GIF") {
-        let width = u16::from_le_bytes([bytes[6], bytes[7]]) as u32;
-        let height = u16::from_le_bytes([bytes[8], bytes[9]]) as u32;
-        return ("gif".to_string(), Some(width), Some(height));
+    if bytes.starts_with(b"GIF") {
+        return match gif_dimensions(bytes) {
+            Some((width, height)) => ("gif".to_string(), Some(width), Some(height)),
+            None => ("gif".to_string(), None, None),
+        };
     }
     if bytes.len() >= 4 && bytes[0] == 0xff && bytes[1] == 0xd8 {
         if let Some((width, height)) = jpeg_dimensions(bytes) {
@@ -7488,55 +7655,176 @@ fn image_dimensions(bytes: &[u8]) -> (String, Option<u32>, Option<u32>) {
 }
 
 fn jpeg_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
-    let mut i = 2usize;
-    while i + 9 < bytes.len() {
-        if bytes[i] != 0xff {
-            i += 1;
-            continue;
-        }
-        while i < bytes.len() && bytes[i] == 0xff {
-            i += 1;
-        }
-        if i >= bytes.len() {
-            return None;
-        }
-        let marker = bytes[i];
-        i += 1;
-        if matches!(marker, 0xd8 | 0xd9) {
-            continue;
-        }
-        if i + 2 > bytes.len() {
-            return None;
-        }
-        let len = u16::from_be_bytes([bytes[i], bytes[i + 1]]) as usize;
-        if len < 2 || i + len > bytes.len() {
-            return None;
-        }
-        if matches!(
-            marker,
-            0xc0 | 0xc1
-                | 0xc2
-                | 0xc3
-                | 0xc5
-                | 0xc6
-                | 0xc7
-                | 0xc9
-                | 0xca
-                | 0xcb
-                | 0xcd
-                | 0xce
-                | 0xcf
-        ) {
-            if i + 7 >= bytes.len() {
-                return None;
-            }
-            let height = u16::from_be_bytes([bytes[i + 3], bytes[i + 4]]) as u32;
-            let width = u16::from_be_bytes([bytes[i + 5], bytes[i + 6]]) as u32;
-            return Some((width, height));
-        }
-        i += len;
+    use image::GenericImageView;
+    if !bytes.starts_with(&[0xff, 0xd8]) || !bytes.ends_with(&[0xff, 0xd9]) {
+        return None;
     }
-    None
+    // A SOF header alone says nothing about the remaining image. Decode with
+    // the existing image crate's allocation limits before reporting dimensions.
+    let reader =
+        image::io::Reader::with_format(std::io::Cursor::new(bytes), image::ImageFormat::Jpeg);
+    let (width, height) = reader.decode().ok()?.dimensions();
+    (width > 0 && height > 0).then_some((width, height))
+}
+
+fn gif_take<'a>(bytes: &'a [u8], cursor: &mut usize, len: usize) -> Option<&'a [u8]> {
+    let end = cursor.checked_add(len)?;
+    let result = bytes.get(*cursor..end)?;
+    *cursor = end;
+    Some(result)
+}
+
+fn gif_sub_blocks(bytes: &[u8], cursor: &mut usize) -> Option<Vec<u8>> {
+    let mut data = Vec::new();
+    loop {
+        let len = gif_take(bytes, cursor, 1)?[0] as usize;
+        if len == 0 {
+            return Some(data);
+        }
+        data.extend_from_slice(gif_take(bytes, cursor, len)?);
+    }
+}
+
+/// Validate LZW codes and the exact pixel count without allocating a pixel
+/// buffer. Dictionary entries need only their decoded lengths, at most 4096.
+fn gif_lzw_valid(data: &[u8], min_bits: u8, pixels: usize, colors: usize) -> bool {
+    if !(2..=8).contains(&min_bits) {
+        return false;
+    }
+    let Some(total_bits) = data.len().checked_mul(8) else {
+        return false;
+    };
+    let clear = 1usize << min_bits;
+    let end = clear + 1;
+    let mut lengths = [1usize; 4096];
+    let mut next = end + 1;
+    let mut bits = min_bits as usize + 1;
+    let mut offset = 0;
+    let mut previous: Option<usize> = None;
+    let mut cleared = false;
+    let mut decoded = 0usize;
+    while total_bits.saturating_sub(offset) >= bits {
+        let byte = offset / 8;
+        let word = data[byte] as u32
+            | ((data.get(byte + 1).copied().unwrap_or(0) as u32) << 8)
+            | ((data.get(byte + 2).copied().unwrap_or(0) as u32) << 16);
+        let code = ((word >> (offset % 8)) & ((1 << bits) - 1)) as usize;
+        offset += bits;
+        if code == clear {
+            next = end + 1;
+            bits = min_bits as usize + 1;
+            previous = None;
+            cleared = true;
+            continue;
+        }
+        if code == end {
+            return cleared && decoded == pixels;
+        }
+        if !cleared || code > next || (code < clear && code >= colors) {
+            return false;
+        }
+        let length = if code == next {
+            let Some(prev) = previous else { return false };
+            lengths[prev] + 1
+        } else {
+            lengths[code]
+        };
+        if length > pixels.saturating_sub(decoded) {
+            return false;
+        }
+        decoded += length;
+        if let Some(prev) = previous {
+            if next < lengths.len() {
+                lengths[next] = lengths[prev] + 1;
+                next += 1;
+                if next == 1 << bits && bits < 12 {
+                    bits += 1;
+                }
+            }
+        }
+        previous = Some(code);
+    }
+    false // Missing LZW end code.
+}
+
+fn gif_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    let mut cursor = 0;
+    let header = gif_take(bytes, &mut cursor, 13)?;
+    if !matches!(&header[..6], b"GIF87a" | b"GIF89a") {
+        return None;
+    }
+    let le = |s: &[u8]| u16::from_le_bytes([s[0], s[1]]) as u32;
+    let width = le(&header[6..8]);
+    let height = le(&header[8..10]);
+    if width == 0 || height == 0 {
+        return None;
+    }
+    let table_size = |packed: u8| 2usize << (packed & 7);
+    let global_colors = if header[10] & 0x80 != 0 {
+        let colors = table_size(header[10]);
+        gif_take(bytes, &mut cursor, colors * 3)?;
+        if header[11] as usize >= colors {
+            return None;
+        }
+        colors
+    } else {
+        0
+    };
+    let mut frames = 0;
+    loop {
+        match gif_take(bytes, &mut cursor, 1)?[0] {
+            0x3b => return (frames > 0 && cursor == bytes.len()).then_some((width, height)),
+            0x21 => {
+                let label = gif_take(bytes, &mut cursor, 1)?[0];
+                match label {
+                    0xf9 => {
+                        let block = gif_take(bytes, &mut cursor, 6)?;
+                        if block[0] != 4 || block[5] != 0 {
+                            return None;
+                        }
+                    }
+                    0x01 | 0xff => {
+                        let len = gif_take(bytes, &mut cursor, 1)?[0];
+                        if len != if label == 0x01 { 12 } else { 11 } {
+                            return None;
+                        }
+                        gif_take(bytes, &mut cursor, len as usize)?;
+                        gif_sub_blocks(bytes, &mut cursor)?;
+                    }
+                    _ => {
+                        gif_sub_blocks(bytes, &mut cursor)?;
+                    }
+                }
+            }
+            0x2c => {
+                let frame = gif_take(bytes, &mut cursor, 9)?;
+                let w = le(&frame[4..6]);
+                let h = le(&frame[6..8]);
+                if w == 0 || h == 0 || le(&frame[..2]) + w > width || le(&frame[2..4]) + h > height
+                {
+                    return None;
+                }
+                let colors = if frame[8] & 0x80 != 0 {
+                    let colors = table_size(frame[8]);
+                    gif_take(bytes, &mut cursor, colors * 3)?;
+                    colors
+                } else {
+                    global_colors
+                };
+                if colors == 0 {
+                    return None;
+                }
+                let min_bits = gif_take(bytes, &mut cursor, 1)?[0];
+                let data = gif_sub_blocks(bytes, &mut cursor)?;
+                let pixels = (w as usize).checked_mul(h as usize)?;
+                if !gif_lzw_valid(&data, min_bits, pixels, colors) {
+                    return None;
+                }
+                frames += 1;
+            }
+            _ => return None,
+        }
+    }
 }
 
 fn image_recommendation(bytes: u64, width: Option<u32>, height: Option<u32>) -> String {
@@ -8081,7 +8369,43 @@ fn init_native_hooks(
                 &agent_hooks::config(&exe_path, client).context("unknown hook schema")?,
             )?,
         };
-        write_managed_text_file(&target.path, &content, force, "native hook config")?;
+        // Migrate only an exact, unmodified configuration generated by the old
+        // version. User-edited files retain the normal overwrite protection.
+        let legacy = |exe: &str| -> Result<Option<String>> {
+            Ok(match target.client.as_str() {
+                "codex" => Some(native_hooks_json(
+                    exe,
+                    "codex",
+                    &["PreToolUse", "PostToolUse"],
+                    "Bash|exec_command",
+                )?),
+                "claude" => Some(native_hooks_json(
+                    exe,
+                    "claude",
+                    &["PreToolUse", "PostToolUse"],
+                    "Bash",
+                )?),
+                _ => None,
+            })
+        };
+        let existing = std::fs::read_to_string(&target.path).ok();
+        let migrate = if !force {
+            if let Some(old) = existing.as_ref() {
+                legacy(&exe_path)?.as_ref() == Some(old)
+                    || generated_hook_program(old)
+                        .is_some_and(|exe| legacy(&exe).ok().flatten().as_ref() == Some(old))
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        write_managed_text_file(
+            &target.path,
+            &content,
+            force || migrate,
+            "native hook config",
+        )?;
         files.push(target.path.display().to_string());
     }
     Ok(NativeHooksReport {
@@ -8130,22 +8454,16 @@ fn native_hook_targets(client: &str, project_dir: &Path) -> Result<Vec<NativeHoo
 }
 
 fn codex_native_hooks_json(exe_path: &str) -> Result<String> {
-    native_hooks_json(
-        exe_path,
-        "codex",
-        &["PreToolUse", "PostToolUse"],
-        "Bash|exec_command",
-    )
+    native_hooks_json(exe_path, "codex", &["PreToolUse"], "Bash|exec_command")
 }
 
 fn claude_native_hooks_json(exe_path: &str) -> Result<String> {
-    native_hooks_json(exe_path, "claude", &["PreToolUse", "PostToolUse"], "Bash")
+    native_hooks_json(exe_path, "claude", &["PreToolUse"], "Bash")
 }
 
 /// One hook entry per event: PreToolUse rewrites supported commands through
 /// `exec` (in-place output substitution — the active native role; never blocks:
-/// unsupported commands emit nothing and run raw), PostToolUse records
-/// command-output savings telemetry.
+/// unsupported commands emit nothing and run raw).
 fn native_hooks_json(
     exe_path: &str,
     client: &str,
@@ -8520,10 +8838,30 @@ fn uninstall_native_hook_files(client: &str, project_dir: &Path) -> Result<Vec<S
         // Contenu généré pour le binaire courant, ou pour le chemin de binaire que le fichier
         // contient (installation faite depuis un autre emplacement). Un fichier modifié à la main
         // ne correspond à aucun des deux : il reste.
-        let mut ours = generated(&exe_path)? == existing;
+        let legacy = |exe: &str| -> Result<Option<String>> {
+            Ok(match target.client.as_str() {
+                "codex" => Some(native_hooks_json(
+                    exe,
+                    "codex",
+                    &["PreToolUse", "PostToolUse"],
+                    "Bash|exec_command",
+                )?),
+                "claude" => Some(native_hooks_json(
+                    exe,
+                    "claude",
+                    &["PreToolUse", "PostToolUse"],
+                    "Bash",
+                )?),
+                _ => None,
+            })
+        };
+        let matches = |exe: &str| -> Result<bool> {
+            Ok(generated(exe)? == existing || legacy(exe)?.as_ref() == Some(&existing))
+        };
+        let mut ours = matches(&exe_path)?;
         if !ours {
             if let Some(other) = generated_hook_program(&existing) {
-                ours = generated(&other)? == existing;
+                ours = matches(&other)?;
             }
         }
         if !ours {
@@ -9758,7 +10096,8 @@ fn run_doctor(json_output: bool, store: Option<PathBuf>) -> Result<()> {
 }
 
 fn check_client(name: &str, command: &str, args: &[&str]) -> ClientCheck {
-    let resolved = resolve_command_path(command).unwrap_or_else(|| PathBuf::from(command));
+    let found = resolve_command_path(command);
+    let resolved = found.clone().unwrap_or_else(|| PathBuf::from(command));
     let output = Command::new(&resolved).args(args).output().or_else(|err| {
         if cfg!(windows) {
             let mut cmd_args = vec!["/C", command];
@@ -9787,6 +10126,10 @@ fn check_client(name: &str, command: &str, args: &[&str]) -> ClientCheck {
                 version: if text.is_empty() { None } else { Some(text) },
                 error: if output.status.success() {
                     None
+                } else if found.is_none() {
+                    Some(format!(
+                        "not found; install {name} or add {command} to PATH"
+                    ))
                 } else {
                     Some(format!("exit status {}", output.status))
                 },
@@ -9797,7 +10140,11 @@ fn check_client(name: &str, command: &str, args: &[&str]) -> ClientCheck {
             command: command.to_string(),
             available: false,
             version: None,
-            error: Some(err.to_string()),
+            error: Some(if err.kind() == std::io::ErrorKind::NotFound {
+                format!("not found; install {name} or add {command} to PATH")
+            } else {
+                err.to_string()
+            }),
         },
     }
 }
@@ -10099,9 +10446,11 @@ fn uninstall_json_mcp(scope: &str, client: ClientConfig, project_dir: &Path) -> 
     else {
         return Ok(());
     };
-    let Some(content) = target.read()? else {
+    let Some((content, file)) = target.read_with_file()? else {
         return Ok(());
     };
+    let owned = matches!(client, ClientConfig::Claude)
+        && mcp_ownership_matches(&config_path, &content, &file);
     let mut config: Value = serde_json::from_str(&content)
         .with_context(|| format!("invalid JSON in {}", config_path.display()))?;
     let root_key = client.root_key();
@@ -10127,9 +10476,34 @@ fn uninstall_json_mcp(scope: &str, client: ClientConfig, project_dir: &Path) -> 
             map.remove(root_key);
         }
     }
-    // Ownership is unknown, even when install originally created the file.
-    // Preserve it: it may be tracked or have been created by the user.
+    if owned && config.as_object().is_some_and(serde_json::Map::is_empty) {
+        // Verify the current path still identifies the captured file and has
+        // the exact recorded content before removing it.
+        let still_owned = target
+            .read_with_file()?
+            .is_some_and(|(current, current_file)| {
+                current == content && mcp_ownership_matches(&config_path, &current, &current_file)
+            });
+        if still_owned {
+            drop(file);
+            mcp_remove_verified(&target, &content)?;
+            mcp_forget_ownership(&config_path);
+            println!(
+                "Removed {} MCP config created by lm-resizer at {}",
+                client.name(),
+                config_path.display()
+            );
+            return Ok(());
+        }
+        anyhow::bail!(
+            "MCP config changed during uninstall: {}",
+            config_path.display()
+        );
+    }
     target.write(serde_json::to_string_pretty(&config)?.as_bytes())?;
+    if matches!(client, ClientConfig::Claude) {
+        mcp_forget_ownership(&config_path);
+    }
     println!(
         "Removed {} MCP server from {}",
         client.name(),
@@ -10194,6 +10568,133 @@ impl ClientConfig {
     }
 }
 
+#[derive(Serialize, Deserialize)]
+struct McpOwnership {
+    identity: String,
+    digest: String,
+}
+
+fn mcp_ownership_target(path: &Path, create: bool) -> Result<Option<SecureConfigTarget>> {
+    let parent = path
+        .parent()
+        .context("MCP config has no parent")?
+        .canonicalize()?;
+    let canonical = parent.join(path.file_name().context("MCP config has no filename")?);
+    let key = format!(
+        "{:x}",
+        Sha256::digest(canonical.to_string_lossy().as_bytes())
+    );
+    let marker = default_state_dir()?
+        .join("mcp-ownership")
+        .join(format!("{key}.json"));
+    Ok(SecureConfigTarget::open(&marker, create, true)?)
+}
+
+fn mcp_ownership_matches(path: &Path, content: &str, file: &std::fs::File) -> bool {
+    let Some(marker) = mcp_ownership_target(path, false).ok().flatten() else {
+        return false;
+    };
+    let Some(record) = marker
+        .read()
+        .ok()
+        .flatten()
+        .and_then(|text| serde_json::from_str::<McpOwnership>(&text).ok())
+    else {
+        return false;
+    };
+    let Ok(identity) = mcp_ownership::identity(file) else {
+        return false;
+    };
+    record.identity == identity
+        && record.digest == format!("{:x}", Sha256::digest(content.as_bytes()))
+}
+
+fn mcp_record_ownership(
+    target: &SecureConfigTarget,
+    content: &str,
+    file: &std::fs::File,
+) -> Result<()> {
+    let identity = mcp_ownership::identity(file)?;
+    // Confirm the pathname still refers to the very file that was created or
+    // updated before storing its ownership proof.
+    let (current, current_file) = target.read_with_file()?.context("MCP config disappeared")?;
+    if current != content || mcp_ownership::identity(&current_file)? != identity {
+        anyhow::bail!("MCP config changed while recording ownership");
+    }
+    let record = McpOwnership {
+        identity,
+        digest: format!("{:x}", Sha256::digest(content.as_bytes())),
+    };
+    let marker =
+        mcp_ownership_target(&target.path, true)?.context("ownership directory unavailable")?;
+    marker.write(serde_json::to_string(&record)?.as_bytes())?;
+    Ok(())
+}
+
+fn mcp_forget_ownership(path: &Path) {
+    if let Some(marker) = mcp_ownership_target(path, false).ok().flatten() {
+        let _ = marker.remove();
+    }
+}
+
+/// Move the candidate into a private directory before checking its identity.
+/// If another process replaced the name, restore without overwriting a new
+/// file; if restoration is impossible, leave the candidate in quarantine.
+fn mcp_remove_verified(target: &SecureConfigTarget, expected: &str) -> Result<()> {
+    let parent = target.path.parent().context("MCP config has no parent")?;
+    let quarantine = tempfile::Builder::new()
+        .prefix(".lm-resizer-uninstall-")
+        .tempdir_in(parent)?
+        .keep();
+    let candidate = quarantine.join("config");
+    #[cfg(unix)]
+    let qdir = std::fs::File::open(&quarantine)?;
+    #[cfg(unix)]
+    let moved = rustix::fs::renameat(&target.dir, target.name.as_os_str(), &qdir, "config")
+        .map_err(std::io::Error::from);
+    #[cfg(not(unix))]
+    let moved = std::fs::rename(&target.path, &candidate);
+    if let Err(error) = moved {
+        let _ = std::fs::remove_dir(&quarantine);
+        return Err(error.into());
+    }
+    let valid = SecureConfigTarget::open(&candidate, false, false)
+        .ok()
+        .flatten()
+        .and_then(|held| held.read_with_file().ok().flatten())
+        .is_some_and(|(content, file)| {
+            content == expected && mcp_ownership_matches(&target.path, &content, &file)
+        });
+    if valid {
+        std::fs::remove_file(&candidate)?;
+        std::fs::remove_dir(&quarantine)?;
+        return Ok(());
+    }
+    #[cfg(unix)]
+    let restored = rustix::fs::linkat(
+        &qdir,
+        "config",
+        &target.dir,
+        target.name.as_os_str(),
+        rustix::fs::AtFlags::empty(),
+    )
+    .map_err(std::io::Error::from);
+    #[cfg(not(unix))]
+    let restored = std::fs::hard_link(&candidate, &target.path);
+    if restored.is_ok() {
+        std::fs::remove_file(&candidate)?;
+        std::fs::remove_dir(&quarantine)?;
+        anyhow::bail!(
+            "MCP config changed during uninstall; it was preserved at {}",
+            target.path.display()
+        );
+    }
+    anyhow::bail!(
+        "MCP config changed during uninstall; preserved at {} (could not restore original name)",
+        candidate.display()
+    );
+}
+
 fn install_json_mcp(
     scope: &str,
     exe_path: &str,
@@ -10205,8 +10706,13 @@ fn install_json_mcp(
     let target =
         SecureConfigTarget::open(&config_path, true, !matches!(client, ClientConfig::Claude))?
             .expect("created parent");
-    let mut config: Value = match target.read()? {
-        Some(content) => serde_json::from_str(&content)?,
+    let original = target.read_with_file()?;
+    let owned = matches!(client, ClientConfig::Claude)
+        && original
+            .as_ref()
+            .is_some_and(|(content, file)| mcp_ownership_matches(&config_path, content, file));
+    let mut config: Value = match original.as_ref() {
+        Some((content, _)) => serde_json::from_str(content)?,
         None => json!({}),
     };
     let root_key = client.root_key();
@@ -10221,7 +10727,33 @@ fn install_json_mcp(
         server["type"] = json!("stdio");
     }
     config[root_key]["lm-resizer"] = server;
-    target.write(serde_json::to_string_pretty(&config)?.as_bytes())?;
+    let content = serde_json::to_string_pretty(&config)?;
+    if original.is_none() {
+        // Exclusive creation is the only basis for claiming ownership: if a
+        // file appeared after the read, leave it untouched and report failure.
+        let file = target.create_new(content.as_bytes())?;
+        if matches!(client, ClientConfig::Claude)
+            && mcp_record_ownership(&target, &content, &file).is_err()
+        {
+            eprintln!(
+                "lm-resizer: ownership could not be recorded; uninstall will preserve {}",
+                config_path.display()
+            );
+        }
+    } else {
+        target.write(content.as_bytes())?;
+        if matches!(client, ClientConfig::Claude) {
+            if owned {
+                if let Some((_, file)) = &original {
+                    if mcp_record_ownership(&target, &content, file).is_err() {
+                        mcp_forget_ownership(&config_path);
+                    }
+                }
+            } else {
+                mcp_forget_ownership(&config_path);
+            }
+        }
+    }
     println!(
         "Configured {} MCP server at {}",
         client.name(),
@@ -10604,6 +11136,10 @@ async fn run_http(
     dashboard_enabled: bool,
     allow_non_loopback: bool,
 ) -> Result<()> {
+    // Bind first: port 0 asks the OS for an available port, and both security
+    // guards and the startup announcement must use that actual address.
+    let listener = tokio::net::TcpListener::bind(bind).await?;
+    let bind = listener.local_addr()?;
     let state = Arc::new(AppState {
         store_path: store.unwrap_or(default_store_path()?),
         upstream,
@@ -10652,7 +11188,6 @@ async fn run_http(
         .layer(axum::extract::DefaultBodyLimit::max(PROXY_MAX_REQUEST_BODY_BYTES))
         .with_state(state);
 
-    let listener = tokio::net::TcpListener::bind(bind).await?;
     println!("lm-resizer listening on http://{bind}");
     axum::serve(listener, app).await?;
     Ok(())
@@ -10683,8 +11218,7 @@ fn host_name(value: &str) -> &str {
 }
 
 /// `Origin` désigne le proxy lui-même : `http`, port et adresse d'écoute
-/// exacte. Une autre adresse de boucle locale sur le même port est un autre service (contre-revue
-/// du 21/10/2026) ; `null` (iframe sandboxée, fichier local) n'est jamais le proxy.
+/// exacte. Une autre adresse de boucle locale sur le même port est un autre service ; `null` (iframe sandboxée, fichier local) n'est jamais le proxy.
 fn is_own_origin(origin: &axum::http::HeaderValue, bind: SocketAddr) -> bool {
     let Some(uri) = origin
         .to_str()
@@ -10972,7 +11506,11 @@ async fn proxy_or_preview(
             .post(url.clone())
             .header(reqwest::header::CONTENT_TYPE, "application/json")
             .body(payload.clone());
-        if matches!(state.provider, ProviderKind::Anthropic) {
+        req = forward_provider_request_headers(req, headers);
+        if matches!(state.provider, ProviderKind::Anthropic)
+            && (!headers.contains_key("anthropic-version")
+                || connection_names_header(headers, "anthropic-version"))
+        {
             req = req.header("anthropic-version", "2023-06-01");
         }
         req = apply_provider_auth(
@@ -10986,11 +11524,21 @@ async fn proxy_or_preview(
         .await?;
         let response = req.send().await?;
         let status = response.status();
+        // Error bodies are provider responses, not necessarily JSON. Relay
+        // them before decoding or annotating the successful JSON payload.
+        if !status.is_success() && !stream_requested {
+            return raw_upstream_response(response).await;
+        }
         if stream_requested {
-            let mut builder = Response::builder().status(status);
-            if let Some(content_type) = response.headers().get(reqwest::header::CONTENT_TYPE) {
-                builder = builder.header(axum::http::header::CONTENT_TYPE, content_type);
-            } else {
+            let mut builder = forward_provider_response_headers(
+                Response::builder().status(status),
+                response.headers(),
+                true,
+            );
+            if !response
+                .headers()
+                .contains_key(reqwest::header::CONTENT_TYPE)
+            {
                 builder = builder.header(axum::http::header::CONTENT_TYPE, "text/event-stream");
             }
             builder = builder.header(
@@ -11028,8 +11576,10 @@ async fn proxy_or_preview(
             &response_bytes,
             PROXY_MAX_UPSTREAM_BODY_BYTES,
             true,
-        )?;
-        let mut value = serde_json::from_slice::<Value>(&decoded_response)?;
+        )
+        .map_err(|err| UpstreamResponseError(format!("invalid upstream encoding: {err}")))?;
+        let mut value = serde_json::from_slice::<Value>(&decoded_response)
+            .map_err(|err| UpstreamResponseError(format!("invalid upstream JSON: {err}")))?;
         // The provider's own `usage` stays where it is, untouched; a copy goes
         // into our side record, clearly separated from any estimate.
         stats.provider_usage = provider_usage::from_response(&value);
@@ -11045,16 +11595,9 @@ async fn proxy_or_preview(
                 serde_json::to_value(&stats).unwrap_or_else(|_| json!({})),
             );
         }
-        if !status.is_success() {
-            // Relay the provider's status and error body. Folding every
-            // upstream failure into a 400 hid what an agent must react to: a
-            // 401 (bad key), 429 (rate limit) or 529 (overloaded) are not the
-            // same failure, and none of them is a bad request from the client.
-            let code = axum::http::StatusCode::from_u16(status.as_u16())
-                .unwrap_or(axum::http::StatusCode::BAD_GATEWAY);
-            return Ok((code, Json(value)).into_response());
-        }
-        return Ok(Json(value).into_response());
+        let mut result = Json(value).into_response();
+        copy_provider_response_headers(result.headers_mut(), &response_headers, false);
+        return Ok(result);
     }
 
     let preview = json!({
@@ -11083,8 +11626,27 @@ async fn proxy_raw_or_preview(
     if let Some(upstream) = &state.upstream {
         let url = upstream_request_url(upstream, path)?;
         let mut req = state.client.post(url.clone()).body(body.clone());
-        if let Some(content_type) = headers.get(reqwest::header::CONTENT_TYPE) {
-            req = req.header(reqwest::header::CONTENT_TYPE, content_type.clone());
+        if !connection_names_header(&headers, "content-type") {
+            if let Some(content_type) = headers.get(reqwest::header::CONTENT_TYPE) {
+                req = req.header(reqwest::header::CONTENT_TYPE, content_type.clone());
+            }
+        }
+        if connection_names_header(&headers, "content-encoding")
+            && headers.contains_key("content-encoding")
+        {
+            return Err(HttpError(anyhow::anyhow!(
+                "content-encoding cannot be connection-specific on a raw request"
+            )));
+        }
+        for value in headers.get_all(reqwest::header::CONTENT_ENCODING) {
+            req = req.header(reqwest::header::CONTENT_ENCODING, value.clone());
+        }
+        req = forward_provider_request_headers(req, &headers);
+        if matches!(state.provider, ProviderKind::Anthropic)
+            && (!headers.contains_key("anthropic-version")
+                || connection_names_header(&headers, "anthropic-version"))
+        {
+            req = req.header("anthropic-version", "2023-06-01");
         }
         req = apply_provider_auth(
             req,
@@ -11096,19 +11658,7 @@ async fn proxy_raw_or_preview(
         )
         .await?;
         let response = req.send().await?;
-        let status = response.status();
-        let content_type = response
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .cloned();
-        let response_bytes = response.bytes().await?;
-        let mut builder = Response::builder().status(status);
-        if let Some(content_type) = content_type {
-            builder = builder.header(axum::http::header::CONTENT_TYPE, content_type);
-        }
-        return builder
-            .body(Body::from(response_bytes))
-            .map_err(|err| HttpError(anyhow::anyhow!(err)));
+        return raw_upstream_response(response).await;
     }
 
     Ok(Json(json!({
@@ -11125,6 +11675,81 @@ async fn proxy_raw_or_preview(
         }
     }))
     .into_response())
+}
+
+// Shared by the raw proxy branch and its synthetic streamed-response tests.
+async fn raw_upstream_response(response: reqwest::Response) -> Result<Response, HttpError> {
+    let status = response.status();
+    let headers = response.headers().clone();
+    let response_bytes = read_upstream_body_bounded(response).await?;
+    let builder =
+        forward_provider_response_headers(Response::builder().status(status), &headers, true);
+    builder
+        .body(Body::from(response_bytes))
+        .map_err(|err| HttpError(anyhow::anyhow!(err)))
+}
+
+// Authentication is supplied by the proxy configuration, never copied from
+// the incoming request. Hop-by-hop and framing headers are also excluded.
+fn forward_provider_request_headers(
+    mut req: reqwest::RequestBuilder,
+    headers: &HeaderMap,
+) -> reqwest::RequestBuilder {
+    for name in [
+        "anthropic-version",
+        "anthropic-beta",
+        "openai-organization",
+        "openai-project",
+        "openai-beta",
+        "x-request-id",
+    ] {
+        if connection_names_header(headers, name) {
+            continue;
+        }
+        for value in headers.get_all(name) {
+            req = req.header(name, value.clone());
+        }
+    }
+    req
+}
+
+fn connection_names_header(headers: &HeaderMap, name: &str) -> bool {
+    headers
+        .get_all(axum::http::header::CONNECTION)
+        .iter()
+        .filter_map(|value| value.to_str().ok())
+        .flat_map(|value| value.split(','))
+        .any(|token| token.trim().eq_ignore_ascii_case(name))
+}
+
+fn provider_response_header_allowed(name: &str, raw: bool) -> bool {
+    matches!(
+        name,
+        "retry-after" | "x-request-id" | "request-id" | "openai-request-id"
+    ) || name.starts_with("anthropic-ratelimit-")
+        || name.starts_with("x-ratelimit-")
+        || (raw && matches!(name, "content-type" | "content-encoding"))
+}
+
+fn copy_provider_response_headers(destination: &mut HeaderMap, source: &HeaderMap, raw: bool) {
+    for (name, value) in source {
+        if provider_response_header_allowed(name.as_str(), raw)
+            && !connection_names_header(source, name.as_str())
+        {
+            destination.append(name, value.clone());
+        }
+    }
+}
+
+fn forward_provider_response_headers(
+    mut builder: axum::http::response::Builder,
+    source: &HeaderMap,
+    raw: bool,
+) -> axum::http::response::Builder {
+    if let Some(destination) = builder.headers_mut() {
+        copy_provider_response_headers(destination, source, raw);
+    }
+    builder
 }
 
 fn is_streaming_proxy_path(path: &str) -> bool {
@@ -11648,13 +12273,7 @@ async fn aws_credentials_from_imds(client: &Client) -> Result<Option<AwsCredenti
         .send()
         .await
         .ok()
-        .and_then(|response| {
-            if response.status().is_success() {
-                Some(response)
-            } else {
-                None
-            }
-        });
+        .filter(|response| response.status().is_success());
     let token = match token {
         Some(response) => response.text().await.ok(),
         None => None,
@@ -12355,6 +12974,15 @@ fn should_compress_json_string(key: &str) -> bool {
     COMPRESSIBLE_JSON_STRING_KEYS.contains(&key)
 }
 
+#[derive(Debug)]
+struct UpstreamResponseError(String);
+impl std::fmt::Display for UpstreamResponseError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for UpstreamResponseError {}
+
 struct HttpError(anyhow::Error);
 
 impl<E> From<E> for HttpError
@@ -12371,7 +12999,14 @@ impl axum::response::IntoResponse for HttpError {
         let status = match self.0.downcast_ref::<ProxyBodyLimit>() {
             Some(ProxyBodyLimit { upstream: false }) => axum::http::StatusCode::PAYLOAD_TOO_LARGE,
             Some(ProxyBodyLimit { upstream: true }) => axum::http::StatusCode::BAD_GATEWAY,
-            None => axum::http::StatusCode::BAD_REQUEST,
+            None if self.0.downcast_ref::<UpstreamResponseError>().is_some() => {
+                axum::http::StatusCode::BAD_GATEWAY
+            }
+            None => match self.0.downcast_ref::<reqwest::Error>() {
+                Some(err) if err.is_timeout() => axum::http::StatusCode::GATEWAY_TIMEOUT,
+                Some(_) => axum::http::StatusCode::BAD_GATEWAY,
+                None => axum::http::StatusCode::BAD_REQUEST,
+            },
         };
         let body = Json(json!({ "error": self.0.to_string() }));
         (status, body).into_response()
@@ -12382,6 +13017,243 @@ impl axum::response::IntoResponse for HttpError {
 mod tests {
     use super::*;
     use lm_resizer_core::ccr::InMemoryCcrStore;
+
+    fn test_proxy_state(
+        upstream: String,
+        store: PathBuf,
+        timeout: std::time::Duration,
+    ) -> Arc<AppState> {
+        Arc::new(AppState {
+            store_path: store,
+            upstream: Some(upstream),
+            api_key: None,
+            provider: ProviderKind::Anthropic,
+            client: Client::builder().timeout(timeout).build().unwrap(),
+            dashboard_enabled: false,
+            host_guard: None,
+            bind: "127.0.0.1:0".parse().unwrap(),
+        })
+    }
+
+    #[tokio::test]
+    async fn f3_upstream_errors_keep_status_and_body() {
+        use std::io::{Read, Write};
+        for body in [
+            "<html>unavailable</html>",
+            "",
+            "{\"error\":\"unavailable\"}",
+        ] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let payload = body.to_owned();
+            let server = std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut buf = [0; 8192];
+                let _ = socket.read(&mut buf);
+                write!(socket, "HTTP/1.1 503 Service Unavailable\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", payload.len(), payload).unwrap();
+            });
+            let dir = tempfile::tempdir().unwrap();
+            let state = test_proxy_state(
+                format!("http://{addr}"),
+                dir.path().join("ccr.db"),
+                std::time::Duration::from_secs(5),
+            );
+            let response = proxy_or_preview(
+                state,
+                "/v1/messages",
+                json!({"messages": []}),
+                &HeaderMap::new(),
+            )
+            .await
+            .unwrap_or_else(|e| e.into_response());
+            assert_eq!(
+                response.status(),
+                axum::http::StatusCode::SERVICE_UNAVAILABLE
+            );
+            let bytes = axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .unwrap();
+            assert_eq!(bytes.as_ref(), body.as_bytes());
+            server.join().unwrap();
+        }
+    }
+
+    #[tokio::test]
+    async fn f3_connection_failure_is_bad_gateway() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        drop(listener);
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_proxy_state(
+            format!("http://{addr}"),
+            dir.path().join("ccr.db"),
+            // Windows can take slightly over two seconds to reject a closed port.
+            std::time::Duration::from_secs(5),
+        );
+        let response = proxy_or_preview(
+            state,
+            "/v1/messages",
+            json!({"messages": []}),
+            &HeaderMap::new(),
+        )
+        .await
+        .unwrap_or_else(|e| e.into_response());
+        assert_eq!(response.status(), axum::http::StatusCode::BAD_GATEWAY);
+    }
+
+    #[tokio::test]
+    async fn f3_invalid_success_body_is_bad_gateway() {
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let mut buf = [0; 8192];
+            let _ = socket.read(&mut buf);
+            socket.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 4\r\nConnection: close\r\n\r\noops").unwrap();
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_proxy_state(
+            format!("http://{addr}"),
+            dir.path().join("ccr.db"),
+            std::time::Duration::from_secs(5),
+        );
+        let response = proxy_or_preview(
+            state,
+            "/v1/messages",
+            json!({"messages": []}),
+            &HeaderMap::new(),
+        )
+        .await
+        .unwrap_or_else(|e| e.into_response());
+        server.join().unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::BAD_GATEWAY);
+    }
+
+    #[tokio::test]
+    async fn f3_timeout_is_gateway_timeout() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = listener.local_addr().unwrap();
+        let server = std::thread::spawn(move || {
+            let (_socket, _) = listener.accept().unwrap();
+            std::thread::sleep(std::time::Duration::from_millis(400));
+        });
+        let dir = tempfile::tempdir().unwrap();
+        let state = test_proxy_state(
+            format!("http://{addr}"),
+            dir.path().join("ccr.db"),
+            std::time::Duration::from_millis(100),
+        );
+        let response = proxy_or_preview(
+            state,
+            "/v1/messages",
+            json!({"messages": []}),
+            &HeaderMap::new(),
+        )
+        .await
+        .unwrap_or_else(|e| e.into_response());
+        server.join().unwrap();
+        assert_eq!(response.status(), axum::http::StatusCode::GATEWAY_TIMEOUT);
+    }
+
+    #[tokio::test]
+    async fn f4_transports_selected_headers_across_response_paths() {
+        use std::io::{Read, Write};
+        for mode in ["error", "json", "stream", "raw"] {
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let addr = listener.local_addr().unwrap();
+            let response_body = if mode == "json" { "{}" } else { "upstream" };
+            let status = if mode == "error" {
+                "429 Too Many Requests"
+            } else {
+                "200 OK"
+            };
+            let server = std::thread::spawn(move || {
+                let (mut socket, _) = listener.accept().unwrap();
+                let mut buf = [0; 8192];
+                let n = socket.read(&mut buf).unwrap();
+                write!(socket, "HTTP/1.1 {status}\r\nContent-Type: application/json\r\nRetry-After: 7\r\nX-Request-Id: synthetic-id\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{response_body}", response_body.len()).unwrap();
+                String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase()
+            });
+            let dir = tempfile::tempdir().unwrap();
+            let mut state = test_proxy_state(
+                format!("http://{addr}"),
+                dir.path().join("ccr.db"),
+                std::time::Duration::from_secs(5),
+            );
+            Arc::get_mut(&mut state).unwrap().api_key = Some("server-key".to_string());
+            let mut headers = HeaderMap::new();
+            headers.insert("anthropic-version", "2099-01-01".parse().unwrap());
+            headers.insert("anthropic-beta", "synthetic-beta".parse().unwrap());
+            headers.insert("authorization", "Bearer client-key".parse().unwrap());
+            headers.insert("x-api-key", "client-key".parse().unwrap());
+            if mode == "raw" {
+                headers.insert("content-encoding", "gzip".parse().unwrap());
+            }
+            let result = if mode == "raw" {
+                proxy_raw_or_preview(
+                    state,
+                    "/v1/files",
+                    headers,
+                    Bytes::from_static(b"raw"),
+                    String::new(),
+                )
+                .await
+            } else {
+                proxy_or_preview(
+                    state,
+                    "/v1/messages",
+                    json!({"messages": [], "stream": mode == "stream"}),
+                    &headers,
+                )
+                .await
+            }
+            .unwrap_or_else(|e| panic!("{}", e.0));
+            assert_eq!(result.headers().get("retry-after").unwrap(), "7", "{mode}");
+            assert_eq!(
+                result.headers().get("x-request-id").unwrap(),
+                "synthetic-id",
+                "{mode}"
+            );
+            let request = server.join().unwrap();
+            assert!(
+                request.contains("anthropic-version: 2099-01-01"),
+                "{mode}: {request}"
+            );
+            assert!(
+                request.contains("anthropic-beta: synthetic-beta"),
+                "{mode}: {request}"
+            );
+            assert!(
+                request.contains("x-api-key: server-key"),
+                "{mode}: {request}"
+            );
+            assert!(!request.contains("client-key"), "{mode}: {request}");
+            if mode == "raw" {
+                assert!(request.contains("content-encoding: gzip"), "{request}");
+            }
+        }
+    }
+
+    #[test]
+    fn f4_connection_nominated_headers_are_not_forwarded() {
+        let mut incoming = HeaderMap::new();
+        incoming.insert(
+            "connection",
+            "anthropic-beta, x-request-id".parse().unwrap(),
+        );
+        incoming.insert("anthropic-beta", "private-option".parse().unwrap());
+        incoming.insert("x-request-id", "private-id".parse().unwrap());
+        let request =
+            forward_provider_request_headers(Client::new().post("http://127.0.0.1/"), &incoming)
+                .build()
+                .unwrap();
+        assert!(!request.headers().contains_key("anthropic-beta"));
+        assert!(!request.headers().contains_key("x-request-id"));
+        let mut output = HeaderMap::new();
+        copy_provider_response_headers(&mut output, &incoming, true);
+        assert!(!output.contains_key("x-request-id"));
+    }
 
     #[test]
     fn powershell_hook_rewrites_the_actual_cmd_field() {
@@ -14778,7 +15650,7 @@ Successfully tagged localhost/app:latest\n";
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 
-    /// Revue indépendante B2 et contre-audit Grok du 9 octobre : `docker compose exec -T` (sans
+    /// Régression de capture interactive : `docker compose exec -T` (sans
     /// pseudo-terminal, mais l'entrée reste ouverte), `git credential fill`, `npm run server`,
     /// `php -S`, `make run-server` et `docker run` étaient enveloppés ; `exec` retenait l'invite ou
     /// le journal jusqu'à la fin. Règle prudente : n'est enveloppée qu'une commande qu'une vue réduit
@@ -14854,7 +15726,7 @@ Successfully tagged localhost/app:latest\n";
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 
-    /// Contre-audit Grok n° 2 (10 octobre) : `tsc -w`, `npx vitest`, `python3 -m pytest -f`,
+    /// Régression de détection des veilles : `tsc -w`, `npx vitest`, `python3 -m pytest -f`,
     /// `pytest -fv`… étaient enveloppés et restaient muets à une seconde, alors que `tsc --watch`,
     /// `vitest` et `pytest -f` partaient directement. La détection de la sortie en direct passe par la
     /// même lecture que la reconnaissance des lanceurs (enveloppes retirées, nom normalisé) et lit les
@@ -14930,7 +15802,7 @@ Successfully tagged localhost/app:latest\n";
                 }
             }
         }
-        // Lignes exactes du tableau du contre-audit, en plus des combinaisons ci-dessus.
+        // Autres variantes explicites, en plus des combinaisons ci-dessus.
         for line in [
             "bash -lc 'tsc -w'",
             "bash -lc 'npx vitest'",
@@ -15088,7 +15960,7 @@ Successfully tagged localhost/app:latest\n";
 
     #[test]
     fn agent_session_candidates_cover_codex_and_claude_shapes() {
-        let home = PathBuf::from("C:/Users/example");
+        let home = PathBuf::from("C:/workspace/example");
         let codex = codex_session_candidates_from_home(&home.join(".codex"));
         assert!(codex.contains(&home.join(".codex").join("sessions")));
         assert!(codex.contains(&home.join(".codex").join("history.jsonl")));
@@ -15102,8 +15974,8 @@ Successfully tagged localhost/app:latest\n";
     fn discover_sessions_markdown_includes_paths_and_discover_summary() {
         let report = DiscoverSessionsReport {
             agent: "codex".to_string(),
-            paths: vec!["C:/Users/example/.codex/sessions".to_string()],
-            missing: vec!["C:/Users/example/.codex/history.jsonl".to_string()],
+            paths: vec!["C:/workspace/example/.codex/sessions".to_string()],
+            missing: vec!["C:/workspace/example/.codex/history.jsonl".to_string()],
             discover: DiscoverReport {
                 files_scanned: 1,
                 command_outputs: 1,
@@ -15335,20 +16207,18 @@ Successfully tagged localhost/app:latest\n";
     }
 
     #[test]
-    fn native_hook_configs_target_codex_and_claude_pre_and_post_tool_use() {
+    fn native_hook_configs_target_codex_and_claude_pre_tool_use() {
         let codex = codex_native_hooks_json("lm-resizer").unwrap();
         assert!(codex.contains("PreToolUse"));
-        assert!(codex.contains("PostToolUse"));
+        assert!(!codex.contains("PostToolUse"));
         assert!(codex.contains("\"matcher\": \"Bash|exec_command\""));
         assert!(codex.contains("hook --client codex --event PreToolUse"));
-        assert!(codex.contains("hook --client codex --event PostToolUse"));
 
         let claude = claude_native_hooks_json("lm-resizer").unwrap();
         assert!(claude.contains("PreToolUse"));
-        assert!(claude.contains("PostToolUse"));
+        assert!(!claude.contains("PostToolUse"));
         assert!(claude.contains("\"matcher\": \"Bash\""));
         assert!(claude.contains("hook --client claude --event PreToolUse"));
-        assert!(claude.contains("hook --client claude --event PostToolUse"));
     }
 
     #[test]
@@ -15587,6 +16457,60 @@ Successfully tagged localhost/app:latest\n";
             "vertex-ai".parse::<ProviderKind>().unwrap(),
             ProviderKind::Vertex
         ));
+    }
+
+    #[tokio::test]
+    async fn raw_proxy_rejects_oversized_upstream_without_draining_stream() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let chunks = Arc::new(AtomicUsize::new(0));
+        let observed = chunks.clone();
+        let chunk = Bytes::from(vec![b'x'; 1024 * 1024]);
+        // No Content-Length: the bound must also work on a chunked body.
+        let stream = futures_util::stream::iter((0..130).map(move |_| {
+            observed.fetch_add(1, Ordering::SeqCst);
+            Ok::<_, std::io::Error>(chunk.clone())
+        }));
+        let response = axum::http::Response::builder()
+            .status(200)
+            .body(reqwest::Body::wrap_stream(stream))
+            .unwrap();
+        let result = raw_upstream_response(response.into()).await;
+        let Err(error) = result else {
+            panic!("raw proxy accepted a response above its 128 MiB limit");
+        };
+        assert_eq!(
+            error.into_response().status(),
+            axum::http::StatusCode::BAD_GATEWAY
+        );
+        assert_eq!(
+            chunks.load(Ordering::SeqCst),
+            129,
+            "upstream was drained past the limit"
+        );
+    }
+
+    #[tokio::test]
+    async fn raw_proxy_preserves_small_body_status_and_content_type() {
+        let response = axum::http::Response::builder()
+            .status(422)
+            .header("content-type", "application/octet-stream")
+            .body(vec![0u8, 255, 10, 42])
+            .unwrap();
+        let result = raw_upstream_response(response.into())
+            .await
+            .unwrap_or_else(|e| panic!("{}", e.0));
+        assert_eq!(
+            result.status(),
+            axum::http::StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(result.headers()["content-type"], "application/octet-stream");
+        assert_eq!(
+            axum::body::to_bytes(result.into_body(), 4)
+                .await
+                .unwrap()
+                .as_ref(),
+            &[0, 255, 10, 42]
+        );
     }
 
     #[test]
@@ -16168,8 +17092,8 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
 
     #[test]
     fn non_utf8_recovery_helper_appends_id_before_exec_size_guard() {
-        // This tests the helper only. exec can remove the trailer in its final size guard;
-        // tests/exec_streams.rs covers that complete path and JSON recovery.
+        // Non-UTF-8 captures always append the recovery trailer when archived;
+        // tests/exec_streams.rs covers the complete CLI and JSON recovery paths.
         let raw = "[non-UTF-8 capture: invalid bytes shown as \\xNN, not literal text; exact bytes in tee]\n\\xFF\n";
         let mut output = raw.to_string();
         append_recovery_instruction(&mut output, "[raw: 012345abcdef]", raw, true);
@@ -16224,6 +17148,34 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
     }
 
     #[test]
+    fn journal_repeated_short_records_keep_time_bounds_and_diagnostics() {
+        let raw = (0..43)
+            .map(|i| format!("Nov 04 10:00:{i:02} synthetic service[123]: Started worker.\n"))
+            .collect::<String>()
+            + "Nov 04 10:01:00 synthetic service[123]: ERROR: failure\n"
+            + "Nov 04 10:01:01 synthetic service[123]: ERROR: failure\n"
+            + "  at worker:17\n";
+        let view = filter_journal(&raw);
+        assert!(view.len() < raw.len() / 2, "{view}");
+        assert!(view.contains("Nov 04 10:00:00"));
+        assert!(view.contains("Nov 04 10:00:42"));
+        assert!(view.contains("41 repeated journal records"));
+        assert_eq!(view.matches("ERROR: failure").count(), 2);
+        assert!(view.contains("  at worker:17"));
+    }
+
+    #[test]
+    fn journal_distinct_records_and_unknown_formats_stay_visible() {
+        for raw in [
+            "Nov 04 10:00:00 host unit[1]: value=1\nNov 04 10:00:01 host unit[1]: value=2\n",
+            "Nov 04 10:00:00 host unit[1]: value=1\nNov 04 10:00:01 host unit[2]: value=1\n",
+            "arbitrary line\narbitrary line\n  stack frame\n",
+        ] {
+            assert_eq!(filter_journal(raw), raw);
+        }
+    }
+
+    #[test]
     fn repository_has_no_python_runtime_surface() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
         let forbidden_names = [
@@ -16237,7 +17189,7 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
         for entry in WalkDir::new(&root).into_iter().filter_entry(|entry| {
             !matches!(
                 entry.file_name().to_str(),
-                Some("target" | "_qa" | "node_modules" | ".git")
+                Some("target" | "_qa" | "node_modules" | ".git" | ".flotte")
             )
         }) {
             let entry = entry.expect("repo walk should succeed");
@@ -16253,9 +17205,22 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
                 "plugins/claude-code/tests/test_hook.py",
                 "plugins/claude-code/tests/test_execution.py",
                 "scripts/check-doc-links.py",
+                "scripts/package-local.py",
+                "scripts/local-package/check-package.py",
                 "scripts/check-public-tree.py",
+                // Offline publication preparation and release checks, not shipped runtime code.
+                "scripts/check-third-party-notices.py",
+                "scripts/prepare-public-root.py",
+                "scripts/publication-urls.py",
+                "scripts/test-publication-reprise.py",
+                "scripts/test-publication-reserves.py",
+                "scripts/test-publication.py",
                 "scripts/demo.py",
+                "bench/native/windows-first-client-20261109/checks.py",
+                "bench/native/windows-first-client-20261109/first_client.py",
+                "bench/native/windows-first-client-20261109/integration.py",
                 "bench/public-checks/replay-failures.py",
+                "tests/corpus_failures/rejouer.py",
                 "bench/public-checks/check_public_captures.py",
                 "bench/public-checks/reprise-doc-test.py",
                 "bench/public-checks/check_windows_contract.py",
@@ -16264,6 +17229,7 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
                 "bench/public-checks/test_source_similarity.py",
                 "bench/public-checks/ensure_oracle_source.py",
                 "bench/public-checks/test_check_public_captures.py",
+                "bench/public-checks/test_check_native_surface.py",
             ]
             .iter()
             .any(|relative| path == root.join(relative))
@@ -16664,5 +17630,18 @@ fn calendar_cycles_include_leap_centuries_and_pre_epoch_days() {
         (-146097, (1570, 1, 1)),
     ] {
         assert_eq!(civil_from_days(days), date);
+    }
+}
+
+#[cfg(all(test, windows))]
+mod windows_doctor_fallback_tests {
+    #[test]
+    fn doctor_detects_a_command_available_only_via_cmd() {
+        assert!(
+            super::resolve_command_path("ver").is_none(),
+            "test requires a cmd-only built-in"
+        );
+        let result = super::check_client("Windows built-in", "ver", &[]);
+        assert!(result.available, "{}", result.error.unwrap_or_default());
     }
 }

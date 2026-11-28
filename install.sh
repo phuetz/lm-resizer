@@ -2,7 +2,7 @@
 # Install a prebuilt lm-resizer binary, signed by the maintainer. No Rust toolchain needed.
 set -eu
 
-version="${LM_RESIZER_VERSION:-0.2.7}"
+version="${LM_RESIZER_VERSION:-0.2.8}"
 case "$version" in
   ''|*[!0-9A-Za-z.+-]*) echo "invalid version: $version" >&2; exit 2 ;;
 esac

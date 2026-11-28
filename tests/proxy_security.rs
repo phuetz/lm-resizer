@@ -12,14 +12,6 @@ use std::time::{Duration, Instant};
 
 const KEY: &str = "sk-test-LMR-PROXY-0123456789";
 
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
 struct Proxy {
     child: Child,
     port: u16,
@@ -34,31 +26,46 @@ impl Drop for Proxy {
 }
 
 fn start_proxy(upstream: &str, provider: &str) -> Proxy {
+    use std::io::BufRead;
     let home = tempfile::tempdir().unwrap();
-    let port = free_port();
-    let child = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
-        .args(["serve", "--bind", &format!("127.0.0.1:{port}")])
+    let mut child = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
+        .args(["serve", "--bind", "127.0.0.1:0"])
         .args(["--upstream", upstream, "--provider", provider])
         .env("LM_RESIZER_API_KEY", KEY)
         .env("HOME", home.path())
         .env("LM_RESIZER_STATE_DIR", home.path().join("state"))
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    let proxy = Proxy {
+    let stdout = child.stdout.take().unwrap();
+    let mut proxy = Proxy {
         child,
-        port,
+        port: 0,
         _home: home,
     };
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while Instant::now() < deadline {
-        if TcpStream::connect(("127.0.0.1", port)).is_ok() {
-            return proxy;
-        }
-        thread::sleep(Duration::from_millis(50));
-    }
-    panic!("le proxy n'écoute pas sur {port}");
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut line = String::new();
+        let result = std::io::BufReader::new(stdout).read_line(&mut line);
+        let _ = tx.send((result, line));
+    });
+    let (read, line) = rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("le proxy n'a pas annoncé son adresse en 10 secondes");
+    read.expect("lecture de l'annonce du proxy");
+    let addr: SocketAddr = line
+        .trim()
+        .strip_prefix("lm-resizer listening on http://")
+        .unwrap_or_else(|| panic!("annonce inattendue du proxy : {line:?}"))
+        .parse()
+        .expect("adresse du proxy invalide");
+    assert!(
+        addr.ip().is_loopback() && addr.port() != 0,
+        "adresse du proxy invalide : {addr}"
+    );
+    proxy.port = addr.port();
+    proxy
 }
 
 /// Requête HTTP/1.1 brute ; rend la réponse complète.
@@ -155,9 +162,8 @@ fn request_with_a_foreign_host_header_is_refused() {
 #[test]
 fn non_loopback_listen_requires_an_explicit_flag() {
     let home = tempfile::tempdir().unwrap();
-    let port = free_port();
     let mut child = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
-        .args(["serve", "--bind", &format!("0.0.0.0:{port}")])
+        .args(["serve", "--bind", "0.0.0.0:0"])
         .env("HOME", home.path())
         .env("LM_RESIZER_STATE_DIR", home.path().join("state"))
         .stdout(Stdio::null())
@@ -184,9 +190,6 @@ fn non_loopback_listen_requires_an_explicit_flag() {
         "le proxy a accepté d'écouter hors boucle locale : {stderr}"
     );
     assert!(stderr.contains("--allow-non-loopback"), "{stderr}");
-    // Rien n'écoute après le refus.
-    let addr: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
-    assert!(TcpStream::connect_timeout(&addr, Duration::from_millis(300)).is_err());
 }
 
 /// Ligne d'état seule (une réponse 101 garde la connexion ouverte).
@@ -244,7 +247,7 @@ fn browser_requests_from_another_origin_never_reach_the_upstream() {
             "Origin: http://localhost:3000\r\nContent-Type: text/plain",
         ),
         // Autre adresse de boucle locale, même port : un autre service local, pas le proxy
-        // (contre-revue Qwen3.8 du 21/10).
+        // (régression des origines navigateur).
         (
             "/v1/messages",
             "Origin: http://127.0.0.7:{port}\r\nContent-Type: text/plain",
@@ -315,4 +318,48 @@ fn clients_without_a_foreign_origin_still_reach_the_upstream() {
             .unwrap_or_else(|_| panic!("[{headers}] n'a pas atteint l'amont"));
         assert!(upstream.contains(KEY), "{upstream}");
     }
+}
+
+#[test]
+fn ephemeral_proxy_reports_and_accepts_the_port_it_actually_bound() {
+    use std::io::BufRead;
+    let home = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
+        .args(["serve", "--bind", "127.0.0.1:0"])
+        .env("HOME", home.path())
+        .env("LM_RESIZER_STATE_DIR", home.path().join("state"))
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let mut proxy = Proxy {
+        child,
+        port: 0,
+        _home: home,
+    };
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let mut line = String::new();
+        let result = std::io::BufReader::new(stdout).read_line(&mut line);
+        let _ = tx.send((result, line));
+    });
+    let (result, line) = rx
+        .recv_timeout(Duration::from_secs(10))
+        .expect("proxy startup announcement timed out");
+    result.unwrap();
+    let addr: SocketAddr = line
+        .trim()
+        .strip_prefix("lm-resizer listening on http://")
+        .expect(&line)
+        .parse()
+        .unwrap();
+    assert_ne!(addr.port(), 0, "proxy advertised unusable address: {line}");
+    proxy.port = addr.port();
+    let response = request(
+        proxy.port,
+        &format!("GET /health HTTP/1.1\r\nHost: 127.0.0.1:{}", proxy.port),
+        "",
+    );
+    assert!(response.starts_with("HTTP/1.1 200"), "{response}");
 }

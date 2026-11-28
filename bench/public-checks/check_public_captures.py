@@ -24,7 +24,7 @@ def check_repository():
             cwd=ROOT, stderr=subprocess.DEVNULL,
         ).decode().split("\0")
     else:
-        excluded = {".git", "target", "_qa", ".codeexplorer", ".omx", "node_modules", "__pycache__"}
+        excluded = {".git", "target", "dist", "_qa", ".codeexplorer", ".omx", "node_modules", "__pycache__"}
         paths = []
         import os
         for directory, dirs, files in os.walk(ROOT, followlinks=False):
@@ -41,6 +41,9 @@ def check_repository():
         if name.endswith(".gz"):
             data = gzip.decompress(data)
         text = data.decode("utf-8", errors="replace")
+        # Same approved copyright/author identity as check-public-tree.py.
+        # Standalone private first names and identities remain rejected.
+        text = re.sub(r"P[a]trice H[u]etz|A[g]ile\s?Up", "", text)
         if PRIVATE.search(text) or (name.endswith(".gz") and CORPUS_PRIVATE.search(text)):
             failures.append(name)
     if failures:

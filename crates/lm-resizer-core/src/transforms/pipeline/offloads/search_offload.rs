@@ -224,8 +224,8 @@ mod tests {
     #[test]
     fn extract_file_prefix_handles_windows_paths() {
         assert_eq!(
-            extract_file_prefix(r"C:\Users\foo\bar.py:42:line"),
-            Some(r"C:\Users\foo\bar.py")
+            extract_file_prefix(r"C:\workspace\fixture\bar.py:42:line"),
+            Some(r"C:\workspace\fixture\bar.py")
         );
     }
 

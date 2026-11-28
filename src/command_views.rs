@@ -400,15 +400,24 @@ fn git_log_records(raw: &str) -> Option<String> {
             {
                 continue;
             }
-            // Titre + trois lignes de corps au plus. Le titre est une identité du commit : jamais
-            // coupé ; les lignes de corps le sont à 100 caractères.
+            // Titre + trois lignes de corps au plus, plus les bandes de preuve/sécurité.
+            // Le titre est une identité du commit : jamais coupé ; les lignes ordinaires de
+            // corps le sont à 100 caractères, les bandes conservées à 300.
+            let keep_trailer = ["Tested:", "Breaking:", "Security:", "Fixes:"]
+                .iter()
+                .any(|prefix| text.starts_with(prefix));
             if message_rows < 4 {
                 if message_rows == 0 {
                     out.push(format!("  {text}"));
+                } else if keep_trailer {
+                    out.push(format!("  {}", clipped(text, 300)));
                 } else {
                     out.push(format!("  {}", clipped(text, 100)));
                 }
                 message_rows += 1;
+            } else if keep_trailer {
+                flush(&mut out, &mut hidden);
+                out.push(format!("  {}", clipped(text, 300)));
             } else {
                 hidden += 1;
             }
@@ -675,6 +684,43 @@ mod tests {
         assert_eq!(
             git_log(raw, true),
             "commit aaaaaaaa\n  Author: Alice <a@example.test>\n  Date: today\n  title\n  ligne 1\n  ligne 2\n  ligne 3\n  [+2 message lines omitted]\ncommit bbbbbbbb (HEAD -> main)\n  Merge: aaaaaaa ccccccc\n  Author: Bob <b@example.test>\n  Date: yesterday\n  fusion\ncommit cccccccc\n  Author: Zoé <z@example.test>\n  Date: before"
+        );
+    }
+    #[test]
+    fn plain_log_keeps_tested_and_security_trailers_beyond_body_limit() {
+        let raw = concat!(
+            "commit 4c7d6858444264e97fb8079b386c159b0febbbae\n",
+            "Author: Alice <a@example.test>\n",
+            "Date:   Mon Nov 9 03:09:26 2026 +0100\n\n",
+            "    test: garder les empreintes cohérentes avec la recette corrigée\n\n",
+            "    Le manifeste historique couvre aussi env.ps1. Ses taille et empreintes suivent le préflight ripgrep ajouté pendant la reprise afin que les preuves restent contrôlables.\n\n",
+            "    Confidence: high\n",
+            "    Scope-risk: narrow\n",
+            "    Tested: 33 entrées des deux manifestes, tailles et SHA-256 bruts/gzip sans écart ; CSV de 2950 résultats\n\n",
+            "commit bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+            "Author: Bob <b@example.test>\n",
+            "Date:   Sun Nov 8 10:00:00 2026 +0100\n\n",
+            "    second sujet\n\n",
+            "    détail 1\n",
+            "    détail 2\n",
+            "    détail 3\n",
+            "    détail 4 omis\n",
+            "    détail 5 omis\n",
+            "    Security: vérification stricte des signatures avant extraction\n",
+            "    détail 6 omis\n",
+        );
+        let view = git_log(raw, true);
+        assert!(
+            view.contains(
+                "Tested: 33 entrées des deux manifestes, tailles et SHA-256 bruts/gzip sans écart ; CSV de 2950 résultats"
+            ),
+            "ligne Tested: absente ou tronquée dans:\n{view}"
+        );
+        assert!(
+            view.contains(
+                "  [+2 message lines omitted]\n  Security: vérification stricte des signatures avant extraction\n  [+1 message lines omitted]"
+            ),
+            "ordre des omissions et du trailer Security: inattendu dans:\n{view}"
         );
     }
     #[test]

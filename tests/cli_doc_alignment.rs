@@ -275,3 +275,82 @@ fn retrieve_accepts_the_whole_view_printed_by_compress() {
         }
     }
 }
+
+#[test]
+fn regression_line_counts_compress_cli() {
+    let dir = tempfile::tempdir().unwrap();
+    for ending in ["", "\n", "\r\n"] {
+        let separator = if ending == "\r\n" { ending } else { "\n" };
+        let text = vec!["INFO routine task completed successfully"; 200].join(separator) + ending;
+        let out = run(dir.path(), &["compress", "--json"], Some(&text));
+        assert!(out.status.success());
+        let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let view = report["output"].as_str().unwrap();
+        assert!(view.contains("[200 lines omitted: 200 INFO]"), "{view}");
+        assert!(view.contains("[200 lines compressed to 0."), "{view}");
+        let hash = report["cache_keys"][0].as_str().unwrap();
+        assert_eq!(
+            run(dir.path(), &["retrieve", hash], None).stdout,
+            text.as_bytes()
+        );
+    }
+    let out = run(dir.path(), &["compress", "--json"], Some(""));
+    assert!(out.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["output"], "");
+}
+
+#[cfg(unix)]
+#[test]
+fn regression_line_counts_exec_tee_roundtrip() {
+    let dir = tempfile::tempdir().unwrap();
+    for text in [
+        String::new(),
+        "INFO one".into(),
+        "INFO one\n".into(),
+        "INFO one\r\n".into(),
+        log_text(),
+        log_text().trim_end_matches('\n').to_string(),
+        log_text().replace("\n", "\r\n"),
+    ] {
+        let input = dir.path().join("input.txt");
+        std::fs::write(&input, &text).unwrap();
+        let out = run(
+            dir.path(),
+            &[
+                "exec",
+                "--",
+                "sh",
+                "-c",
+                "cat \"$1\"",
+                "sh",
+                input.to_str().unwrap(),
+            ],
+            None,
+        );
+        assert!(out.status.success(), "{out:?}");
+        assert!(!String::from_utf8_lossy(&out.stdout).contains("201 lines"));
+        let list = run(dir.path(), &["tee", "list", "--json"], None);
+        let report: serde_json::Value = serde_json::from_slice(&list.stdout).unwrap();
+        let files = report["files"].as_array().unwrap();
+        if text.is_empty() {
+            assert!(out.stdout.is_empty());
+            assert!(
+                files.is_empty(),
+                "empty output must not be archived: {report}"
+            );
+            continue;
+        }
+        assert!(
+            files.iter().any(|file| {
+                let recovered = run(
+                    dir.path(),
+                    &["tee", "read", file["name"].as_str().unwrap()],
+                    None,
+                );
+                recovered.status.success() && recovered.stdout == text.as_bytes()
+            }),
+            "no exact tee recovery for {text:?}: {report}"
+        );
+    }
+}

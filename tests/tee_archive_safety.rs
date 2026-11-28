@@ -114,7 +114,7 @@ fn tee_read(state: &Path, id: &str) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-/// Revue indépendante B3 : une archive privée de même longueur mais de contenu faux était annoncée
+/// Régression de contenu : une archive privée de même longueur mais de contenu faux était annoncée
 /// comme l'original (`tee read` rendait `XXXXXXXXXXXXXXXX`). Le contenu est comparé, pas la longueur.
 #[test]
 fn a_private_archive_with_the_right_length_but_wrong_bytes_is_rewritten() {
@@ -154,7 +154,7 @@ fn a_hard_link_in_place_of_the_archive_is_refused() {
     assert!(stderr.contains("refusée"), "{stderr}");
 }
 
-/// Contre-audit Grok : une FIFO ou un dossier à la place de l'archive donnaient le message
+/// Régression des fichiers spéciaux : une FIFO ou un dossier à la place de l'archive donnaient le message
 /// générique « état non inscriptible ». Le refus est nommé.
 #[test]
 fn a_fifo_or_a_directory_in_place_of_the_archive_is_refused_by_name() {

@@ -1,0 +1,12 @@
+{
+  "fixture": "fixtures/json-synthetic/json-jobs.txt",
+  "original_bytes": 36751,
+  "compressed_bytes": 2700,
+  "original_tokens": 12735,
+  "compressed_tokens": 1340,
+  "tokenizer": "tiktoken-rs/o200k_base",
+  "token_count_method": "exact",
+  "recovered_exactly": true,
+  "failure_exit_code": 7,
+  "failure_visible": true
+}

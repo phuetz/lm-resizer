@@ -25,6 +25,6 @@ Dans le module de sortie autonome (non raccordé au proxy HTTP), pour les requê
 Les six petites fixtures de code source du banc restent inchangées sans index de code externe. Cela ne garantit pas le même résultat pour tout fichier source : un fichier long peut donner un résumé structurel approximatif. `compress --input` et `smart` essaient les symboles indexés de Code Explorer lorsqu'ils sont disponibles (`docs/COMPRESSION-SYNTAXIQUE.md`) et reviennent à la compression ordinaire si le conseil est indisponible. Récupérez l'original par CCR quand il vous faut le code complet.
 
 ### L'installation se fait-elle en une commande ? Qu'en est-il de Windows ?
-Le README donne une commande d'installation pour Linux/macOS et une pour Windows, après publication de la release binaire v0.2.7. Elles vérifient la somme SHA-256 de l'archive et la version du binaire. On peut aussi compiler depuis les sources avec Cargo. `scripts/install-grok-skill.sh` installe une skill facultative, pas le binaire (`README.fr.md`, `docs/RELEASE.md`).
+La candidate non publiée s'installe avec Cargo depuis un checkout existant. La procédure de release conserve les commandes prêtes pour après publication des artefacts signés v0.2.8 ; les installeurs vérifient la signature, le SHA-256 et la version du binaire. `scripts/install-grok-skill.sh` installe une skill facultative, pas le binaire (`README.fr.md`, `docs/RELEASE.md`).
 
 Les lanceurs de tests reconnus conservent toute leur sortie, en succès comme en échec (`lossless:test-output`). Le hook PreToolUse ne les réécrit pas.

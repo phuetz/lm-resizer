@@ -20,9 +20,9 @@ assert(!encoded.includes('--ignored'));
 assert(encoded.includes('--remap-path-prefix=/tmp/custom cargo=/build/cargo'));
 assert(encoded.includes('--remap-path-prefix=/tmp/custom rustup=/build/rustup'));
 
-const windows = buildEnvironment({}, 'C:\\checkout', 'C:\\Users\\Builder').CARGO_ENCODED_RUSTFLAGS.split('\x1f');
-assert(windows.includes('--remap-path-prefix=C:\\Users\\Builder=/build-home'));
-assert(windows.includes('--remap-path-prefix=C:/Users/Builder=/build-home'));
+const windows = buildEnvironment({}, 'C:\\checkout', 'C:\\Profiles\\Builder').CARGO_ENCODED_RUSTFLAGS.split('\x1f');
+assert(windows.includes('--remap-path-prefix=C:\\Profiles\\Builder=/build-home'));
+assert(windows.includes('--remap-path-prefix=C:/Profiles/Builder=/build-home'));
 if (process.platform !== 'win32') {
   // C compilers need the same prefixes as rustc (tree-sitter's parser.c embedded __FILE__).
   const c = buildEnvironment({ CFLAGS: '-O2' }, '/tmp/checkout with spaces', '/tmp/build home');

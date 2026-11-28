@@ -158,6 +158,64 @@ if ($script:writtenUserPath -ne "C:\existing;$destination") {{
         );
     }
 
+    #[test]
+    fn release_checksums_use_windows_powershell_utility_module() {
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let Some(core_modules) = std::env::split_paths(&path)
+            .filter(|dir| dir.join("pwsh.exe").is_file())
+            .map(|dir| dir.join("Modules"))
+            .find(|dir| {
+                dir.join("Microsoft.PowerShell.Utility/Microsoft.PowerShell.Utility.psd1")
+                    .is_file()
+            })
+        else {
+            eprintln!("PowerShell 7 modules are required to exercise the inherited module path");
+            return;
+        };
+
+        let sandbox = sandbox("release-checksums");
+        let scripts = sandbox.join("scripts");
+        let dist = sandbox.join("dist");
+        fs::create_dir(&scripts).expect("create isolated release scripts directory");
+        fs::create_dir(&dist).expect("create isolated release artifact directory");
+        fs::copy(
+            repository_root().join("scripts/generate-checksums.ps1"),
+            scripts.join("generate-checksums.ps1"),
+        )
+        .expect("copy checksum script into isolated release root");
+        fs::write(dist.join("demo.zip"), b"abc").expect("write synthetic artifact bytes");
+
+        let harness = sandbox.join("inherited-modules.ps1");
+        let core_modules = core_modules.display().to_string().replace('\'', "''");
+        fs::write(
+            &harness,
+            format!(
+                r#"
+$env:PSModulePath = '{core_modules};' + $env:PSModulePath
+& "$PSHOME\powershell.exe" -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot 'scripts\generate-checksums.ps1')
+exit $LASTEXITCODE
+"#
+            ),
+        )
+        .expect("write mixed-edition PowerShell harness");
+
+        let output = run_isolated_powershell(&sandbox, &harness);
+        let checksums = fs::read_to_string(dist.join("SHA256SUMS"));
+        fs::remove_dir_all(&sandbox).expect("remove sandbox");
+        assert!(
+            output.status.success(),
+            "checksum generation with inherited PowerShell 7 modules failed: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(
+            checksums
+                .expect("read SHA256SUMS")
+                .trim_start_matches('\u{feff}')
+                .trim_end(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  demo.zip"
+        );
+    }
+
     /// Windows-only because this executes the shipped signing script end to end.
     /// Get-Command resolves signtool to a local byte-appending mock, so no key is used.
     #[test]
@@ -178,6 +236,14 @@ if ($script:writtenUserPath -ne "C:\existing;$destination") {{
             .expect("copy signing script into fake release root");
         fs::write(fake_scripts.join("generate-checksums.ps1"), checksums)
             .expect("copy checksum script into fake release root");
+        // This test builds an isolated synthetic release root, not a Cargo
+        // workspace. Stub only target discovery; the real helper is covered
+        // by the release-script regressions and the full Windows run.
+        fs::write(
+            fake_scripts.join("cargo-target-dir.ps1"),
+            "function Get-CargoTargetDirectory { param($Root) Join-Path $Root 'target' }\n",
+        )
+        .expect("write fake cargo target resolver");
         fs::write(
             fake_scripts.join("fake-sign.ps1"),
             r#"$target = $args[$args.Count - 1]

@@ -16,7 +16,12 @@ fn grouped_page(mut records: Vec<Record<'_>>, search: bool) -> String {
     records.sort_by_key(|record| record.group);
     let groups: Vec<_> = records.chunk_by(|a, b| a.group == b.group).collect();
     let mut fragments = vec![if search {
-        format!("{} matches in {}F:\n\n", records.len(), groups.len())
+        format!(
+            "{} matching line{} in {}F:\n\n",
+            records.len(),
+            if records.len() == 1 { "" } else { "s" },
+            groups.len()
+        )
     } else {
         format!("{} files in {} dirs:\n\n", records.len(), groups.len())
     }];
@@ -37,7 +42,7 @@ fn grouped_page(mut records: Vec<Record<'_>>, search: bool) -> String {
             (0, false) => {}
             (0, true) => fragments.push("\n".into()),
             (n, false) => fragments.push(format!("  +{n}\n")),
-            (n, true) => fragments.push(format!("  +{n}\n\n")),
+            (n, true) => fragments.push(format!("  +{n} lines omitted\n\n")),
         }
     }
     if groups.len() > limit {
@@ -231,7 +236,7 @@ mod tests {
             .map(|n| format!("source.rs:{n}:error_{n}()\n"))
             .collect::<String>();
         let view = search(&raw);
-        assert!(view.starts_with("20 matches in 1F:\n"));
+        assert!(view.starts_with("20 matching lines in 1F:\n"));
         assert!(view.contains("179: error_179()"));
         assert!(view.contains("+10"));
     }
@@ -246,11 +251,30 @@ mod tests {
         }
     }
     #[test]
+    fn avis_binaires_ne_sont_pas_des_diagnostics_de_recherche() {
+        let mut raw = (1..=500)
+            .map(|i| format!("src/file.rs:{i}:ordinary match with repeated context\n"))
+            .collect::<String>();
+        raw.push_str("grep: fastapi/__pycache__/exceptions.cpython-311.pyc: binary file matches\n");
+        let view = super::search(&raw);
+        assert!(view.len() < raw.len());
+        assert!(view.contains("+490"));
+        assert!(
+            !view.contains("exceptions.cpython"),
+            "avis binaire réinjecté : {view}"
+        );
+        raw.push_str("src/file.rs:501:ERROR: broken\n");
+        let view = super::search(&raw);
+        assert!(view.contains("ERROR: broken"));
+        assert!(!view.contains("exceptions.cpython"));
+    }
+
+    #[test]
     fn binary_notices_do_not_prevent_grouping_text_matches() {
         let raw = "a.rs:179:match\n\n[stderr]\ngrep: a.bin: binary file matches\n";
         assert_eq!(
             search(raw),
-            "1 matches in 1F:\n\n[file] a.rs (1):\n   179: match\n\n"
+            "1 matching line in 1F:\n\n[file] a.rs (1):\n   179: match\n\n"
         );
         let error = "a.rs:179:match\n\n[stderr]\ngrep: secret: Permission denied\n";
         assert_eq!(search(error), error);
@@ -285,5 +309,17 @@ mod tests {
     fn recursive_ls_keeps_section_paths_and_errors() {
         let raw = ".:\nfile\n\n./sub:\nfile\nls: forbidden\n";
         assert_eq!(listing(&["ls".into(), "-R".into()], raw), raw);
+    }
+}
+
+#[cfg(test)]
+mod user_finish_regressions {
+    #[test]
+    fn search_counts_omitted_matches_explicitly() {
+        let raw = (1..=20)
+            .map(|n| format!("src/example.rs:{n}:needle\n"))
+            .collect::<String>();
+        let view = super::search(&raw);
+        assert!(view.contains("+10 lines omitted"), "{view}");
     }
 }

@@ -1,0 +1,86 @@
+[
+  {
+    "package": "anes",
+    "version": "0.1.6",
+    "file": "third-party/licenses/anes-0.1.6-LICENSE-MIT",
+    "url": "https://raw.githubusercontent.com/zrzka/anes-rs/378ac7461ecac29fde9e10df7b08359d1315a9ad/LICENSE-MIT"
+  },
+  {
+    "package": "anes",
+    "version": "0.1.6",
+    "file": "third-party/licenses/anes-0.1.6-LICENSE-APACHE",
+    "url": "https://raw.githubusercontent.com/zrzka/anes-rs/378ac7461ecac29fde9e10df7b08359d1315a9ad/LICENSE-APACHE"
+  },
+  {
+    "package": "number_prefix",
+    "version": "0.4.0",
+    "file": "third-party/licenses/number_prefix-0.4.0-LICENCE",
+    "url": "https://raw.githubusercontent.com/ogham/rust-number-prefix/eb6ebd215d50df1b199737f0356b988bebaedc84/LICENCE"
+  },
+  {
+    "package": "tiktoken-rs",
+    "version": "0.11.0",
+    "file": "third-party/licenses/tiktoken-rs-0.11.0-LICENSE",
+    "url": "https://raw.githubusercontent.com/zurawiki/tiktoken-rs/b1151970e4ae250b01352a80281c097e4a1c0cc5/LICENSE"
+  },
+  {
+    "package": "tree-sitter-typescript",
+    "version": "0.23.2",
+    "file": "third-party/licenses/tree-sitter-typescript-0.23.2-LICENSE",
+    "url": "https://raw.githubusercontent.com/tree-sitter/tree-sitter-typescript/f975a621f4e7f532fe322e13c4f79495e0a7b2e7/LICENSE"
+  },
+  {
+    "package": "valuable",
+    "version": "0.1.1",
+    "file": "third-party/licenses/valuable-0.1.1-LICENSE",
+    "url": "https://raw.githubusercontent.com/tokio-rs/valuable/9efc29b6e58cef28f6566a47aa7e142a55fead77/LICENSE"
+  },
+  {
+    "package": "winapi-i686-pc-windows-gnu",
+    "version": "0.4.0",
+    "file": "third-party/licenses/winapi-i686-pc-windows-gnu-0.4.0-LICENSE-MIT",
+    "url": "https://raw.githubusercontent.com/retep998/winapi-rs/0.3.9/LICENSE-MIT"
+  },
+  {
+    "package": "winapi-i686-pc-windows-gnu",
+    "version": "0.4.0",
+    "file": "third-party/licenses/winapi-i686-pc-windows-gnu-0.4.0-LICENSE-APACHE",
+    "url": "https://raw.githubusercontent.com/retep998/winapi-rs/0.3.9/LICENSE-APACHE"
+  },
+  {
+    "package": "winapi-x86_64-pc-windows-gnu",
+    "version": "0.4.0",
+    "file": "third-party/licenses/winapi-x86_64-pc-windows-gnu-0.4.0-LICENSE-MIT",
+    "url": "https://raw.githubusercontent.com/retep998/winapi-rs/0.3.9/LICENSE-MIT"
+  },
+  {
+    "package": "winapi-x86_64-pc-windows-gnu",
+    "version": "0.4.0",
+    "file": "third-party/licenses/winapi-x86_64-pc-windows-gnu-0.4.0-LICENSE-APACHE",
+    "url": "https://raw.githubusercontent.com/retep998/winapi-rs/0.3.9/LICENSE-APACHE"
+  },
+  {
+    "package": "plotters",
+    "version": "0.3.7",
+    "file": "third-party/licenses/plotters-0.3.7-LICENSE-MIT",
+    "url": "https://raw.githubusercontent.com/plotters-rs/plotters/cb7791f6814024d85aa6f9968e73051a4b295bf0/LICENSE"
+  },
+  {
+    "package": "plotters-backend",
+    "version": "0.3.7",
+    "file": "third-party/licenses/plotters-0.3.7-LICENSE-MIT",
+    "url": "https://raw.githubusercontent.com/plotters-rs/plotters/cb7791f6814024d85aa6f9968e73051a4b295bf0/LICENSE"
+  },
+  {
+    "package": "plotters-svg",
+    "version": "0.3.7",
+    "file": "third-party/licenses/plotters-0.3.7-LICENSE-MIT",
+    "url": "https://raw.githubusercontent.com/plotters-rs/plotters/cb7791f6814024d85aa6f9968e73051a4b295bf0/LICENSE"
+  },
+  {
+    "package": "rsqlite-vfs",
+    "version": "0.2.0",
+    "file": "third-party/licenses/rsqlite-vfs-0.2.0-LICENSE",
+    "url": "https://raw.githubusercontent.com/Spxg/sqlite-wasm-rs/3d8318430bacd7d6a1aafdf5b5e54fb0fee8d451/LICENSE"
+  }
+]

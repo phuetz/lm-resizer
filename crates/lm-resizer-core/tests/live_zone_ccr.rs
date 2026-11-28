@@ -117,3 +117,31 @@ fn store_only_populated_after_token_gate_admits() {
     .expect("dispatcher");
     assert_eq!(store.len(), 0, "no compression → no CCR put");
 }
+
+#[test]
+fn failed_store_keeps_the_original_block() {
+    struct FailedStore;
+    impl CcrStore for FailedStore {
+        fn put(&self, _: &str, _: &str) {}
+        fn get(&self, _: &str) -> Option<String> {
+            None
+        }
+        fn len(&self) -> usize {
+            0
+        }
+    }
+    let payload = large_json_array_payload();
+    let body = body_with_payload(&payload);
+    let outcome = compress_anthropic_live_zone_with_ccr(
+        &body,
+        0,
+        AuthMode::Payg,
+        DEFAULT_MODEL,
+        Some(&FailedStore),
+    )
+    .unwrap();
+    assert!(
+        matches!(outcome, LiveZoneOutcome::NoChange { .. }),
+        "failed CCR must not replace a block"
+    );
+}

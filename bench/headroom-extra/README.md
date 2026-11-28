@@ -35,11 +35,9 @@ Tout ajout est rejeté s’il augmente les octets ou ne réduit pas les jetons. 
 
 Après `bench/rtk-parity/replay.sh` (l’écart strict TSC reste publié), avec le Python installé par ce script :
 
-```sh
-# bench/real/benchmark_headroom_extra.py : non inclus dans cet export public.
-target/rtk-parity/venv/bin/python bench/real/benchmark_headroom_extra.py \
-  --work target/controle-headroom-neuf
-```
+Les anciens scripts de rejeu ne sont pas distribués ; ces résultats sont historiques.
+Pour les contrats actuels, utiliser `python3 bench/public-checks/replay-failures.py <binaire>`
+et les tests Rust du dépôt.
 
 Le répertoire doit être nouveau. Le script **rejoue le corpus public épinglé**, et le nouveau npm-lock épinglé, sans remplacer ses métadonnées Python par celles d’une nouvelle installation. Il relance les API générales et spécialisées : `headroom_default_tokens` publie aussi les résultats par défaut (1 051 / 10 013 / 7 380 / 16 897), et les quatre réductions LMR sont exigées. `probe_headroom.py` reste l’outil de capture initiale. `results.json` contient le SHA-256 du même binaire LMR que le banc principal, les modes API, les durées et la restitution intégrale. Tokenizer : tiktoken 0.14.0, o200k_base.
 

@@ -204,8 +204,7 @@ pub fn compress_tool_call_result(
 
         // Point 3: Store full original in CCR backend and verify write
         let hash = compute_key(text.as_bytes());
-        store.put(&hash, text);
-        if store.get(&hash).is_none() {
+        if store.try_put(&hash, text).is_err() || store.get(&hash).as_deref() != Some(text) {
             continue;
         }
 
@@ -379,6 +378,9 @@ pub fn run_mcp_proxy(command: Vec<String>, store_path: Option<PathBuf>) -> Resul
         }
     }
 
+    if !status.success() {
+        anyhow::bail!("upstream MCP server failed ({status})");
+    }
     Ok(())
 }
 
@@ -1036,7 +1038,7 @@ mod tests {
         let outcome = process_upstream_line(&resp, &pending, &store, &pipeline);
         assert_eq!(outcome, ProcessOutcome::Unmodified);
 
-        // 1051-byte already-compact / uncompressible response (Astra's measurement)
+        // 1051-byte already-compact / uncompressible response (regression fixture)
         let req2 = json!({
             "jsonrpc": "2.0",
             "id": 101,
@@ -1259,7 +1261,7 @@ mod tests {
         assert_eq!(parsed_call["error"]["code"], -32000);
 
         let status = proxy.wait().expect("proxy must exit without hanging");
-        assert!(status.success());
+        assert!(!status.success());
     }
 
     #[test]
