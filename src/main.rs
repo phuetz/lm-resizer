@@ -10743,9 +10743,10 @@ fn install_json_mcp(
         target.write(content.as_bytes())?;
         if matches!(client, ClientConfig::Claude) {
             if owned {
-                let file = &original.as_ref().expect("existing config").1;
-                if mcp_record_ownership(&target, &content, file).is_err() {
-                    mcp_forget_ownership(&config_path);
+                if let Some((_, file)) = &original {
+                    if mcp_record_ownership(&target, &content, file).is_err() {
+                        mcp_forget_ownership(&config_path);
+                    }
                 }
             } else {
                 mcp_forget_ownership(&config_path);
