@@ -75,12 +75,11 @@ impl InMemoryCcrStore {
         is_expired: impl Fn(&Entry) -> bool,
         before_remove: impl FnOnce(),
     ) -> Option<String> {
-        if let Some(entry) = self.map.get(hash) {
+        {
+            let entry = self.map.get(hash)?;
             if !is_expired(&entry) {
                 return Some(entry.payload.clone());
             }
-        } else {
-            return None;
         }
         // Out-of-band path: the entry exists and looks expired. Re-check
         // under the shard write lock; if it's still expired, evict.

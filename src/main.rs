@@ -3804,13 +3804,14 @@ fn decode_captured_bytes(bytes: &[u8]) -> (String, bool) {
     let utf16_le = bytes.starts_with(&[0xff, 0xfe]);
     let utf16_be = bytes.starts_with(&[0xfe, 0xff]);
     if (utf16_le || utf16_be) && bytes.len().is_multiple_of(2) {
-        let units: Vec<u16> = bytes[2..]
-            .chunks_exact(2)
-            .map(|pair| {
+        let (pairs, _) = bytes[2..].as_chunks::<2>();
+        let units: Vec<u16> = pairs
+            .iter()
+            .map(|&pair| {
                 if utf16_le {
-                    u16::from_le_bytes([pair[0], pair[1]])
+                    u16::from_le_bytes(pair)
                 } else {
-                    u16::from_be_bytes([pair[0], pair[1]])
+                    u16::from_be_bytes(pair)
                 }
             })
             .collect();
@@ -12272,13 +12273,7 @@ async fn aws_credentials_from_imds(client: &Client) -> Result<Option<AwsCredenti
         .send()
         .await
         .ok()
-        .and_then(|response| {
-            if response.status().is_success() {
-                Some(response)
-            } else {
-                None
-            }
-        });
+        .filter(|response| response.status().is_success());
     let token = match token {
         Some(response) => response.text().await.ok(),
         None => None,
