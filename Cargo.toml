@@ -13,7 +13,7 @@ edition = "2021"
 rust-version = "1.86"
 license = "Apache-2.0"
 repository = "https://github.com/phuetz/lm-resizer"
-authors = ["lm-resizer contributors"]
+authors = ["phuetz"]
 
 [workspace.dependencies]
 serde = { version = "1", features = ["derive"] }
@@ -30,7 +30,7 @@ reqwest = { version = "0.12", default-features = false, features = ["json", "rus
 
 [package]
 name = "lm-resizer"
-version = "0.2.7"
+version = "0.2.8"
 edition.workspace = true
 rust-version = "1.91"
 license.workspace = true
@@ -38,6 +38,7 @@ repository.workspace = true
 authors.workspace = true
 description = "Rust-native context compression layer for LLM agents."
 homepage = "https://github.com/phuetz/lm-resizer"
+documentation = "https://docs.rs/lm-resizer"
 readme = "README.md"
 keywords = ["cli", "llm", "compression", "mcp", "context"]
 categories = ["command-line-utilities", "development-tools"]
@@ -66,9 +67,9 @@ clap = { workspace = true }
 flate2 = "1"
 futures-util = "0.3"
 image = { version = "0.24.9", default-features = false, features = ["png", "jpeg"] }
-lm-resizer-core = { path = "crates/lm-resizer-core", version = "0.2.7" }
+lm-resizer-core = { path = "crates/lm-resizer-core", version = "0.2.8" }
 rayon = "1"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 reqwest = { workspace = true }
 regex = "1"
 ring = "0.17"

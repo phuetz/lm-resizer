@@ -76,5 +76,11 @@
     "version": "0.3.7",
     "file": "third-party/licenses/plotters-0.3.7-LICENSE-MIT",
     "url": "https://raw.githubusercontent.com/plotters-rs/plotters/cb7791f6814024d85aa6f9968e73051a4b295bf0/LICENSE"
+  },
+  {
+    "package": "rsqlite-vfs",
+    "version": "0.2.0",
+    "file": "third-party/licenses/rsqlite-vfs-0.2.0-LICENSE",
+    "url": "https://raw.githubusercontent.com/Spxg/sqlite-wasm-rs/3d8318430bacd7d6a1aafdf5b5e54fb0fee8d451/LICENSE"
   }
 ]

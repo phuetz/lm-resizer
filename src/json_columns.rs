@@ -987,8 +987,8 @@ fn read_table(lines: &mut Lines, depth: usize) -> Result<Value, String> {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Lexèmes numériques : même avec `arbitrary_precision`, l'analyse écrit `-0` en `0` et `1E3` en
-// `1e+3`. La valeur analysée ne le montre pas ; seul le texte brut le peut.
+// Lexèmes numériques : même avec `arbitrary_precision`, l'analyse peut réécrire un lexème
+// (`1e3` devient `1e+3`). La valeur analysée ne le montre pas ; seul le texte brut le peut.
 
 /// Vrai si chaque nombre du texte brut, dans l'ordre du document, s'écrit encore de la même
 /// façon dans `value` (qui doit provenir de ce texte).
@@ -1286,6 +1286,7 @@ mod tests {
         };
         for lexeme in [
             "0",
+            "-0",
             "-0.0",
             "1.0",
             "1.50",
@@ -1302,7 +1303,7 @@ mod tests {
         }
         // L'analyse réécrirait ces lexèmes : aucune vue réécrite, la suppression des blancs les
         // garde tels quels.
-        for lexeme in ["-0", "1e3", "1E+3", "1e400", "4.0E-0", "-0e0"] {
+        for lexeme in ["1e3", "1E+3", "1e400", "4.0E-0", "-0e0"] {
             let raw = table(lexeme);
             assert!(encode(&raw).is_none(), "{lexeme}");
             assert!(
