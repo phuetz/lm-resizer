@@ -651,15 +651,9 @@
     },
     {
       "file": "scripts/test-source-install-docs.cjs",
-      "line": 42,
+      "line": 9,
       "kind": "verification_pattern",
-      "text": "      /git clone --branch v0\\.2\\.7 https:\\/\\/github\\.com\\/phuetz\\/lm-resizer\\.git/);"
-    },
-    {
-      "file": "scripts/test-source-install-docs.cjs",
-      "line": 44,
-      "kind": "verification_pattern",
-      "text": "    assert.match(doc, /git clone --branch v0\\.2\\.7 https:\\/\\/github\\.com\\/phuetz\\/lm-resizer\\.git/);"
+      "text": "const clonePattern = new RegExp(`git clone --branch v${versionPattern} https://github\\\\.com/phuetz/lm-resizer\\\\.git`);"
     },
     {
       "file": "scripts/test-source-install-docs.cjs",
