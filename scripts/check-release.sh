@@ -37,6 +37,9 @@ python3 bench/public-checks/test_check_public_captures.py
 python3 bench/public-checks/check_public_captures.py
 python3 bench/public-checks/check_source_similarity.py
 cargo fmt --check
+# `docs/PUBLICATION.md` makes clippy a publication precondition; run it here so
+# the aggregate gate cannot pass while a clippy error remains.
+cargo clippy --workspace --all-targets --locked -- -D warnings
 # `--workspace` is required to test all members since the root Cargo.toml doesn't define `default-members`.
 cargo test --workspace --release
 cargo check --release
