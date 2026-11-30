@@ -2,7 +2,7 @@
 
 Minimal WebAssembly ABI for the
 [LM Resizer](https://github.com/phuetz/lm-resizer) compression pipeline.
-Requires Rust 1.86; the JavaScript host package and build instructions live in
+Requires Rust 1.89; the JavaScript host package and build instructions live in
 [`packages/wasm`](https://github.com/phuetz/lm-resizer/tree/main/packages/wasm).
 
 The module does not perform model downloads. Its in-memory recovery store has a

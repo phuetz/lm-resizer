@@ -20,6 +20,8 @@ try {
 }
 
 $packJson | Write-Host
+# PowerShell uses OutputEncoding when piping text to a native process.
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
 $archiveName = $packJson | node (Join-Path $root "scripts/npm-pack-filename.cjs")
 if ($LASTEXITCODE -ne 0) { throw "npm archive filename check failed" }
 python (Join-Path $root "scripts/check-third-party-notices.py") --artifact (Join-Path $dist ($archiveName.Trim()))

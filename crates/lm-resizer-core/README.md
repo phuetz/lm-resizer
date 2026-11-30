@@ -1,7 +1,7 @@
 # lm-resizer-core
 
 Rust compression transforms, token accounting and recoverable context storage
-used by [LM Resizer](https://github.com/phuetz/lm-resizer). Requires Rust 1.86.
+used by [LM Resizer](https://github.com/phuetz/lm-resizer). Requires Rust 1.89.
 
 Default builds use local deterministic transforms. `hf-tokenizer`, `magika` and
 `redis` are optional features; review their dependencies and download behavior

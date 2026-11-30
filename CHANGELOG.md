@@ -1,8 +1,9 @@
 # Changelog
 
-## [Unreleased] - field-test fixes of 2026-11-23
+## [0.2.8] - 2026-11-28
 
-Version number (0.2.8, or the 0.2.7 tag moved) is the maintainer's decision.
+Field-test fixes of 2026-11-23 (state directory, release tooling and tests),
+plus the publication-readiness corrections below.
 
 ### State directory
 - The default state directory is `~/.local/state/lm-resizer` on Linux and macOS
@@ -25,6 +26,30 @@ Version number (0.2.8, or the 0.2.7 tag moved) is the maintainer's decision.
   `check-release.sh` run on the same export no longer fails.
 - The ripgrep test is skipped with a `[SKIP]` message when `rg` is not on `PATH`
   (common on Windows) instead of failing `cargo test --workspace`.
+- `check-release.sh` now runs
+  `cargo clippy --workspace --all-targets --locked -- -D warnings`; the gate no
+  longer stays green while a clippy error remains in the tree.
+
+### Dependencies
+- `rusqlite` moves to 0.43 (`libsqlite3-sys` 0.40), which fixes
+  RUSTSEC-2026-0459. `cargo update` refreshes the rest of the lock: rustls,
+  rustls-webpki, webpki-roots, url, tokio, anyhow, rustix and crossbeam-epoch
+  among others. `cargo audit` reports no vulnerability; the two unmaintained
+  transitive crates (`number_prefix`, `paste`) have no fixed upgrade.
+- The minimum Rust version for `lm-resizer-core` and `lm-resizer-wasm` rises
+  from 1.86 to **1.89**. The RUSTSEC-2026-0459 fix forces it: `rusqlite` 0.43
+  requires 1.89, `libsqlite3-sys` 0.40 and `encoding_rs` 0.8.44 require 1.88.
+  The workspace `rust-version`, the CI `minimum-rust` matrix, both crate
+  READMEs and the documentation are aligned; the CLI keeps its 1.91 minimum.
+
+### Publication metadata
+- Version 0.2.8 is aligned across the Cargo manifests, the npm package, the
+  plugin metadata, both installers and the release documentation.
+- crates.io metadata is prepared: `documentation` for the CLI crate, a
+  versioned `lm-resizer-core` path dependency, and `publish = false` for the
+  WASM crate (distributed through npm). The workspace author is set.
+
+Publication, signing and platform limitations: [release notes](docs/RELEASE-NOTES-0.2.8.md).
 
 ## [0.2.7] - unreleased, prepared 2026-11-06
 

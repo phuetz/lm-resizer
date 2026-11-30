@@ -118,7 +118,9 @@ class PackageTar(unittest.TestCase):
     def test_source_export_accepts_explicit_epoch_without_git(self):
         _, gnu = self.tools()
         with tempfile.TemporaryDirectory(dir=ROOT / '_qa') as folder:
-            result = self.preflight(gnu, epoch='1700000000', source_root=Path(folder))
+            source_root = Path(folder)
+            (source_root / 'scripts').mkdir()
+            result = self.preflight(gnu, epoch='1700000000', source_root=source_root)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('epoch=1700000000', result.stdout)
 
@@ -134,7 +136,9 @@ class PackageTar(unittest.TestCase):
         # This directory has no .git but is inside a checkout. Git discovery
         # must not accidentally borrow the enclosing repository's date.
         with tempfile.TemporaryDirectory(dir=ROOT / '_qa') as folder:
-            result = self.preflight(gnu, epoch=None, source_root=Path(folder))
+            source_root = Path(folder)
+            (source_root / 'scripts').mkdir()
+            result = self.preflight(gnu, epoch=None, source_root=source_root)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn('SOURCE_DATE_EPOCH', result.stderr)
 

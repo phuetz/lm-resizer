@@ -1,6 +1,6 @@
 [package]
 name = "lm-resizer-core"
-version = "0.2.7"
+version = "0.2.8"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
@@ -103,7 +103,7 @@ http = "1"
 hf-hub = { version = "0.4", optional = true, default-features = false, features = ["ureq", "rustls-tls"] }
 # Native-only deps (excluded from wasm32 builds — see notes in `[dependencies]`).
 rayon = "1"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 tiktoken-rs = "=0.11.0"
 fancy-regex = "0.17"
 rustc-hash = "1"

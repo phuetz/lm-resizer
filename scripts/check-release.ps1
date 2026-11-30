@@ -51,6 +51,9 @@ Invoke-Checked "public capture regressions" { python bench/public-checks/test_ch
 Invoke-Checked "source similarity" { python bench/public-checks/check_source_similarity.py }
 Invoke-Checked "public captures" { python bench/public-checks/check_public_captures.py }
 Invoke-Checked "cargo fmt --check" { cargo fmt --check }
+# `docs/PUBLICATION.md` makes clippy a publication precondition; run it here so
+# the aggregate gate cannot pass while a clippy error remains.
+Invoke-Checked "cargo clippy --workspace --all-targets --locked -- -D warnings" { cargo clippy --workspace --all-targets --locked -- -D warnings }
 # `--workspace` is required to test all members since the root Cargo.toml doesn't define `default-members`.
 Invoke-Checked "cargo test --workspace --release" { cargo test --workspace --release }
 Invoke-Checked "cargo check --release" { cargo check --release }
