@@ -11,4 +11,7 @@ function packFilename(pack) {
   return filename;
 }
 module.exports = { packFilename };
-if (require.main === module) process.stdout.write(packFilename(JSON.parse(fs.readFileSync(0, 'utf8'))) + '\n');
+if (require.main === module) {
+  const json = fs.readFileSync(0, 'utf8').replace(/^\uFEFF/, '');
+  process.stdout.write(packFilename(JSON.parse(json)) + '\n');
+}
