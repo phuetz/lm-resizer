@@ -17,6 +17,8 @@ python3 bench/public-checks/real-capture.py capture --directory /chemin/depot \
   --output /chemin/prive/capture --kind log -- git log -n 40
 python3 bench/public-checks/real-capture.py replay --capture /chemin/prive/capture \
   --output /chemin/prive/rejeu --binary /chemin/lm-resizer
+python3 bench/public-checks/real-capture.py compare --capture /chemin/prive/capture \
+  --output /chemin/prive/comparaison --before /chemin/avant --after /chemin/apres --rounds 5
 ```
 
 Chaque rejeu exige un nouveau dossier. Il vérifie les empreintes des flux,
@@ -27,9 +29,15 @@ direct et via `exec`. Les temps incluent le démarrage des processus et dépende
 de la machine ; leur différence n'est ni le temps de la commande réelle ni une
 facture fournisseur. Le script sort en code 1 si un fait, le code ou le brut
 manque. Comparer les résultats de plusieurs binaires sur **la même capture**.
+`compare` alterne l'ordre avant/après entre répétitions, lance un processus neuf
+à chaque fois et conserve les échantillons et leur médiane. Il échoue si un des
+rejeux perd un fait, son code ou son original. Les caches système ne sont pas
+vidés ; une seule capture et quelques répétitions ne décrivent pas une latence
+universelle. Cette comparaison ne remplace pas l'ancien banc entrelacé avec RTK.
 
 L'oracle `cat` exige l'égalité visible exacte, y compris les espaces et la fin
-de ligne ; `grep` conserve les correspondances et leurs doublons ; `recursive`
+de ligne ; `grep` conserve le chemin, le numéro, le texte exact et les doublons
+des correspondances, indentation comprise ; `recursive`
 conserve les répertoires et leurs entrées ; `log` lie chaque auteur et chaque
 ligne de corps au bon commit ; `ordered` conserve les lignes dans l'ordre ;
 `lines` conserve les lignes et leurs multiplicités. `test` accepte de résumer

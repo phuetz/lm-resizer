@@ -8,6 +8,7 @@ private data: choose a private output directory and do not commit them.
 import argparse
 from collections import Counter
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,8 @@ import subprocess
 import sys
 import time
 import unittest
+import statistics
+from contextlib import redirect_stdout
 
 
 def sha256(data):
@@ -29,24 +32,32 @@ def facts(kind, text, command):
     if kind == "recursive":
         directory = ""
         result = []
+        header_expected = True
         for line in text.splitlines():
-            if line.endswith(":"):
+            if not line:
+                header_expected = True
+                continue
+            if header_expected and line.endswith(":"):
                 directory = line[:-1]
                 result.append(("directory", directory))
-            elif line:
+            else:
                 result.append(("entry", directory + "/" + line))
+            header_expected = False
         return result
     if kind == "grep":
         result, current_file = [], None
         for line in text.splitlines():
             match = re.match(r"^(.+?):([0-9]+):(.*)$", line)
+            grouped = re.fullmatch(r"\[file\] (.*) \([0-9]+\):", line)
+            numbered = re.match(r"^\s+([0-9]+): (.*)$", line)
             if match:
                 result.append(tuple(match.groups()))
+            elif grouped:
+                current_file = grouped[1]
             elif re.match(r"^(.+): \d+ matches$", line):
                 current_file = line.rsplit(": ", 1)[0]
-            elif current_file and re.match(r"^  [0-9]+:", line):
-                number, body = line[2:].split(":", 1)
-                result.append((current_file, number, body))
+            elif current_file and numbered:
+                result.append((current_file, numbered[1], numbered[2]))
             elif line.strip():
                 result.append(("literal", line))
         return result
@@ -196,12 +207,53 @@ def replay(args):
     print(json.dumps(summary, ensure_ascii=False))
     if lost or not good_exit or not recovery_ok:
         raise SystemExit(1)
+    return summary
+
+
+def compare(args):
+    """Alternate fresh processes to reduce order bias on the same captured bytes."""
+    if args.rounds < 1:
+        raise ValueError("rounds must be at least one")
+    output = args.output.resolve()
+    output.mkdir(mode=0o700, parents=True, exist_ok=False)
+    binaries = {"before": args.before, "after": args.after}
+    samples = {name: [] for name in binaries}
+    valid = True
+    for index in range(args.rounds):
+        order = ("before", "after") if index % 2 == 0 else ("after", "before")
+        for label in order:
+            run = output / f"{index + 1:04d}-{label}"
+            options = argparse.Namespace(capture=args.capture, output=run,
+                                         binary=binaries[label], timeout=args.timeout)
+            try:
+                with redirect_stdout(io.StringIO()):
+                    result = replay(options)
+            except SystemExit as error:
+                if error.code != 1:
+                    raise
+                valid = False
+                result = json.loads((run / "result.json").read_text())
+            samples[label].append(result["exec_seconds"])
+    summary = {"rounds": args.rounds, "order": "before/after alternated",
+               "capture_sha256": result["capture_sha256"],
+               "binary_sha256": {name: sha256(path.resolve(strict=True).read_bytes())
+                                 for name, path in binaries.items()},
+               "seconds": samples,
+               "median_seconds": {name: statistics.median(values) for name, values in samples.items()},
+               "all_oracles_and_recoveries_passed": valid}
+    (output / "comparison.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n")
+    print(json.dumps(summary, ensure_ascii=False))
+    if not valid:
+        raise SystemExit(1)
 
 
 class OracleTests(unittest.TestCase):
     def test_duplicates_and_empty_directories_are_required(self):
         self.assertEqual(len(missing("grep", "a:1:x\na:1:x\n", "a:1:x\n", ["grep"])[1]), 1)
         self.assertTrue(missing("recursive", ".:\na\n\n./empty:\n", ".:\na\n", ["ls"])[1])
+        raw = ".:\nphoto:\n\n./empty:\n"
+        altered = ".:\n\n./photo:\n\n./empty:\n"
+        self.assertTrue(missing("recursive", raw, altered, ["ls"])[1])
 
     def test_cat_preserves_whitespace_and_final_newline(self):
         for view in ("a\n", " a", " a\r\n"):
@@ -217,6 +269,13 @@ class OracleTests(unittest.TestCase):
     def test_visible_references_do_not_replace_facts(self):
         self.assertTrue(missing("grep", "a:1:x\na:2:y\n", "a:1:x\n&0\n", ["grep"])[1])
         self.assertTrue(missing("test", "ERROR one\nERROR two\n", "ERROR one\n", ["pytest"])[1])
+
+    def test_grouped_search_counts_only_visible_exact_matches(self):
+        raw = "a.py:1:first\na.py:2:second\n"
+        view = "[file] a.py (2):\n     1: first\n     2: second\n"
+        self.assertFalse(missing("grep", raw, view, ["grep"])[1])
+        self.assertEqual(len(missing("grep", raw, view.replace("     2: second\n", ""), ["grep"])[1]), 1)
+        self.assertTrue(missing("grep", "a.py:1:    first\n", view, ["grep"])[1])
 
     def test_order_and_duplicates_are_required(self):
         raw = "ERROR one\ncheckpoint\nERROR one\n"
@@ -238,6 +297,13 @@ def main():
     r.add_argument("--output", type=Path, required=True)
     r.add_argument("--binary", type=Path, required=True)
     r.add_argument("--timeout", type=int, default=600)
+    c = sub.add_parser("compare")
+    c.add_argument("--capture", type=Path, required=True)
+    c.add_argument("--output", type=Path, required=True)
+    c.add_argument("--before", type=Path, required=True)
+    c.add_argument("--after", type=Path, required=True)
+    c.add_argument("--rounds", type=int, default=5)
+    c.add_argument("--timeout", type=int, default=600)
     sub.add_parser("self-test")
     args = parser.parse_args()
     if args.action == "capture":
@@ -246,6 +312,8 @@ def main():
         capture(args)
     elif args.action == "replay":
         replay(args)
+    elif args.action == "compare":
+        compare(args)
     else:
         unittest.main(argv=[sys.argv[0]], exit=True)
 
