@@ -2678,6 +2678,17 @@ fn open_private_append(path: &Path) -> std::io::Result<std::fs::File> {
     }
 }
 
+/// Append one complete JSONL frame while cooperating writers hold the same lock.
+fn append_private_jsonl(path: &Path, record: &impl serde::Serialize) -> Result<()> {
+    let mut frame = serde_json::to_vec(record)?;
+    frame.push(b'\n');
+    let mut file = open_private_append(path)?;
+    // Keep the lock across write_all retries; closing the file releases it.
+    file.lock()?;
+    file.write_all(&frame)?;
+    Ok(())
+}
+
 /// Remplace le contenu de `path` par `bytes`. Sous Unix, applique les contrôles
 /// d'[`open_private_append`] : 0600 et refus des liens. Sous Windows, ouvre en
 /// écriture (pas en ajout seul) pour permettre la troncature du registre.
@@ -6715,9 +6726,7 @@ fn write_exec_history(report: &ExecReport, elapsed: Duration) -> Result<()> {
             .any(|step| step == "passthrough_larger"),
         duration_ms: elapsed.as_millis(),
     };
-    let mut file = open_private_append(&path)?;
-    writeln!(file, "{}", serde_json::to_string(&record)?)?;
-    Ok(())
+    append_private_jsonl(&path, &record)
 }
 
 /// True when the segment ends with a shell redirect (`>`, `<`, `>>`) — its output goes to a file,
@@ -7281,13 +7290,10 @@ fn emit_pretooluse_rewrite(event: &str, client: &str) {
             let _ = (|| -> Result<()> {
                 let dir = default_state_dir()?;
                 create_private_dir_all(&dir)?;
-                let mut file = open_private_append(&dir.join("hook-audit.jsonl"))?;
-                writeln!(
-                    file,
-                    "{}",
-                    json!({"timestamp_unix":unix_timestamp(),"client":client,"event":event})
-                )?;
-                Ok(())
+                append_private_jsonl(
+                    &dir.join("hook-audit.jsonl"),
+                    &json!({"timestamp_unix":unix_timestamp(),"client":client,"event":event}),
+                )
             })();
         }
         println!("{out}");
@@ -7495,9 +7501,7 @@ fn record_retrieval_feedback(hash: &str, bytes: usize, source: &str) -> Result<(
         "bytes": bytes,
         "source": source,
     });
-    let mut file = open_private_append(&path)?;
-    writeln!(file, "{}", serde_json::to_string(&record)?)?;
-    Ok(())
+    append_private_jsonl(&path, &record)
 }
 
 fn summarize_retrieval_feedback() -> Result<Value> {
@@ -9540,11 +9544,7 @@ fn record_proxy_history(
         "upstream_status": upstream_status,
         "provider_usage": stats.provider_usage,
     });
-    let line = serde_json::to_string(&record)?;
-    use std::io::Write;
-    let mut file = open_private_append(&history_path)?;
-    writeln!(file, "{line}")?;
-    Ok(())
+    append_private_jsonl(&history_path, &record)
 }
 
 fn summarize_proxy_history() -> Result<Value> {
