@@ -88,6 +88,7 @@ foreach ($archive in Get-ChildItem (Join-Path $root "dist") -File | Where-Object
   Invoke-Checked "archive comparison name" { node bench/public-checks/check-comparison-name.cjs $archive.FullName }
 }
 Invoke-Checked "installer regressions" { bash scripts/test-install-grok-skill.sh }
+Invoke-Checked "skill synchronization" { bash scripts/check-skills-sync.sh }
 Invoke-Checked "README installation" { bash scripts/check-readme-install.sh }
 Invoke-Checked "check-publish-readiness.ps1" {
   powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "check-publish-readiness.ps1")

@@ -64,6 +64,7 @@ for archive in dist/lm-resizer-*.tar.gz dist/lm-resizer-*.zip; do
 done
 "$root/scripts/check-publish-readiness.sh" >/dev/null
 "$root/scripts/test-install-grok-skill.sh"
+"$root/scripts/check-skills-sync.sh"
 "$root/scripts/check-readme-install.sh"
 
 printf '%s\n' "lm-resizer release check passed"
