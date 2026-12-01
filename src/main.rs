@@ -2682,6 +2682,15 @@ fn open_private_append(path: &Path) -> std::io::Result<std::fs::File> {
 fn append_private_jsonl(path: &Path, record: &impl serde::Serialize) -> Result<()> {
     let mut frame = serde_json::to_vec(record)?;
     frame.push(b'\n');
+    // Windows refuses an exclusive lock on an append-only handle. Request
+    // read access here, while keeping the usual opener for other state files.
+    #[cfg(windows)]
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .append(true)
+        .open(path)?;
+    #[cfg(not(windows))]
     let mut file = open_private_append(path)?;
     // Keep the lock across write_all retries; closing the file releases it.
     file.lock()?;

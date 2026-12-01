@@ -12,6 +12,8 @@ fn exec_history_waits_for_an_existing_writer_lock() {
     let marker = root.path().join("producer-finished");
     let mut options = OpenOptions::new();
     options.create(true).append(true);
+    #[cfg(windows)]
+    options.read(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
