@@ -8308,7 +8308,7 @@ fn run_learn(
 ) -> Result<LearnReport> {
     let project_dir = project_dir.unwrap_or(std::env::current_dir()?);
     let discover = discover_exec_savings(&paths, recursive)?;
-    let exec_history = summarize_exec_history().unwrap_or_else(|_| json!({}));
+    let exec_history = summarize_exec_history()?;
     let recommendations = build_learn_recommendations(&discover, &exec_history);
     let markdown = format_learn_markdown(&recommendations, &discover, &exec_history);
     let mut memory_file = None;
