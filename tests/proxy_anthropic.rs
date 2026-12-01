@@ -262,7 +262,10 @@ async fn response_stats_off_omits_body_field_and_keeps_header() {
 async fn anthropic_errors_relayed_verbatim_and_client_key_never_forwarded() {
     let (upstream, captured) = start_mock_upstream().await;
     let upstream_url = format!("http://{upstream}");
-    let proxy = start_proxy(&["--upstream", &upstream_url, "--provider", "anthropic"], None);
+    let proxy = start_proxy(
+        &["--upstream", &upstream_url, "--provider", "anthropic"],
+        None,
+    );
     let client = reqwest::Client::new();
     let resp = client
         .post(format!("http://{}/v1/messages", proxy.addr))

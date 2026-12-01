@@ -76,4 +76,8 @@ fn check_release_scripts_exercise_public_bench_smoke_checks() {
         ps1_content.contains("bench/public-checks/bench-long-lines.py"),
         "scripts/check-release.ps1 must exercise bench-long-lines.py"
     );
+    assert!(
+        ps1_content.contains("bench/public-checks/bench-live-listing.py"),
+        "scripts/check-release.ps1 must exercise bench-live-listing.py"
+    );
 }

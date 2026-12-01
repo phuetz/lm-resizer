@@ -73,6 +73,7 @@ Invoke-Checked "Windows byte contracts" { python bench/public-checks/check_windo
 $benchSmoke = Join-Path $targetDir "release-bench-smoke"
 if (Test-Path $benchSmoke) { Remove-Item -Recurse -Force $benchSmoke }
 Invoke-Checked "long lines benchmark smoke" { python bench/public-checks/bench-long-lines.py --binary $binary --work (Join-Path $benchSmoke "long-lines") --sizes 1024 | Out-Null }
+Invoke-Checked "live listing benchmark smoke" { python bench/public-checks/bench-live-listing.py --binary $binary --directory (Join-Path $root "bench/corpus") --work (Join-Path $benchSmoke "live-listing") --runs 1 | Out-Null }
 if (Test-Path $benchSmoke) { Remove-Item -Recurse -Force $benchSmoke }
 Invoke-Checked "smoke-proxy-preview.ps1" {
   powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "smoke-proxy-preview.ps1")

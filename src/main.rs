@@ -13418,6 +13418,7 @@ mod tests {
             provider: ProviderKind::Anthropic,
             client: Client::builder().timeout(timeout).build().unwrap(),
             dashboard_enabled: false,
+            response_stats: true,
             host_guard: None,
             bind: "127.0.0.1:0".parse().unwrap(),
         })
@@ -15117,7 +15118,10 @@ expected = "error: bad\n"
             "should keep ERR_PNPM_ codes: {text}"
         );
         assert!(text.contains("EACCES"), "should keep EACCES: {text}");
-        assert!(text.contains("ELIFECYCLE"), "should keep ELIFECYCLE: {text}");
+        assert!(
+            text.contains("ELIFECYCLE"),
+            "should keep ELIFECYCLE: {text}"
+        );
 
         let (filter_pnpm, text_pnpm) = filter_command_output(
             &["pnpm".into(), "add".into(), "-D".into(), "vitest".into()],
