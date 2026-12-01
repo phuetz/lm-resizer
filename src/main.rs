@@ -2916,9 +2916,10 @@ fn is_legacy_state_dir(dir: &Path) -> bool {
 
 fn open_store(path: Option<PathBuf>) -> Result<Box<dyn CcrStore>> {
     let path = path.unwrap_or(default_store_path()?);
-    check_private_store(&path)?;
-    let cfg = CcrBackendConfig::sqlite_default(path);
-    Ok(from_config(&cfg)?)
+    check_private_store(&path)
+        .with_context(|| format!("failed to prepare CCR store at {}", path.display()))?;
+    let cfg = CcrBackendConfig::sqlite_default(path.clone());
+    from_config(&cfg).with_context(|| format!("failed to open CCR store at {}", path.display()))
 }
 
 /// Contrôles d'une base SQLite d'état avant que SQLite ne l'ouvre par son chemin (base CCR et
@@ -4502,6 +4503,44 @@ fn filter_executed_command_output(command: &[String], raw: &str) -> (String, Str
 }
 
 fn filter_command_output_as(command: &[String], raw: &str, executed: bool) -> (String, String) {
+    // Unwrap a simple `env` prefix (assignments and known safe flags) to preserve
+    // native routing while staying conservative on `-S` and unknown options.
+    if !command.is_empty() && command_basename(&command[0]) == "env" {
+        let mut idx = 1;
+        let mut skip_next = false;
+        while idx < command.len() {
+            let arg = &command[idx];
+            if skip_next {
+                skip_next = false;
+                idx += 1;
+                continue;
+            }
+            if arg == "--" {
+                idx += 1;
+                if idx < command.len() {
+                    return filter_command_output_as(&command[idx..], raw, false);
+                }
+                break;
+            } else if arg == "-S" || arg.starts_with("--split-string") {
+                break;
+            } else if arg == "-i" || arg == "--ignore-environment" {
+                idx += 1;
+                continue;
+            } else if arg == "-u" || arg == "--unset" || arg == "-C" || arg == "--chdir" {
+                skip_next = true;
+                idx += 1;
+                continue;
+            } else if arg.contains('=') && !arg.starts_with('-') {
+                idx += 1;
+                continue;
+            } else if arg.starts_with('-') {
+                break;
+            } else {
+                return filter_command_output_as(&command[idx..], raw, false);
+            }
+        }
+    }
+
     // Only unwrap a single simple shell command. Never execute/rewrite the
     // shell expression, nor guess the producer of pipelines or compound lists.
     if command.len() == 3
@@ -15591,6 +15630,49 @@ Successfully tagged localhost/app:latest\n";
         assert_eq!(name, "lossless:test-output");
         assert!(filtered.contains("Tests  3 passed (3)"));
         assert!(filtered.contains("Duration"));
+    }
+
+    #[test]
+    fn filter_command_output_unwraps_env_prefix() {
+        let raw = "Progress: resolved 100\nadded 12 packages\naudited 12 packages\n";
+        let command_base: Vec<String> = ["npm", "install"].iter().map(|s| s.to_string()).collect();
+        let (name_base, text_base) = filter_command_output(&command_base, raw);
+        assert_eq!(name_base, "native:packages");
+
+        for case in [
+            vec!["env", "-C", "cowork", "npm", "install"],
+            vec!["env", "FOO=1", "npm", "install"],
+            vec!["env", "-i", "-u", "X", "npm", "install"],
+            vec!["env", "--", "npm", "install"],
+        ] {
+            let command: Vec<String> = case.iter().map(|s| s.to_string()).collect();
+            let (name, text) = filter_command_output(&command, raw);
+            assert_eq!(name, name_base, "case={case:?}");
+            assert_eq!(text, text_base, "case={case:?}");
+        }
+
+        // -S et options inconnues restent prudents (pas de déballage).
+        let command_s: Vec<String> = vec!["env".into(), "-S".into(), "npm install".into()];
+        let (name_s, _) = filter_command_output(&command_s, raw);
+        assert_ne!(name_s, "native:packages");
+
+        let command_empty: Vec<String> = vec!["env".into()];
+        let (name_empty, _) = filter_command_output(&command_empty, raw);
+        assert_ne!(name_empty, "native:packages");
+    }
+
+    #[test]
+    fn open_store_error_names_the_path() {
+        let f = tempfile::NamedTempFile::new().unwrap();
+        let bad_path = f.path().join("ccr.sqlite3");
+        let err = super::open_store(Some(bad_path.clone()))
+            .err()
+            .expect("open_store should fail when parent is a regular file");
+        let err_str = format!("{err:#}");
+        assert!(
+            err_str.contains(&bad_path.display().to_string()),
+            "error should name the CCR store path: {err_str}"
+        );
     }
 
     #[test]
