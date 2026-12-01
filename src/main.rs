@@ -9725,6 +9725,11 @@ keep_lines_matching = [
   "ERR!",
   "error",
   "failed",
+  "ERR_PNPM_",
+  "ERR_",
+  "ELIFECYCLE",
+  "EACCES",
+  "E404",
 ]
 max_lines = 120
 on_empty = "package install: completed"
@@ -15008,6 +15013,28 @@ expected = "error: bad\n"
         assert_eq!(filter, "toml:brew-install");
         assert!(text.contains("Warning: already installed"));
         assert!(!text.contains("Downloading demo"));
+    }
+
+    #[test]
+    fn package_install_keeps_err_codes() {
+        let (filter, text) = filter_command_output(
+            &["yarn".into(), "add".into(), "-D".into(), "vitest".into()],
+            "ERR_PNPM_FETCH_404 GET https://example.invalid: Not Found - 404\nEACCES permission denied\nELIFECYCLE Command failed\n",
+        );
+        assert_eq!(filter, "toml:package-install");
+        assert!(
+            text.contains("ERR_PNPM_FETCH_404"),
+            "should keep ERR_PNPM_ codes: {text}"
+        );
+        assert!(text.contains("EACCES"), "should keep EACCES: {text}");
+        assert!(text.contains("ELIFECYCLE"), "should keep ELIFECYCLE: {text}");
+
+        let (filter_pnpm, text_pnpm) = filter_command_output(
+            &["pnpm".into(), "add".into(), "-D".into(), "vitest".into()],
+            "ERR_PNPM_FETCH_404 GET https://example.invalid: Not Found - 404\n",
+        );
+        assert_eq!(filter_pnpm, "native:packages");
+        assert!(text_pnpm.contains("ERR_PNPM_FETCH_404"));
     }
 
     #[test]
