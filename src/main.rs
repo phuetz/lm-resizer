@@ -3112,6 +3112,39 @@ fn compress_text_with_pipeline_gate(
     )
 }
 
+// Surface a rejected offload even when the pipeline safely returns the input.
+struct ObservedCcrStore<'a> {
+    inner: &'a dyn CcrStore,
+    failed: std::sync::atomic::AtomicBool,
+}
+
+impl CcrStore for ObservedCcrStore<'_> {
+    fn put(&self, hash: &str, payload: &str) {
+        let _ = self.try_put(hash, payload);
+    }
+
+    fn try_put(
+        &self,
+        hash: &str,
+        payload: &str,
+    ) -> Result<(), lm_resizer_core::ccr::CcrWriteError> {
+        let result = self.inner.try_put(hash, payload);
+        if result.is_err() || self.inner.get(hash).as_deref() != Some(payload) {
+            self.failed
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+        result
+    }
+
+    fn get(&self, hash: &str) -> Option<String> {
+        self.inner.get(hash)
+    }
+
+    fn len(&self) -> usize {
+        self.inner.len()
+    }
+}
+
 // `exec` only needs the final raw/output count; intermediate counts are unused.
 fn compress_text_with_metrics(
     content: &str,
@@ -3160,7 +3193,14 @@ fn compress_text_with_metrics(
         query: query.to_string(),
         token_budget,
     };
-    let result = pipeline.run(content, detection.content_type, &ctx, store);
+    let observed = ObservedCcrStore {
+        inner: store,
+        failed: std::sync::atomic::AtomicBool::new(false),
+    };
+    let result = pipeline.run(content, detection.content_type, &ctx, &observed);
+    if observed.failed.load(std::sync::atomic::Ordering::Relaxed) {
+        eprintln!("lm-resizer: stockage CCR impossible ; entrée conservée");
+    }
 
     // Porte de conservation des diagnostics, sur le chemin commun (`compress`,
     // outil MCP, hooks, `exec`). Mesuré sur deux vrais journaux GitHub

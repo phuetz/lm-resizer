@@ -1,6 +1,6 @@
 use std::process::Command;
 
-fn check_failed_write(input: &str) {
+fn check_failed_write(input: &str, expect_warning: Option<bool>) {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".flotte/qa");
     std::fs::create_dir_all(&root).unwrap();
     let dir = tempfile::tempdir_in(root).unwrap();
@@ -24,6 +24,13 @@ fn check_failed_write(input: &str) {
         .env("LM_RESIZER_STATE_DIR", dir.path())
         .output()
         .unwrap();
+    if let Some(expected) = expect_warning {
+        assert_eq!(
+            String::from_utf8_lossy(&result.stderr).contains("CCR"),
+            expected,
+            "warning should reflect an attempted failed write: {result:?}"
+        );
+    }
     if result.status.success() {
         let value: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
         assert!(
@@ -45,6 +52,7 @@ fn refuse_failed_ccr_write_for_logs() {
         &(0..200)
             .map(|i| format!("INFO event {i:05}\n"))
             .collect::<String>(),
+        None,
     );
 }
 
@@ -53,7 +61,20 @@ fn refuse_failed_ccr_write_for_json_table() {
     let rows: Vec<_> = (0..100)
         .map(|i| serde_json::json!({"id": i, "message": "repeated words"}))
         .collect();
-    check_failed_write(&serde_json::to_string(&serde_json::json!({"rows": rows})).unwrap());
+    check_failed_write(
+        &serde_json::to_string(&serde_json::json!({"rows": rows})).unwrap(),
+        None,
+    );
+}
+
+#[test]
+fn rejected_offload_warns_even_when_the_pipeline_returns_raw_input() {
+    check_failed_write(&"INFO hello world\n".repeat(200), Some(true));
+}
+
+#[test]
+fn unchanged_input_does_not_warn_when_no_store_write_was_needed() {
+    check_failed_write("small unchanged text", Some(false));
 }
 
 #[test]

@@ -92,6 +92,7 @@ pub struct CompressionPipeline {
 struct CheckedOffloadStore<'a> {
     inner: &'a dyn CcrStore,
     written: std::sync::Mutex<Vec<String>>,
+    failed: std::sync::atomic::AtomicBool,
 }
 
 impl CcrStore for CheckedOffloadStore<'_> {
@@ -99,7 +100,18 @@ impl CcrStore for CheckedOffloadStore<'_> {
         let _ = self.try_put(hash, payload);
     }
     fn try_put(&self, hash: &str, payload: &str) -> Result<(), crate::ccr::CcrWriteError> {
-        self.inner.try_put(hash, payload)?;
+        if let Err(error) = self.inner.try_put(hash, payload) {
+            self.failed
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            return Err(error);
+        }
+        if self.inner.get(hash).as_deref() != Some(payload) {
+            self.failed
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            return Err(crate::ccr::CcrWriteError(
+                "stored payload cannot be recovered exactly".into(),
+            ));
+        }
         self.written
             .lock()
             .expect("CCR write mutex poisoned")
@@ -174,6 +186,7 @@ impl CompressionPipeline {
         // Phase 3 — decide and run offloads. Each offload sees the
         // current (post-reformat, post-prior-offload) buffer.
         let mut cache_keys: Vec<String> = Vec::new();
+        let mut stored_digests = Vec::new();
         for (offload, score) in offloads.iter().zip(bloat_scores.iter()) {
             let above_threshold = *score >= self.config.pipeline.bloat_threshold;
             let reformat_underwhelmed =
@@ -191,8 +204,20 @@ impl CompressionPipeline {
             let checked_store = CheckedOffloadStore {
                 inner: store,
                 written: std::sync::Mutex::new(Vec::new()),
+                failed: std::sync::atomic::AtomicBool::new(false),
             };
-            match offload.apply(&current, ctx, &checked_store) {
+            let applied = offload.apply(&current, ctx, &checked_store);
+            if checked_store
+                .failed
+                .load(std::sync::atomic::Ordering::Relaxed)
+            {
+                tracing::warn!(target: "lm-resizer::pipeline", "CCR write failed; preserving original input");
+                return PipelineResult {
+                    output: content.to_owned(),
+                    ..Default::default()
+                };
+            }
+            match applied {
                 Ok(out) => {
                     if !checked_store
                         .written
@@ -206,7 +231,10 @@ impl CompressionPipeline {
                             offload = offload.name(),
                             "CCR storage failed or returned different content; offload discarded"
                         );
-                        continue;
+                        return PipelineResult {
+                            output: content.to_owned(),
+                            ..Default::default()
+                        };
                     }
                     if out.bytes_saved == 0 {
                         tracing::trace!(
@@ -217,6 +245,7 @@ impl CompressionPipeline {
                         continue;
                     }
                     total_saved = total_saved.saturating_add(out.bytes_saved);
+                    stored_digests.push(blake3::hash(current.as_bytes()));
                     current = out.output;
                     steps.push(offload.name().to_string());
                     cache_keys.push(out.cache_key);
@@ -238,6 +267,22 @@ impl CompressionPipeline {
                     );
                 }
             }
+        }
+
+        if cache_keys
+            .iter()
+            .zip(&stored_digests)
+            .any(|(key, expected)| {
+                store
+                    .get(key)
+                    .is_none_or(|payload| blake3::hash(payload.as_bytes()) != *expected)
+            })
+        {
+            tracing::warn!(target: "lm-resizer::pipeline", "CCR entry disappeared or changed; preserving original input");
+            return PipelineResult {
+                output: content.to_owned(),
+                ..Default::default()
+            };
         }
 
         PipelineResult {
@@ -526,6 +571,98 @@ mod tests {
         let result = pipeline.run(&input, ContentType::PlainText, &ctx(), &FailedStore);
         assert_eq!(result.output, input);
         assert_eq!(result.bytes_saved, 0);
+        assert!(result.cache_keys.is_empty());
+    }
+
+    #[test]
+    fn storage_failure_after_reformat_restores_original() {
+        struct FailedStore;
+        impl CcrStore for FailedStore {
+            fn put(&self, _: &str, _: &str) {}
+            fn get(&self, _: &str) -> Option<String> {
+                None
+            }
+            fn len(&self) -> usize {
+                0
+            }
+        }
+
+        let rows: Vec<_> = (0..100)
+            .map(|i| serde_json::json!({"id": i, "status": "ok"}))
+            .collect();
+        let input = serde_json::to_string_pretty(&rows).unwrap();
+        let mut config = PipelineConfig::default();
+        config.pipeline.bloat_threshold = 0.0;
+        let pipeline = CompressionPipeline::builder()
+            .with_config(config.clone())
+            .with_reformat(JsonMinifier)
+            .with_offload(JsonOffload::new(config.offload.json))
+            .build();
+        let healthy = pipeline.run(&input, ContentType::JsonArray, &ctx(), &store());
+        assert!(healthy.steps_applied.len() >= 2, "fixture must offload");
+
+        let failed = pipeline.run(&input, ContentType::JsonArray, &ctx(), &FailedStore);
+        assert_eq!(failed.output, input);
+        assert_eq!(failed.bytes_saved, 0);
+        assert!(failed.steps_applied.is_empty());
+        assert!(failed.cache_keys.is_empty());
+    }
+
+    #[test]
+    fn storage_failure_when_earlier_key_is_evicted_restores_original() {
+        let pipeline = CompressionPipeline::builder()
+            .with_offload(test_offload("first", 0.9))
+            .with_offload(test_offload("second", 0.9))
+            .build();
+        let small_store =
+            InMemoryCcrStore::with_capacity_and_ttl(1, std::time::Duration::from_secs(60));
+        let input = "x".repeat(100);
+        let result = pipeline.run(&input, ContentType::PlainText, &ctx(), &small_store);
+        assert_eq!(result.output, input);
+        assert_eq!(result.bytes_saved, 0);
+        assert!(result.steps_applied.is_empty());
+        assert!(result.cache_keys.is_empty());
+    }
+
+    #[test]
+    fn storage_failure_when_key_is_overwritten_restores_original() {
+        let pipeline = CompressionPipeline::builder()
+            .with_offload(test_offload("same", 0.9))
+            .with_offload(test_offload("same", 0.9))
+            .build();
+        let input = "x".repeat(100);
+        let result = pipeline.run(&input, ContentType::PlainText, &ctx(), &store());
+        assert_eq!(result.output, input);
+        assert_eq!(result.bytes_saved, 0);
+        assert!(result.steps_applied.is_empty());
+        assert!(result.cache_keys.is_empty());
+    }
+
+    #[test]
+    fn storage_failure_on_wrong_readback_restores_original() {
+        struct WrongStore;
+        impl CcrStore for WrongStore {
+            fn put(&self, _: &str, _: &str) {}
+            fn try_put(&self, _: &str, _: &str) -> Result<(), crate::ccr::CcrWriteError> {
+                Ok(())
+            }
+            fn get(&self, _: &str) -> Option<String> {
+                Some("wrong contents".to_owned())
+            }
+            fn len(&self) -> usize {
+                1
+            }
+        }
+
+        let pipeline = CompressionPipeline::builder()
+            .with_reformat(AlwaysHalf)
+            .with_offload(test_offload("wrong_readback", 0.9))
+            .build();
+        let input = "x".repeat(100);
+        let result = pipeline.run(&input, ContentType::PlainText, &ctx(), &WrongStore);
+        assert_eq!(result.output, input);
+        assert_eq!(result.bytes_saved, 0);
+        assert!(result.steps_applied.is_empty());
         assert!(result.cache_keys.is_empty());
     }
 
