@@ -10,6 +10,11 @@ struct Record<'a> {
     entry: Entry<'a>,
 }
 
+// Historic loss checks showed that the former limit of ten hid useful matches
+// and file names even on modest outputs. Keep a bound for very large listings.
+const RECORDS_PER_GROUP: usize = 200;
+const PATH_GROUPS: usize = 200;
+
 // Stable sorting of a flat record stream preserves occurrence order inside
 // each group. Both filesystem presentations share this layout, not a parser.
 fn grouped_page(mut records: Vec<Record<'_>>, search: bool) -> String {
@@ -25,7 +30,7 @@ fn grouped_page(mut records: Vec<Record<'_>>, search: bool) -> String {
     } else {
         format!("{} files in {} dirs:\n\n", records.len(), groups.len())
     }];
-    let limit = if search { groups.len() } else { 20 };
+    let limit = if search { groups.len() } else { PATH_GROUPS };
     for group in &groups[..groups.len().min(limit)] {
         let name = group[0].group;
         fragments.push(if search {
@@ -33,10 +38,10 @@ fn grouped_page(mut records: Vec<Record<'_>>, search: bool) -> String {
         } else {
             format!("{name}/  ({})\n", group.len())
         });
-        let (page, remaining) = group.split_at(group.len().min(10));
+        let (page, remaining) = group.split_at(group.len().min(RECORDS_PER_GROUP));
         fragments.extend(page.iter().map(|record| match record.entry {
             Entry::Path(name) => format!("  {name}\n"),
-            Entry::Hit { number, text } => format!("  {number:>4}: {}\n", text.trim()),
+            Entry::Hit { number, text } => format!("  {number:>4}: {text}\n"),
         }));
         match (remaining.len(), search) {
             (0, false) => {}
@@ -84,11 +89,11 @@ pub fn search(raw: &str) -> String {
             if count < 3 {
                 return view;
             }
-            let (view, restored) =
+            let (view, _) =
                 lm_resizer_core::transforms::diagnostic_gate::reinject_lost_failure_lines(
                     raw, &view,
                 );
-            if restored == 0 || view.len() < raw.len() {
+            if view.len() < raw.len() {
                 view
             } else {
                 raw.into()
@@ -114,7 +119,14 @@ pub fn paths(raw: &str) -> String {
         })
         .collect();
     match parsed {
-        Some(records) if !records.is_empty() => grouped_page(records, false),
+        Some(records) if !records.is_empty() => {
+            let view = grouped_page(records, false);
+            if view.len() < raw.len() {
+                view
+            } else {
+                raw.into()
+            }
+        }
         _ => raw.into(),
     }
 }
@@ -258,7 +270,7 @@ mod tests {
         let view = search(&raw);
         assert!(view.starts_with("20 matching lines in 1F:\n"));
         assert!(view.contains("179: error_179()"));
-        assert!(view.contains("+10"));
+        assert!(view.contains("198: error_198()"));
     }
     #[test]
     fn search_retains_diagnostics_context_and_ambiguous_colons() {
@@ -278,7 +290,7 @@ mod tests {
         raw.push_str("grep: fastapi/__pycache__/exceptions.cpython-311.pyc: binary file matches\n");
         let view = super::search(&raw);
         assert!(view.len() < raw.len());
-        assert!(view.contains("+490"));
+        assert!(view.contains("+300"));
         assert!(
             !view.contains("exceptions.cpython"),
             "avis binaire réinjecté : {view}"
@@ -298,6 +310,25 @@ mod tests {
         );
         let error = "a.rs:179:match\n\n[stderr]\ngrep: secret: Permission denied\n";
         assert_eq!(search(error), error);
+    }
+    #[test]
+    fn moderate_search_and_find_keep_all_matches_and_indentation() {
+        let raw = (1..=40)
+            .map(|n| format!("src/long-name.rs:{n}:    fn entry_{n}()\n"))
+            .collect::<String>();
+        let view = search(&raw);
+        for n in 1..=40 {
+            assert!(view.contains(&format!("{n}:     fn entry_{n}()")), "{view}");
+        }
+        assert!(!view.contains("lines omitted"));
+
+        let paths_raw = (0..30)
+            .map(|n| format!("lib/reporters/file_{n}.js\n"))
+            .collect::<String>();
+        let paths_view = paths(&paths_raw);
+        for n in 0..30 {
+            assert!(paths_view.contains(&format!("file_{n}.js")), "{paths_view}");
+        }
     }
     #[test]
     fn names_that_look_like_dates_are_not_reparsed() {
@@ -347,7 +378,7 @@ mod tests {
 mod user_finish_regressions {
     #[test]
     fn search_counts_omitted_matches_explicitly() {
-        let raw = (1..=20)
+        let raw = (1..=210)
             .map(|n| format!("src/example.rs:{n}:needle\n"))
             .collect::<String>();
         let view = super::search(&raw);
