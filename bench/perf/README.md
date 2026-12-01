@@ -30,3 +30,10 @@ Pour une démonstration actuelle plus courte :
 `python3 scripts/demo.py <binaire>` et `cargo test --test readme_example`.
 Ce sont des contrôles sur les captures fournies, pas une mesure de latence
 universelle ni de facturation d'un fournisseur.
+
+Pour mesurer les lignes homogènes qui peuvent coûter cher au compteur BPE :
+`python3 bench/public-checks/bench-long-lines.py --binary <binaire> --work <nouveau-dossier>`.
+Le script vérifie la sortie et les comptes pour `tool-output` et `exec` ; ce
+dernier inclut le démarrage de Python comme producteur portable. Les tailles et
+le délai maximal sont réglables ; les résultats sont des échantillons, sans
+vidage du cache système, et ne décrivent que la machine du banc.
