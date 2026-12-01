@@ -859,6 +859,11 @@ enum Commands {
         /// Enable local HTML dashboard at /dashboard.
         #[arg(long)]
         dashboard: bool,
+        /// Add the `lm_resizer` statistics object to successful JSON responses:
+        /// on (default) or off. Error bodies are never modified; the statistics
+        /// are always emitted in the `x-lm-resizer-compression` header.
+        #[arg(long, env = "LM_RESIZER_RESPONSE_STATS", default_value = "on")]
+        response_stats: String,
     },
     /// Start the local proxy, then launch an agent through it.
     Wrap {
@@ -896,6 +901,11 @@ enum Commands {
         /// Kill the wrapped agent after this many seconds. Omit for no timeout.
         #[arg(long)]
         timeout_sec: Option<u64>,
+        /// Add the `lm_resizer` statistics object to successful JSON responses:
+        /// on (default) or off. Error bodies are never modified; the statistics
+        /// are always emitted in the `x-lm-resizer-compression` header.
+        #[arg(long, env = "LM_RESIZER_RESPONSE_STATS", default_value = "on")]
+        response_stats: String,
     },
 }
 
@@ -1449,6 +1459,8 @@ struct AppState {
     provider: ProviderKind,
     client: Client,
     dashboard_enabled: bool,
+    /// Add the `lm_resizer` statistics object to successful JSON responses.
+    response_stats: bool,
     /// Adresse d'écoute à laquelle `Host` doit correspondre (anti rebinding DNS).
     host_guard: Option<SocketAddr>,
     /// Adresse d'écoute : la seule origine de navigateur admise est celle du proxy lui-même.
@@ -2577,10 +2589,12 @@ async fn run(cli: Cli) -> Result<()> {
             provider,
             store,
             dashboard,
+            response_stats,
         } => {
             warn_if_api_key_on_command_line();
             ensure_loopback_bind(bind, allow_non_loopback)?;
             let api_key = resolve_api_key(api_key, api_key_file)?;
+            let response_stats = parse_on_off("--response-stats", &response_stats)?;
             run_http(
                 bind,
                 upstream,
@@ -2589,6 +2603,7 @@ async fn run(cli: Cli) -> Result<()> {
                 store,
                 dashboard,
                 allow_non_loopback,
+                response_stats,
             )
             .await?
         }
@@ -2603,10 +2618,12 @@ async fn run(cli: Cli) -> Result<()> {
             provider,
             store,
             timeout_sec,
+            response_stats,
         } => {
             warn_if_api_key_on_command_line();
             ensure_loopback_bind(bind, allow_non_loopback)?;
             let api_key = resolve_api_key(api_key, api_key_file)?;
+            let response_stats = parse_on_off("--response-stats", &response_stats)?;
             wrap_agent(
                 agent,
                 args,
@@ -2617,6 +2634,7 @@ async fn run(cli: Cli) -> Result<()> {
                 store,
                 timeout_sec,
                 allow_non_loopback,
+                response_stats,
             )
             .await?
         }
@@ -11135,6 +11153,14 @@ fn codex_home_dir() -> Result<PathBuf> {
     Ok(home_dir()?.join(".codex"))
 }
 
+fn parse_on_off(flag: &str, value: &str) -> Result<bool> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "on" => Ok(true),
+        "off" => Ok(false),
+        other => anyhow::bail!("unsupported {flag} value '{other}'. Use on or off"),
+    }
+}
+
 #[allow(clippy::too_many_arguments)] // Mirrors the CLI arguments at this boundary.
 async fn wrap_agent(
     agent: String,
@@ -11146,9 +11172,18 @@ async fn wrap_agent(
     store: Option<PathBuf>,
     timeout_sec: Option<u64>,
     allow_non_loopback: bool,
+    response_stats: bool,
 ) -> Result<()> {
     let proxy_url = format!("http://{bind}");
-    let mut proxy = spawn_proxy(bind, upstream, api_key, provider, store, allow_non_loopback)?;
+    let mut proxy = spawn_proxy(
+        bind,
+        upstream,
+        api_key,
+        provider,
+        store,
+        allow_non_loopback,
+        response_stats,
+    )?;
     if let Err(err) = wait_for_proxy(&proxy_url).await {
         let _ = proxy.kill();
         return Err(err);
@@ -11189,6 +11224,7 @@ fn wait_for_child(child: &mut Child, timeout_sec: Option<u64>) -> Result<ExitSta
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn spawn_proxy(
     bind: SocketAddr,
     upstream: Option<String>,
@@ -11196,6 +11232,7 @@ fn spawn_proxy(
     provider: ProviderKind,
     store: Option<PathBuf>,
     allow_non_loopback: bool,
+    response_stats: bool,
 ) -> Result<Child> {
     let exe = std::env::current_exe().context("could not resolve current executable")?;
     let mut cmd = proxy_command(
@@ -11206,6 +11243,7 @@ fn spawn_proxy(
         provider,
         store,
         allow_non_loopback,
+        response_stats,
     );
     cmd.stdin(Stdio::null());
     cmd.stdout(Stdio::null());
@@ -11216,6 +11254,7 @@ fn spawn_proxy(
 /// Ligne de commande du proxy lancé par `wrap`. La clé d'API n'y figure jamais : `/proc/<pid>/cmdline`
 /// est lisible par tous les comptes locaux, `/proc/<pid>/environ` seulement par le propriétaire.
 /// Le fils la reçoit par `LM_RESIZER_API_KEY`, que `serve` lit déjà.
+#[allow(clippy::too_many_arguments)]
 fn proxy_command(
     exe: &Path,
     bind: SocketAddr,
@@ -11224,9 +11263,12 @@ fn proxy_command(
     provider: ProviderKind,
     store: Option<PathBuf>,
     allow_non_loopback: bool,
+    response_stats: bool,
 ) -> Command {
     let mut cmd = Command::new(exe);
     cmd.arg("serve").arg("--bind").arg(bind.to_string());
+    cmd.arg("--response-stats")
+        .arg(if response_stats { "on" } else { "off" });
     if allow_non_loopback {
         cmd.arg("--allow-non-loopback");
     }
@@ -11408,6 +11450,7 @@ fn command_extensions(command: &str) -> Vec<String> {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn run_http(
     bind: SocketAddr,
     upstream: Option<String>,
@@ -11416,6 +11459,7 @@ async fn run_http(
     store: Option<PathBuf>,
     dashboard_enabled: bool,
     allow_non_loopback: bool,
+    response_stats: bool,
 ) -> Result<()> {
     // Bind first: port 0 asks the OS for an available port, and both security
     // guards and the startup announcement must use that actual address.
@@ -11432,6 +11476,7 @@ async fn run_http(
             .redirect(reqwest::redirect::Policy::none())
             .build()?,
         dashboard_enabled,
+        response_stats,
         // Hors boucle locale explicitement voulue, les noms d'hôte légitimes sont inconnus.
         host_guard: (!allow_non_loopback).then_some(bind),
         bind,
@@ -11447,7 +11492,7 @@ async fn run_http(
         .route("/v1/messages", post(http_anthropic_messages))
         .route(
             "/v1/*provider_path",
-            post(http_provider_original_uri).get(http_websocket_preview),
+            post(http_provider_original_uri).get(http_provider_get),
         )
         .route("/model/:model_id/invoke", post(http_provider_original_uri))
         .route(
@@ -11745,22 +11790,54 @@ async fn http_provider_original_uri(
     }
 }
 
-async fn http_websocket_preview(
+async fn http_provider_get(
     State(state): State<Arc<AppState>>,
     OriginalUri(uri): OriginalUri,
-    ws: WebSocketUpgrade,
-) -> Response {
+    headers: HeaderMap,
+    ws: Option<WebSocketUpgrade>,
+) -> Result<Response, HttpError> {
     let path = uri
         .path_and_query()
         .map(|part| part.as_str().to_string())
         .unwrap_or_else(|| uri.path().to_string());
-    if let Some(upstream) = state.upstream.clone() {
-        let api_key = state.api_key.clone();
-        let provider = state.provider;
-        ws.on_upgrade(move |socket| websocket_bridge(socket, path, upstream, api_key, provider))
-    } else {
-        ws.on_upgrade(move |socket| websocket_preview(socket, path, false))
+    if let Some(ws) = ws {
+        return Ok(if let Some(upstream) = state.upstream.clone() {
+            let api_key = state.api_key.clone();
+            let provider = state.provider;
+            ws.on_upgrade(move |socket| websocket_bridge(socket, path, upstream, api_key, provider))
+        } else {
+            ws.on_upgrade(move |socket| websocket_preview(socket, path, false))
+        });
     }
+    if let Some(upstream) = &state.upstream {
+        let url = upstream_request_url(upstream, &path)?;
+        let mut req = state.client.get(url.clone());
+        req = forward_provider_request_headers(req, &headers);
+        if matches!(state.provider, ProviderKind::Anthropic)
+            && (!headers.contains_key("anthropic-version")
+                || connection_names_header(&headers, "anthropic-version"))
+        {
+            req = req.header("anthropic-version", "2023-06-01");
+        }
+        req = apply_provider_auth(
+            req,
+            &state.client,
+            state.provider,
+            &url,
+            b"",
+            state.api_key.as_deref(),
+        )
+        .await?;
+        let response = req.send().await?;
+        return raw_upstream_response(response).await;
+    }
+    Ok(Json(json!({
+        "mode": "preview",
+        "method": "GET",
+        "path": path,
+        "message": "set --upstream or LM_RESIZER_UPSTREAM to forward this GET request"
+    }))
+    .into_response())
 }
 
 async fn proxy_or_preview(
@@ -11870,13 +11947,22 @@ async fn proxy_or_preview(
             &stats,
             Some(status.as_u16()),
         );
-        if let Some(obj) = value.as_object_mut() {
-            obj.insert(
-                "lm_resizer".to_string(),
-                serde_json::to_value(&stats).unwrap_or_else(|_| json!({})),
-            );
+        if state.response_stats {
+            if let Some(obj) = value.as_object_mut() {
+                obj.insert(
+                    "lm_resizer".to_string(),
+                    serde_json::to_value(&stats).unwrap_or_else(|_| json!({})),
+                );
+            }
         }
         let mut result = Json(value).into_response();
+        if let Ok(header_value) = axum::http::HeaderValue::from_str(
+            &serde_json::to_string(&stats).unwrap_or_else(|_| "{}".to_string()),
+        ) {
+            result
+                .headers_mut()
+                .insert("x-lm-resizer-compression", header_value);
+        }
         copy_provider_response_headers(result.headers_mut(), &response_headers, false);
         return Ok(result);
     }
@@ -13142,11 +13228,15 @@ fn try_live_zone_compress_with_auth(
     stats: &mut ProxyCompressionStats,
     auth_mode: AuthMode,
 ) -> bool {
-    let model = body
+    let mut model = body
         .get("model")
         .and_then(Value::as_str)
         .unwrap_or("")
         .to_string();
+    if model.is_empty() && path.ends_with("/v1/messages") {
+        // Only used to pick the token estimator; never written into the request.
+        model = lm_resizer_core::transforms::live_zone::default_model();
+    }
     let original = match serde_json::to_vec(body) {
         Ok(bytes) => bytes,
         Err(_) => return false,
