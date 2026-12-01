@@ -120,6 +120,13 @@ and [publication gates (FR)](docs/PUBLICATION.md).
   diagnostics retain locations and values; Git history handling preserves commits.
 - Release builds remap builder paths. The public CLI reference and Windows
   recovery instructions accompany binary archives.
+- Invalid executables on macOS are rejected without a fallback to a shell.
+- The Windows installer waits for version checks and retries cleanup of locked
+  files, reporting any path it cannot remove.
+
+## [0.2.5] - 2026-10-08
+
+- Included the 0.2.4 changes, which were not released separately.
 
 ## [0.2.4] - never released separately; included in 0.2.5
 
