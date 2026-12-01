@@ -120,23 +120,43 @@ pub fn paths(raw: &str) -> String {
 }
 
 pub fn tree(raw: &str) -> String {
+    // Keep tree's totals while shortening its standard four-column connectors.
+    // Unknown layouts must stay literal: otherwise names or errors may be lost.
+    static ROW: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"^((?:[│ \u{a0}][ \u{a0}]{3})*)[├└]── (.*)$").unwrap());
     static SUMMARY: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r"^\d+ director(?:y|ies), \d+ files?$").unwrap());
+        LazyLock::new(|| regex::Regex::new(r"^\d+ director(?:y|ies)(?:, \d+ files?)?$").unwrap());
     let mut rows: Vec<_> = raw.lines().collect();
     while rows.last().is_some_and(|s| s.is_empty()) {
         rows.pop();
     }
-    if rows.last().is_some_and(|s| SUMMARY.is_match(s)) {
+    let summary = rows.last().filter(|s| SUMMARY.is_match(s)).copied();
+    if summary.is_some() {
         rows.pop();
     }
     while rows.last().is_some_and(|s| s.is_empty()) {
         rows.pop();
     }
-    if rows.is_empty() {
-        raw.to_owned()
-    } else {
-        rows.join("\n") + "\n"
+    if rows.len() < 2 {
+        return raw.to_owned();
     }
+    let mut out = vec![rows[0].to_owned()];
+    for row in &rows[1..] {
+        let Some(caps) = ROW.captures(row) else {
+            return raw.to_owned();
+        };
+        // Leading whitespace in a name would be confused with nesting.
+        if caps[2].chars().next().is_none_or(char::is_whitespace) {
+            return raw.to_owned();
+        }
+        let depth = caps[1].chars().count() / 4 + 1;
+        out.push(format!("{}{}", "  ".repeat(depth), &caps[2]));
+    }
+    if let Some(summary) = summary {
+        out.push(String::new());
+        out.push(summary.to_owned());
+    }
+    out.join("\n") + "\n"
 }
 
 pub fn listing(command: &[String], raw: &str) -> String {
@@ -288,9 +308,20 @@ mod tests {
         );
     }
     #[test]
-    fn tree_removes_only_the_final_count() {
+    fn tree_retains_totals_and_nesting_with_compact_connectors() {
         let raw = "src\n└── directories and files.txt\n\n1 directory, 1 file\n";
-        assert_eq!(tree(raw), "src\n└── directories and files.txt\n");
+        assert_eq!(
+            tree(raw),
+            "src\n  directories and files.txt\n\n1 directory, 1 file\n"
+        );
+        let nbsp = ".\n├── docs\n│\u{a0}\u{a0} ├── _static\n│\u{a0}\u{a0} │\u{a0}\u{a0} └── logo.svg\n│\u{a0}\u{a0} └── conf.py\n└── uv.lock\n\n2 directories, 3 files\n";
+        assert_eq!(tree(nbsp), ".\n  docs\n    _static\n      logo.svg\n    conf.py\n  uv.lock\n\n2 directories, 3 files\n");
+        let unknown = ".\n├── a\nerror opening dir\n";
+        assert_eq!(tree(unknown), unknown);
+        let directories_only = ".\n└── docs\n\n1 directory\n";
+        assert_eq!(tree(directories_only), ".\n  docs\n\n1 directory\n");
+        let ambiguous_name = ".\n└──  leading-space\n\n0 directories, 1 file\n";
+        assert_eq!(tree(ambiguous_name), ambiguous_name);
     }
     #[test]
     fn listing_bounds_rows_and_respects_all() {
