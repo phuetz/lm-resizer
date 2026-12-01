@@ -7,8 +7,25 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import time
+
+
+def resolve_listing_command():
+    ls = shutil.which("ls")
+    if ls:
+        return [ls, "-R"]
+    if os.name == "nt":
+        for tool in ("bash", "git"):
+            found = shutil.which(tool)
+            if found:
+                for parent in Path(found).parents[:3]:
+                    candidate = parent / "usr" / "bin" / "ls.exe"
+                    if candidate.is_file():
+                        return [str(candidate), "-R"]
+        return ["cmd", "/d", "/c", "dir", "/s", "/b"]
+    return ["ls", "-R"]
 
 
 def positive(value):
@@ -38,7 +55,8 @@ def main():
                LM_RESIZER_STATE_DIR=str(work / "state"))
     for key in ("LM_RESIZER_STORE", "LM_RESIZER_TEE", "LM_RESIZER_TRACKING"):
         env.pop(key, None)
-    commands = {"native": ["ls", "-R"], "exec": [str(binary), "exec", "--json", "--", "ls", "-R"]}
+    listing = resolve_listing_command()
+    commands = {"native": listing, "exec": [str(binary), "exec", "--json", "--", *listing]}
     samples = []
     for index in range(args.runs):
         order = ["native", "exec"] if index % 2 == 0 else ["exec", "native"]
