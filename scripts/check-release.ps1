@@ -46,6 +46,7 @@ Invoke-Checked "installer fallback" { node scripts/test-install-fallback.cjs }
 Invoke-Checked "comparison name regressions" { node bench/public-checks/test-comparison-name.cjs }
 Invoke-Checked "comparison name" { node bench/public-checks/check-comparison-name.cjs }
 Invoke-Checked "oracle source" { python bench/public-checks/ensure_oracle_source.py }
+Invoke-Checked "real capture oracle" { python bench/public-checks/real-capture.py self-test }
 Invoke-Checked "source similarity regressions" { python bench/public-checks/test_source_similarity.py }
 Invoke-Checked "public capture regressions" { python bench/public-checks/test_check_public_captures.py }
 Invoke-Checked "source similarity" { python bench/public-checks/check_source_similarity.py }

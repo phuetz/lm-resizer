@@ -32,6 +32,7 @@ node scripts/test-install-fallback.cjs
 node bench/public-checks/test-comparison-name.cjs
 node bench/public-checks/check-comparison-name.cjs
 python3 bench/public-checks/ensure_oracle_source.py
+python3 bench/public-checks/real-capture.py self-test
 python3 bench/public-checks/test_source_similarity.py
 python3 bench/public-checks/test_check_public_captures.py
 python3 bench/public-checks/check_public_captures.py

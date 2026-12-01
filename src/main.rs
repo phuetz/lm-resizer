@@ -17260,6 +17260,7 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
                 "bench/native/windows-first-client-20261109/first_client.py",
                 "bench/native/windows-first-client-20261109/integration.py",
                 "bench/public-checks/replay-failures.py",
+                "bench/public-checks/real-capture.py",
                 "tests/corpus_failures/rejouer.py",
                 "bench/public-checks/check_public_captures.py",
                 "bench/public-checks/reprise-doc-test.py",
