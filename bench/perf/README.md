@@ -37,3 +37,9 @@ Le script vérifie la sortie et les comptes pour `tool-output` et `exec` ; ce
 dernier inclut le démarrage de Python comme producteur portable. Les tailles et
 le délai maximal sont réglables ; les résultats sont des échantillons, sans
 vidage du cache système, et ne décrivent que la machine du banc.
+
+Pour mesurer le parcours réel d'un répertoire plutôt que le rejeu de sa
+capture : `python3 bench/public-checks/bench-live-listing.py --binary <binaire>
+--directory <répertoire> --work <nouveau-dossier>`. Ce banc Unix alterne l'ordre
+des appels `ls -R` et `exec` et refuse un résultat si leurs octets bruts
+diffèrent.

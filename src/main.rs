@@ -17466,6 +17466,7 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
                 "bench/public-checks/real-capture.py",
                 "bench/public-checks/build-perf-proof.py",
                 "bench/public-checks/bench-long-lines.py",
+                "bench/public-checks/bench-live-listing.py",
                 "tests/corpus_failures/rejouer.py",
                 "bench/public-checks/check_public_captures.py",
                 "bench/public-checks/reprise-doc-test.py",
