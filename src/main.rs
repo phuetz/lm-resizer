@@ -2312,6 +2312,10 @@ async fn run(cli: Cli) -> Result<()> {
             json,
             markdown,
         } => {
+            let paths = paths
+                .iter()
+                .map(|path| expand_user_path(path))
+                .collect::<Result<Vec<_>>>()?;
             let report = discover_exec_savings(&paths, recursive)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
@@ -7551,6 +7555,12 @@ fn format_stats_markdown(report: &Value) -> String {
     let retrieval_feedback = report.get("retrieval_feedback").unwrap_or(&Value::Null);
     let mut out = String::new();
     out.push_str("# lm-resizer Stats\n\n");
+    let invalid = history["exec_history_invalid_lines"].as_u64().unwrap_or(0);
+    if invalid > 0 {
+        out.push_str(&format!(
+            "Warning: {invalid} invalid line(s) ignored in exec-history.jsonl (file-wide count).\n\n"
+        ));
+    }
     out.push_str("`bytes_saved` is signed net for records with byte counts. Legacy per-command values were clamped and were not net; totals are recomputed from original_bytes - compressed_bytes.\n\n");
     out.push_str(&format!(
         "- CCR entries: {}\n",
@@ -10510,6 +10520,12 @@ fn install_mcp(
     store: Option<PathBuf>,
 ) -> Result<()> {
     let project_dir = project_dir.unwrap_or(std::env::current_dir()?);
+    if scope == "project" && !project_dir.is_dir() {
+        anyhow::bail!(
+            "project directory does not exist: {}",
+            project_dir.display()
+        );
+    }
     let exe_path = std::env::current_exe()
         .map(|path| path.display().to_string())
         .unwrap_or_else(|_| "lm-resizer".to_string());
@@ -11048,6 +11064,13 @@ fn home_dir() -> Result<PathBuf> {
         .or_else(|_| std::env::var("HOME"))
         .map(PathBuf::from)
         .context("could not determine home directory")
+}
+
+fn expand_user_path(path: &Path) -> Result<PathBuf> {
+    match path.strip_prefix("~") {
+        Ok(relative) => Ok(home_dir()?.join(relative)),
+        Err(_) => Ok(path.to_path_buf()),
+    }
 }
 
 fn codex_home_dir() -> Result<PathBuf> {

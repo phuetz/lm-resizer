@@ -208,11 +208,14 @@ pub fn summarize_history(content: &str) -> Value {
     };
     let mut by_filter = BTreeMap::<String, HistoryTotals>::new();
     let mut by_command = BTreeMap::<String, HistoryTotals>::new();
+    let mut invalid_lines = 0usize;
     for line in content.lines().filter(|line| !line.trim().is_empty()) {
         let Ok(record) = serde_json::from_str::<Value>(line) else {
+            invalid_lines += 1;
             continue;
         };
         if !record.is_object() {
+            invalid_lines += 1;
             continue;
         }
         totals.add_record(&record);
@@ -228,6 +231,7 @@ pub fn summarize_history(content: &str) -> Value {
         by_command.entry(command).or_default().add_record(&record);
     }
     let mut report = serde_json::to_value(totals).expect("history totals");
+    report["exec_history_invalid_lines"] = json!(invalid_lines);
     report["by_filter"] = json!(buckets_json(by_filter));
     report["by_command"] = json!(buckets_json(by_command));
     report
@@ -240,10 +244,17 @@ pub fn select_history(
     project: Option<&str>,
     limit: usize,
 ) -> (Value, Vec<Value>, usize) {
+    let mut invalid_lines = 0usize;
     let records: Vec<Value> = content
         .lines()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .filter(Value::is_object)
+        .filter(|line| !line.trim().is_empty())
+        .filter_map(|line| match serde_json::from_str::<Value>(line) {
+            Ok(value) if value.is_object() => Some(value),
+            _ => {
+                invalid_lines += 1;
+                None
+            }
+        })
         .collect();
     let unscoped = records
         .iter()
@@ -253,13 +264,16 @@ pub fn select_history(
         .into_iter()
         .filter(|row| project.is_none_or(|path| row["cwd"].as_str() == Some(path)))
         .collect();
-    let summary = summarize_history(
+    let mut summary = summarize_history(
         &selected
             .iter()
             .map(Value::to_string)
             .collect::<Vec<_>>()
             .join("\n"),
     );
+    // A malformed row has no reliable project identity. Keep its file-wide
+    // count even when the valid rows are filtered to one project.
+    summary["exec_history_invalid_lines"] = json!(invalid_lines);
     selected.reverse();
     selected.sort_by_key(|row| std::cmp::Reverse(row["timestamp_unix"].as_u64().unwrap_or(0)));
     selected.truncate(limit);
