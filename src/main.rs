@@ -2063,7 +2063,7 @@ async fn run(cli: Cli) -> Result<()> {
             limit,
         } => {
             let store = open_store(store)?;
-            let mut exec_history = summarize_exec_history().unwrap_or_default();
+            let mut exec_history = summarize_exec_history()?;
             let mut recent = None;
             if history || project {
                 let path = default_state_dir()?.join("exec-history.jsonl");
@@ -7489,10 +7489,12 @@ fn build_stats_report(
 
 fn summarize_exec_history() -> Result<Value> {
     let path = default_state_dir()?.join("exec-history.jsonl");
-    let content = if path.exists() {
-        std::fs::read_to_string(path)?
-    } else {
-        String::new()
+    let content = match std::fs::read_to_string(&path) {
+        Ok(content) => content,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(error) => {
+            return Err(error).with_context(|| format!("reading exec history {}", path.display()))
+        }
     };
     Ok(token_metrics::summarize_history(&content))
 }
@@ -11576,7 +11578,7 @@ async fn http_dashboard(State(state): State<Arc<AppState>>) -> Result<Response, 
             .map_err(|err| HttpError(anyhow::anyhow!(err)));
     }
     let store = open_store(Some(state.store_path.clone()))?;
-    let exec_history = summarize_exec_history().unwrap_or_default();
+    let exec_history = summarize_exec_history()?;
     let html = dashboard_html(store.len(), store.is_empty(), &exec_history);
     Response::builder()
         .status(axum::http::StatusCode::OK)
