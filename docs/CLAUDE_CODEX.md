@@ -48,6 +48,14 @@ lm-resizer install --client claude --scope project
 lm-resizer install --client codex --scope global
 ```
 
+For Claude Code's user scope, `lm-resizer install --client claude --scope
+global` updates `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json` when
+that variable is nonempty). It preserves the other JSON values and replaces
+an existing registry atomically. Concurrent edits by Claude Code or another
+program are not serialized; close those programs before changing the registry.
+Earlier versions wrote `~/.mcp.json` for this scope. That file is left for the
+user to inspect rather than automatically changing an unknown configuration.
+
 For several project clients at once (Claude, Cursor and VS Code; this does not change Codex global configuration):
 
 ```bash

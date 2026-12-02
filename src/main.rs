@@ -2727,11 +2727,13 @@ enum LooseMode {
     Tighten,
     /// Le refuser : archive tee (point 7 de l'audit du 9 octobre).
     Refuse,
+    /// Conserver les permissions d'un registre partagé appartenant à l'utilisateur.
+    Preserve,
 }
 
 /// Un fichier d'état ouvert n'est utilisé que s'il est ordinaire, à un seul lien et à l'utilisateur
-/// courant ; sinon il est refusé. Ouvert au groupe ou aux autres, il est resserré ou refusé selon
-/// `loose`. Contrôle sur le descripteur, pas sur le chemin.
+/// courant ; sinon il est refusé. Ouvert au groupe ou aux autres, son mode est resserré, refusé
+/// ou conservé selon `loose`. Contrôle sur le descripteur, pas sur le chemin.
 #[cfg(unix)]
 fn refuse_unless_private(
     file: &std::fs::File,
@@ -2753,17 +2755,22 @@ fn refuse_unless_private(
         return Err(refused_state_file(path, "appartient à un autre compte"));
     }
     if metadata.mode() & 0o077 != 0 {
-        if loose == LooseMode::Tighten {
-            use std::os::unix::fs::PermissionsExt;
-            return file.set_permissions(std::fs::Permissions::from_mode(0o600));
+        match loose {
+            LooseMode::Tighten => {
+                use std::os::unix::fs::PermissionsExt;
+                return file.set_permissions(std::fs::Permissions::from_mode(0o600));
+            }
+            LooseMode::Refuse => {
+                return Err(refused_state_file(
+                    path,
+                    &format!(
+                        "a le mode {:o}, ouvert au groupe ou aux autres",
+                        metadata.mode() & 0o777
+                    ),
+                ));
+            }
+            LooseMode::Preserve => {}
         }
-        return Err(refused_state_file(
-            path,
-            &format!(
-                "a le mode {:o}, ouvert au groupe ou aux autres",
-                metadata.mode() & 0o777
-            ),
-        ));
     }
     Ok(())
 }
@@ -5040,6 +5047,25 @@ impl SecureConfigTarget {
     }
 
     fn read_with_file(&self) -> std::io::Result<Option<(String, std::fs::File)>> {
+        self.read_with_file_mode(false)
+    }
+
+    fn read_shared_with_file(&self) -> std::io::Result<Option<(String, std::fs::File)>> {
+        self.read_with_file_mode(true)
+    }
+
+    fn read_with_file_mode(
+        &self,
+        shared: bool,
+    ) -> std::io::Result<Option<(String, std::fs::File)>> {
+        #[cfg(not(unix))]
+        if shared && std::fs::symlink_metadata(&self.path).is_ok_and(|m| m.file_type().is_symlink())
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::PermissionDenied,
+                format!("{} est un lien symbolique", self.path.display()),
+            ));
+        }
         #[cfg(unix)]
         let file = {
             use rustix::fs::{openat, Mode, OFlags};
@@ -5057,7 +5083,17 @@ impl SecureConfigTarget {
             Err(error) => return Err(error),
         };
         #[cfg(unix)]
-        refuse_unless_private(&file, &self.path, LooseMode::Tighten)?;
+        refuse_unless_private(
+            &file,
+            &self.path,
+            if shared {
+                LooseMode::Preserve
+            } else {
+                LooseMode::Tighten
+            },
+        )?;
+        #[cfg(not(unix))]
+        let _ = shared;
         let mut content = String::new();
         let mut file = file;
         file.read_to_string(&mut content)?;
@@ -5128,6 +5164,88 @@ impl SecureConfigTarget {
         {
             write_private_state(&self.path, bytes)
         }
+    }
+}
+
+/// Remplace le registre Claude partagé sans jamais le tronquer en place.
+/// Le dossier contrôlé reste ouvert ; une modification observée depuis la lecture est refusée.
+fn write_shared_mcp_atomic(
+    target: &SecureConfigTarget,
+    original: std::fs::File,
+    expected: &str,
+    bytes: &[u8],
+) -> Result<()> {
+    let original_identity = mcp_ownership::identity(&original)?;
+    let permissions = original.metadata()?.permissions();
+    // Windows cannot replace the destination while our original handle is open.
+    drop(original);
+    let unchanged = || -> Result<()> {
+        let (current, file) = target
+            .read_shared_with_file()?
+            .context("shared MCP registry disappeared")?;
+        if current != expected || mcp_ownership::identity(&file)? != original_identity {
+            anyhow::bail!(
+                "shared MCP registry changed during update: {}",
+                target.path.display()
+            );
+        }
+        Ok(())
+    };
+
+    #[cfg(unix)]
+    {
+        use ring::rand::{SecureRandom, SystemRandom};
+        use rustix::fs::{openat, renameat, unlinkat, AtFlags, Mode, OFlags};
+        let mut random = [0u8; 16];
+        SystemRandom::new()
+            .fill(&mut random)
+            .map_err(|_| anyhow::anyhow!("cannot create a temporary MCP registry"))?;
+        let name = format!(
+            ".lm-resizer-{}.tmp",
+            random
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        );
+        let flags =
+            OFlags::WRONLY | OFlags::CREATE | OFlags::EXCL | OFlags::NOFOLLOW | OFlags::CLOEXEC;
+        let mut file = std::fs::File::from(openat(
+            &target.dir,
+            name.as_str(),
+            flags,
+            Mode::from_bits_truncate(0o600),
+        )?);
+        let result = (|| -> Result<()> {
+            file.write_all(bytes)?;
+            file.set_permissions(permissions)?;
+            file.sync_all()?;
+            unchanged()?;
+            renameat(
+                &target.dir,
+                name.as_str(),
+                &target.dir,
+                target.name.as_os_str(),
+            )?;
+            Ok(())
+        })();
+        if result.is_err() {
+            let _ = unlinkat(&target.dir, name.as_str(), AtFlags::empty());
+        }
+        result
+    }
+    #[cfg(not(unix))]
+    {
+        let parent = target
+            .path
+            .parent()
+            .context("shared MCP registry has no parent")?;
+        let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
+        temporary.write_all(bytes)?;
+        temporary.as_file().set_permissions(permissions)?;
+        temporary.as_file().sync_all()?;
+        unchanged()?;
+        temporary.persist(&target.path)?;
+        Ok(())
     }
 }
 
@@ -10481,19 +10599,26 @@ fn uninstall_mcp(client: &str, scope: &str, project_dir: Option<PathBuf>) -> Res
 
 fn uninstall_json_mcp(scope: &str, client: ClientConfig, project_dir: &Path) -> Result<()> {
     let config_path = client.path(scope, project_dir)?;
+    let shared = matches!(client, ClientConfig::Claude) && scope == "global";
     let Some(target) =
         SecureConfigTarget::open(&config_path, false, !matches!(client, ClientConfig::Claude))?
     else {
         return Ok(());
     };
-    let Some((content, file)) = target.read_with_file()? else {
+    let Some((content, file)) = (if shared {
+        target.read_shared_with_file()?
+    } else {
+        target.read_with_file()?
+    }) else {
         return Ok(());
     };
-    let owned = matches!(client, ClientConfig::Claude)
+    let owned = !shared
+        && matches!(client, ClientConfig::Claude)
         && mcp_ownership_matches(&config_path, &content, &file);
     let mut config: Value = serde_json::from_str(&content)
         .with_context(|| format!("invalid JSON in {}", config_path.display()))?;
     let root_key = client.root_key();
+    validate_mcp_json(&config, root_key, &config_path)?;
     let removed = config
         .get_mut(root_key)
         .and_then(Value::as_object_mut)
@@ -10540,8 +10665,13 @@ fn uninstall_json_mcp(scope: &str, client: ClientConfig, project_dir: &Path) -> 
             config_path.display()
         );
     }
-    target.write(serde_json::to_string_pretty(&config)?.as_bytes())?;
-    if matches!(client, ClientConfig::Claude) {
+    let updated = serde_json::to_string_pretty(&config)?;
+    if shared {
+        write_shared_mcp_atomic(&target, file, &content, updated.as_bytes())?;
+    } else {
+        target.write(updated.as_bytes())?;
+    }
+    if !shared && matches!(client, ClientConfig::Claude) {
         mcp_forget_ownership(&config_path);
     }
     println!(
@@ -10589,7 +10719,13 @@ impl ClientConfig {
     fn path(self, scope: &str, project_dir: &Path) -> Result<PathBuf> {
         match (self, scope) {
             (Self::Claude, "project") => Ok(project_dir.join(".mcp.json")),
-            (Self::Claude, "global") => Ok(home_dir()?.join(".mcp.json")),
+            (Self::Claude, "global") => {
+                let base = std::env::var_os("CLAUDE_CONFIG_DIR")
+                    .filter(|value| !value.is_empty())
+                    .map(PathBuf::from)
+                    .map_or_else(home_dir, Ok)?;
+                Ok(base.join(".claude.json"))
+            }
             (Self::Cursor, "project") => Ok(project_dir.join(".cursor").join("mcp.json")),
             (Self::Cursor, "global") => Ok(home_dir()?.join(".cursor").join("mcp.json")),
             (Self::VsCode, "project") => Ok(project_dir.join(".vscode").join("mcp.json")),
@@ -10735,6 +10871,25 @@ fn mcp_remove_verified(target: &SecureConfigTarget, expected: &str) -> Result<()
     );
 }
 
+fn validate_mcp_json(config: &Value, root_key: &str, path: &Path) -> Result<()> {
+    let root = config.as_object().with_context(|| {
+        format!(
+            "invalid MCP config at {}: expected a JSON object",
+            path.display()
+        )
+    })?;
+    if root
+        .get(root_key)
+        .is_some_and(|value| !value.is_null() && !value.is_object())
+    {
+        anyhow::bail!(
+            "invalid MCP config at {}: {root_key} must be an object or null",
+            path.display()
+        );
+    }
+    Ok(())
+}
+
 fn install_json_mcp(
     scope: &str,
     exe_path: &str,
@@ -10743,11 +10898,17 @@ fn install_json_mcp(
     project_dir: &Path,
 ) -> Result<()> {
     let config_path = client.path(scope, project_dir)?;
+    let shared = matches!(client, ClientConfig::Claude) && scope == "global";
     let target =
         SecureConfigTarget::open(&config_path, true, !matches!(client, ClientConfig::Claude))?
             .expect("created parent");
-    let original = target.read_with_file()?;
-    let owned = matches!(client, ClientConfig::Claude)
+    let original = if shared {
+        target.read_shared_with_file()?
+    } else {
+        target.read_with_file()?
+    };
+    let owned = !shared
+        && matches!(client, ClientConfig::Claude)
         && original
             .as_ref()
             .is_some_and(|(content, file)| mcp_ownership_matches(&config_path, content, file));
@@ -10756,7 +10917,8 @@ fn install_json_mcp(
         None => json!({}),
     };
     let root_key = client.root_key();
-    if config.get(root_key).is_none() {
+    validate_mcp_json(&config, root_key, &config_path)?;
+    if config.get(root_key).is_none_or(Value::is_null) {
         config[root_key] = json!({});
     }
     let mut server = json!({
@@ -10768,28 +10930,29 @@ fn install_json_mcp(
     }
     config[root_key]["lm-resizer"] = server;
     let content = serde_json::to_string_pretty(&config)?;
-    if original.is_none() {
-        // Exclusive creation is the only basis for claiming ownership: if a
-        // file appeared after the read, leave it untouched and report failure.
-        let file = target.create_new(content.as_bytes())?;
-        if matches!(client, ClientConfig::Claude)
-            && mcp_record_ownership(&target, &content, &file).is_err()
-        {
-            eprintln!(
-                "lm-resizer: ownership could not be recorded; uninstall will preserve {}",
-                config_path.display()
-            );
+    match original {
+        None => {
+            // Exclusive creation is the only basis for claiming ownership: if a
+            // file appeared after the read, leave it untouched and report failure.
+            let file = target.create_new(content.as_bytes())?;
+            if !shared
+                && matches!(client, ClientConfig::Claude)
+                && mcp_record_ownership(&target, &content, &file).is_err()
+            {
+                eprintln!(
+                    "lm-resizer: ownership could not be recorded; uninstall will preserve {}",
+                    config_path.display()
+                );
+            }
         }
-    } else {
-        target.write(content.as_bytes())?;
-        if matches!(client, ClientConfig::Claude) {
-            if owned {
-                if let Some((_, file)) = &original {
-                    if mcp_record_ownership(&target, &content, file).is_err() {
-                        mcp_forget_ownership(&config_path);
-                    }
-                }
-            } else {
+        Some((previous, file)) if shared => {
+            write_shared_mcp_atomic(&target, file, &previous, content.as_bytes())?;
+        }
+        Some((_, file)) => {
+            target.write(content.as_bytes())?;
+            if matches!(client, ClientConfig::Claude)
+                && (!owned || mcp_record_ownership(&target, &content, &file).is_err())
+            {
                 mcp_forget_ownership(&config_path);
             }
         }
@@ -13057,6 +13220,23 @@ impl axum::response::IntoResponse for HttpError {
 mod tests {
     use super::*;
     use lm_resizer_core::ccr::InMemoryCcrStore;
+
+    #[test]
+    fn shared_mcp_update_refuses_a_registry_changed_after_reading() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".claude.json");
+        std::fs::write(&path, "original").unwrap();
+        let target = SecureConfigTarget::open(&path, false, false)
+            .unwrap()
+            .unwrap();
+        let (original, file) = target.read_shared_with_file().unwrap().unwrap();
+        std::fs::write(&path, "other application changed this").unwrap();
+        assert!(write_shared_mcp_atomic(&target, file, &original, b"ours").is_err());
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "other application changed this"
+        );
+    }
 
     fn test_proxy_state(
         upstream: String,
