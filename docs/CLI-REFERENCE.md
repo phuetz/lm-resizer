@@ -76,7 +76,7 @@ Toutes les commandes de premier niveau, puis les sous-commandes de `tee`.
 | `serve` | Run a small HTTP API |
 | `wrap` | Start the local proxy, then launch an agent through it |
 | `tee list` | List raw output recovery files |
-| `tee read` | Print one raw output recovery file by filename or path |
+| `tee read` | Print a raw output archive or select lines by range or regex |
 | `tee purge` | Delete raw output recovery files |
 
 Détail des commandes qui n'ont pas d'autre page de documentation :
@@ -195,6 +195,9 @@ Ces options existent sur plusieurs commandes ; le script de contrôle exige que 
 | `--client` | `init-native-hooks`, `hook`, `install-hooks`, `uninstall-hooks` | Agent visé : `codex`, `claude`, `gemini`, `copilot`, `cursor` ou `all` (défaut `all`). `uninstall-hooks --client all` retire les configurations natives des cinq clients. Pour `install` et `uninstall` (serveur MCP) : `claude`, `codex`, `cursor`, `vscode` ou `all`, avec `--scope project|global` (Codex toujours global) ; `uninstall --scope all` retire les deux portées. `uninstall-hooks` reconnaît un fichier généré pour le binaire courant ou pour le chemin de binaire écrit dans le fichier. `install-hooks` n'accepte que `codex`, `claude` et `all` ; pour `gemini`, `copilot` et `cursor`, utiliser `init-native-hooks`. |
 | `--project-dir` | `install-hooks`, `uninstall-hooks`, `install`, `uninstall` | Dossier du projet (où lire ou écrire `AGENTS.md` / `CLAUDE.md` ou la configuration). |
 | `--force` | `install-hooks` | Écrase les fichiers générés existants. |
+| `--lines A:B` ou `--lignes A:B` | `tee read` | Plage inclusive en commençant à 1. |
+| `--pattern REGEX` ou `--motif REGEX` | `tee read` | Sélection par expression régulière appliquée à chaque ligne. |
+| `--context N` ou `--contexte N` | `tee read` | Jusqu’à N lignes de chaque côté des correspondances de `--pattern`. |
 
 ## Garde de diagnostic
 

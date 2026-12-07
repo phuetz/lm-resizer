@@ -1,5 +1,7 @@
+use std::collections::VecDeque;
 use std::io::{self, BufRead, Read, Write};
 use std::net::SocketAddr;
+use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::Arc;
@@ -925,10 +927,28 @@ enum TeeCommand {
         #[arg(long)]
         json: bool,
     },
-    /// Print one raw output recovery file by filename or path.
+    /// Print a raw output archive or select lines by range or regex.
+    ///
+    /// Returns 0 on success, 1 for a read error, out-of-bounds range or no
+    /// matching line, and 2 for invalid arguments.
     Read {
-        /// Tee file name or path.
+        /// Tee identifier, file name or path inside the archive directory.
         file: String,
+        /// Inclusive line range (1 <= A <= B).
+        #[arg(long, visible_alias = "lignes", value_name = "A:B", value_parser = parse_tee_range, conflicts_with = "pattern")]
+        lines: Option<RangeInclusive<usize>>,
+        /// Regex applied to each line, excluding its LF or CRLF ending.
+        #[arg(long, visible_alias = "motif", value_name = "REGEX", value_parser = regex::bytes::Regex::new)]
+        pattern: Option<regex::bytes::Regex>,
+        /// Lines before and after each match, without duplicates.
+        #[arg(
+            long,
+            visible_alias = "contexte",
+            value_name = "N",
+            default_value_t = 0,
+            requires = "pattern"
+        )]
+        context: usize,
     },
     /// Delete raw output recovery files.
     Purge {
@@ -6636,9 +6656,18 @@ fn run_tee_command(command: TeeCommand) -> Result<()> {
                 }
             }
         }
-        TeeCommand::Read { file } => {
+        TeeCommand::Read {
+            file,
+            lines,
+            pattern,
+            context,
+        } => {
             let path = resolve_tee_file(&file)?;
-            std::io::stdout().write_all(&std::fs::read(path)?)?;
+            match (lines, pattern) {
+                (Some(range), _) => write_tee_range(&path, range)?,
+                (_, Some(regex)) => write_tee_matches(&path, &regex, context)?,
+                (None, None) => io::stdout().write_all(&std::fs::read(path)?)?,
+            }
         }
         TeeCommand::Purge { all, file, json } => {
             let report = purge_tee_files(all, file.as_deref())?;
@@ -6649,6 +6678,75 @@ fn run_tee_command(command: TeeCommand) -> Result<()> {
             }
         }
     }
+    Ok(())
+}
+
+fn parse_tee_range(value: &str) -> std::result::Result<RangeInclusive<usize>, &'static str> {
+    let invalid = "expected an inclusive line range A:B with 1 <= A <= B";
+    let (first, last) = value.split_once(':').ok_or(invalid)?;
+    let first = first.parse().map_err(|_| invalid)?;
+    let last = last.parse().map_err(|_| invalid)?;
+    if first == 0 || first > last {
+        return Err(invalid);
+    }
+    Ok(first..=last)
+}
+
+fn write_tee_range(path: &Path, range: RangeInclusive<usize>) -> Result<()> {
+    let mut archive = io::BufReader::new(std::fs::File::open(path)?);
+    let (first, last) = range.into_inner();
+    let mut selected = Vec::new();
+    for line in 1..=last {
+        let bytes = if line < first {
+            archive.skip_until(b'\n')?
+        } else {
+            archive.read_until(b'\n', &mut selected)?
+        };
+        if bytes == 0 {
+            anyhow::bail!(
+                "line range {first}:{last} is out of bounds: archive has {} lines",
+                line - 1
+            );
+        }
+    }
+    io::stdout().write_all(&selected)?;
+    Ok(())
+}
+
+fn write_tee_matches(path: &Path, pattern: &regex::bytes::Regex, context: usize) -> Result<()> {
+    let mut archive = io::BufReader::new(std::fs::File::open(path)?);
+    let mut output = io::BufWriter::new(io::stdout().lock());
+    let mut before = VecDeque::<Vec<u8>>::new();
+    let mut after = 0;
+    let mut matched = false;
+    let mut line = Vec::new();
+    while archive.read_until(b'\n', &mut line)? != 0 {
+        let text = line
+            .strip_suffix(b"\n")
+            .map(|text| text.strip_suffix(b"\r").unwrap_or(text))
+            .unwrap_or(&line);
+        if pattern.is_match(text) {
+            for previous in before.drain(..) {
+                output.write_all(&previous)?;
+            }
+            output.write_all(&line)?;
+            after = context;
+            matched = true;
+        } else if after > 0 {
+            output.write_all(&line)?;
+            after -= 1;
+        } else if context > 0 {
+            if before.len() == context {
+                before.pop_front();
+            }
+            before.push_back(std::mem::take(&mut line));
+        }
+        line.clear();
+    }
+    if !matched {
+        anyhow::bail!("no lines matched pattern {:?}", pattern.as_str());
+    }
+    output.flush()?;
     Ok(())
 }
 
