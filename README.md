@@ -89,6 +89,15 @@ On Windows, the first command is `lm-resizer exec -- cmd.exe /d /c echo hello`. 
 
 Read an identifier from the output, the JSON `tee_hint`, or `tee list`, then run `lm-resizer tee read <id>`. A JSON hint looks like `[raw: 5891b5b522d5]`; archives use `.log`. `lm-resizer --version` reports `lm-resizer 0.2.8`.
 
+~~~bash
+lm-resizer tee read <id> --lines 120:140
+lm-resizer tee read <id> --pattern '^error:' --context 2
+~~~
+
+`--lines` (`--lignes`) selects an inclusive range, with lines numbered from 1. `--pattern` (`--motif`) applies a Rust regex to each line's content before its line ending. Use one selector per read. `--context` (`--contexte`) adds up to N lines on each side of a match. Overlapping context appears once, in archive order. Both selectors preserve the selected bytes and line endings.
+
+The exit code is **0** on success, **1** for a read error, out-of-bounds range or no match, and **2** for invalid arguments.
+
 Default capture uses a shared pipe. Separate-stream modes (`--stream`, `--raw-on-failure`) preserve each stream's bytes and order but cannot guarantee chronology between streams. For a short failure, the displayed body stays raw and the process exit code remains unchanged. JSON carries provenance in `streams`; streaming mode does not repeat output already displayed. The archive contains only producer bytes.
 
 `exec` archives output until EOF, without a 10 MiB cap. With separate streams, blocks are archived in drainage order: a block can land in the middle of a long line from the other stream. The view may add a `[stderr]` boundary and an ordering annotation; these additions are absent from tee. The `streams.layout` field describes text before filtering, which may differ from the final view.
