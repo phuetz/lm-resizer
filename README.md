@@ -92,9 +92,10 @@ Read an identifier from the output, the JSON `tee_hint`, or `tee list`, then run
 ~~~bash
 lm-resizer tee read <id> --lines 120:140
 lm-resizer tee read <id> --pattern '^error:' --context 2
+lm-resizer tee read <id> --pattern '-->'
 ~~~
 
-`--lines` (`--lignes`) selects an inclusive range, with lines numbered from 1. `--pattern` (`--motif`) applies a Rust regex to each line's content before its line ending. Use one selector per read. `--context` (`--contexte`) adds up to N lines on each side of a match. Overlapping context appears once, in archive order. Both selectors preserve the selected bytes and line endings.
+`--lines` (`--lignes`) selects an inclusive range, with lines numbered from 1. `--pattern` (`--motif`) applies a Rust regex to each line's content before its line ending. Use one selector per read. With `--pattern`, `--context` (`--contexte`) adds up to N lines on each side of a match. Overlapping context appears once, in archive order. Both selectors preserve the selected bytes and line endings.
 
 The exit code is **0** on success, **1** for a read error, out-of-bounds range or no match, and **2** for invalid arguments.
 

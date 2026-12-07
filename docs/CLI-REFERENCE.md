@@ -196,8 +196,8 @@ Ces options existent sur plusieurs commandes ; le script de contrôle exige que 
 | `--project-dir` | `install-hooks`, `uninstall-hooks`, `install`, `uninstall` | Dossier du projet (où lire ou écrire `AGENTS.md` / `CLAUDE.md` ou la configuration). |
 | `--force` | `install-hooks` | Écrase les fichiers générés existants. |
 | `--lines A:B` ou `--lignes A:B` | `tee read` | Plage inclusive en commençant à 1. |
-| `--pattern REGEX` ou `--motif REGEX` | `tee read` | Sélection par expression régulière appliquée à chaque ligne. |
-| `--context N` ou `--contexte N` | `tee read` | Jusqu’à N lignes de chaque côté des correspondances de `--pattern`. |
+| `--pattern REGEX` ou `--motif REGEX` | `tee read` | Expression régulière appliquée à chaque ligne. Accepte un motif commençant par un tiret, par exemple `--pattern '-->'`. |
+| `--context N` ou `--contexte N` | `tee read` | Option de `--pattern`. Ajoute jusqu’à N lignes de chaque côté des correspondances. |
 
 ## Garde de diagnostic
 

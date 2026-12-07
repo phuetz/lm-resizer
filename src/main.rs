@@ -937,16 +937,23 @@ enum TeeCommand {
         /// Inclusive line range (1 <= A <= B).
         #[arg(long, visible_alias = "lignes", value_name = "A:B", value_parser = parse_tee_range, conflicts_with = "pattern")]
         lines: Option<RangeInclusive<usize>>,
-        /// Regex applied to each line, excluding its LF or CRLF ending.
-        #[arg(long, visible_alias = "motif", value_name = "REGEX", value_parser = regex::bytes::Regex::new)]
+        /// Regex applied to each line before its LF or CRLF ending. Accepts a leading hyphen.
+        #[arg(
+            long,
+            visible_alias = "motif",
+            value_name = "REGEX",
+            value_parser = regex::bytes::Regex::new,
+            allow_hyphen_values = true
+        )]
         pattern: Option<regex::bytes::Regex>,
-        /// Lines before and after each match, without duplicates.
+        /// Lines to include on each side of a regex match. Requires --pattern.
         #[arg(
             long,
             visible_alias = "contexte",
             value_name = "N",
             default_value_t = 0,
-            requires = "pattern"
+            requires = "pattern",
+            conflicts_with = "lines"
         )]
         context: usize,
     },

@@ -66,6 +66,48 @@ fn tee_regex_keeps_line_endings_and_merges_context() {
 }
 
 #[test]
+fn tee_context_excludes_distant_lines() {
+    let state = tee_state(
+        b"omit start\nbefore\nmatch one\nshared\nmatch two\nafter\nomit middle\nleading\nmatch three\ntrailing\nomit end\n",
+    );
+
+    assert_output(
+        tee_read(state.path(), &["--pattern", "^match ", "--context", "1"]),
+        b"before\nmatch one\nshared\nmatch two\nafter\nleading\nmatch three\ntrailing\n",
+    );
+}
+
+#[test]
+fn tee_context_conflicts_with_a_line_range() {
+    let state = tee_state(b"first\nsecond\n");
+
+    for args in [
+        ["--lines", "1:1", "--context", "1"],
+        ["--lignes", "1:1", "--contexte", "0"],
+    ] {
+        assert_error(tee_read(state.path(), &args), 2, "cannot be used with");
+    }
+}
+
+#[test]
+fn tee_regex_accepts_leading_hyphens() {
+    let state = tee_state(b"summary\n  --> src/main.rs:1:1\n---- nom_du_test\n-> note\n");
+
+    assert_output(
+        tee_read(state.path(), &["--pattern", "-->"]),
+        b"  --> src/main.rs:1:1\n",
+    );
+    assert_output(
+        tee_read(state.path(), &["--motif", "---- nom_du_test"]),
+        b"---- nom_du_test\n",
+    );
+    assert_output(
+        tee_read(state.path(), &["--pattern", "-> note"]),
+        b"-> note\n",
+    );
+}
+
+#[test]
 fn tee_selection_rejects_bad_arguments_and_reports_empty_results() {
     let state = tee_state(b"first\nsecond\n");
 

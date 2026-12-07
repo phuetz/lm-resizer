@@ -94,9 +94,10 @@ Prenez un identifiant dans la sortie, dans le champ JSON `tee_hint` ou dans `tee
 ~~~bash
 lm-resizer tee read <id> --lines 120:140
 lm-resizer tee read <id> --pattern '^error:' --context 2
+lm-resizer tee read <id> --pattern '-->'
 ~~~
 
-`--lines` (`--lignes`) sélectionne une plage inclusive, numérotée à partir de la ligne 1. `--pattern` (`--motif`) applique une expression régulière Rust au contenu de chaque ligne, avant le saut de ligne. Utilisez un seul sélecteur par lecture. `--context` (`--contexte`) ajoute jusqu’à N lignes de part et d’autre d’une correspondance. Les chevauchements apparaissent une seule fois, dans l’ordre de l’archive. Les deux sélecteurs préservent les octets sélectionnés et leurs fins de ligne.
+`--lines` (`--lignes`) sélectionne une plage inclusive, numérotée à partir de la ligne 1. `--pattern` (`--motif`) applique une expression régulière Rust au contenu de chaque ligne, avant le saut de ligne. Utilisez un seul sélecteur par lecture. Avec `--pattern`, `--context` (`--contexte`) ajoute jusqu’à N lignes de part et d’autre d’une correspondance. Les chevauchements apparaissent une seule fois, dans l’ordre de l’archive. Les deux sélecteurs préservent les octets sélectionnés et leurs fins de ligne.
 
 Le code de sortie est **0** en cas de succès, **1** si la lecture échoue, si la plage dépasse l’archive ou si le motif ne trouve aucune ligne, et **2** si les arguments sont invalides.
 
