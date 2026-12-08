@@ -377,7 +377,8 @@ fn wrapper_env_stats_and_routing() {
 #[test]
 fn wrapper_combinations_route_and_stats() {
     let npm_raw = npm_install_raw();
-    let test_raw = "running 3 tests\ntest a ... ok\ntest b ... ok\ntest result: ok. 3 passed; 0 failed\n";
+    let test_raw =
+        "running 3 tests\ntest a ... ok\ntest b ... ok\ntest result: ok. 3 passed; 0 failed\n";
     let build_raw = format!(
         "{}    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.23s\n",
         "   Compiling crate_a v0.1.0\n".repeat(25)
@@ -446,12 +447,7 @@ fn wrapper_combinations_route_and_stats() {
     // 5. Enveloppe valide devant une enveloppe illisible : tout reste prudent (lossless:generic)
     {
         let state = tempfile::tempdir().unwrap();
-        let report = tool_output_json(
-            state.path(),
-            "nice -n 10 env -S 'npm install'",
-            &npm_raw,
-            0,
-        );
+        let report = tool_output_json(state.path(), "nice -n 10 env -S 'npm install'", &npm_raw, 0);
         assert_eq!(report["filter"].as_str(), Some("lossless:generic"));
         assert_eq!(report["output"].as_str(), Some(npm_raw.as_str()));
     }
@@ -499,6 +495,8 @@ fn wrapper_rewrite_shell_and_pretooluse_hook_respect_inner_command() {
         "env A=1 nice -n 10 npm install",
         "stdbuf -oL rg pattern src",
         "ionice -c 3 nice -n 10 docker ps",
+        "setsid -w cargo build",
+        "nice -n 10 setsid --wait cargo build",
     ] {
         let rw = rewrite_shell(state.path(), cmd);
         assert_eq!(
@@ -541,8 +539,12 @@ fn wrapper_rewrite_shell_and_pretooluse_hook_respect_inner_command() {
         // Anti-récursion
         "nice -n 10 lm-resizer exec -- git status",
         "timeout 60 lm-resizer exec -- cargo build",
-        // Fork arrière-plan
+        // Fork arrière-plan et `setsid` sans `-w`/`--wait` (perdrait le code d'échec hors terminal)
+        "setsid cargo build",
+        "setsid -c cargo build",
+        "setsid -- cargo build",
         "setsid -f cargo build",
+        "nice -n 10 setsid cargo build",
         // `head` enveloppé : ne pas perdre l'enveloppe en passant par `lm-resizer read`
         "nice -n 10 head -n 5 Cargo.toml",
         "env -C src head -n 5 main.rs",
@@ -688,4 +690,215 @@ fn wrapper_excluded_output_adders_stay_lossless_generic() {
             "by_command inattendu pour `{cmd}` : {stats}"
         );
     }
+}
+
+#[cfg(target_os = "linux")]
+fn write_failing_fake_cargo(dir: &Path) {
+    let fake_cargo = dir.join("cargo");
+    std::fs::write(
+        &fake_cargo,
+        "#!/bin/sh\n\
+         for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do echo \"   Compiling demo v0.1.$i\"; done\n\
+         sleep 0.05\n\
+         echo 'error[E0308]: mismatched types' >&2\n\
+         exit 101\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&fake_cargo, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[cfg(target_os = "linux")]
+fn run_pretooluse_chain_detached(
+    state: &Path,
+    fake_bin: &Path,
+    command: &str,
+) -> (Option<String>, Output) {
+    let hooked = pretooluse_hook(state, command);
+    let effective = hooked.as_deref().unwrap_or(command);
+    let path = format!(
+        "{}:{}",
+        fake_bin.display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    // `setsid -f -w` détache de `/dev/tty` (cas d'un agent sans terminal de contrôle,
+    // même si `cargo test` est lancé depuis un terminal) et propage le code de sortie
+    // du `bash` parent, lequel reste parent (pas d'optimisation `exec`) grâce à `; c=$?; exit $c`.
+    let out = Command::new("setsid")
+        .args([
+            "-f",
+            "-w",
+            "bash",
+            "-c",
+            &format!("{effective}; c=$?; exit $c"),
+        ])
+        .env("PATH", path)
+        .env("LM_RESIZER_STATE_DIR", state)
+        .env_remove("LM_RESIZER_STORE")
+        .env("LM_RESIZER_TRACKING", "1")
+        .env("LM_RESIZER_TEE", "1")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .output()
+        .unwrap();
+    (hooked, out)
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn wrapper_setsid_hook_chain_preserves_failure_exit_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake_bin = dir.path().join("bin");
+    std::fs::create_dir_all(&fake_bin).unwrap();
+    write_failing_fake_cargo(&fake_bin);
+
+    for (cmd, expected_code) in [("setsid cargo build", 101), ("setsid -c cargo build", 1)] {
+        let state = tempfile::tempdir().unwrap();
+        let (hooked, out) = run_pretooluse_chain_detached(state.path(), &fake_bin, cmd);
+        assert_eq!(
+            out.status.code(),
+            Some(expected_code),
+            "la chaîne crochet -> exécution a perdu le code d'échec pour `{cmd}` (réécrit={hooked:?}) ; stdout={} stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr),
+        );
+        assert!(
+            hooked.is_none(),
+            "PreToolUse ne doit pas réécrire `{cmd}` sans `-w`/`--wait` : {hooked:?}"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn wrapper_nice_setsid_hook_chain_preserves_failure_exit_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake_bin = dir.path().join("bin");
+    std::fs::create_dir_all(&fake_bin).unwrap();
+    write_failing_fake_cargo(&fake_bin);
+
+    let cmd = "nice -n 10 setsid cargo build";
+    let state = tempfile::tempdir().unwrap();
+    let (hooked, out) = run_pretooluse_chain_detached(state.path(), &fake_bin, cmd);
+    assert_eq!(
+        out.status.code(),
+        Some(101),
+        "la chaîne crochet -> exécution a perdu le code d'échec pour `{cmd}` (réécrit={hooked:?}) ; stdout={} stderr={}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+    assert!(
+        hooked.is_none(),
+        "PreToolUse ne doit pas réécrire `{cmd}` sans `-w`/`--wait` : {hooked:?}"
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn wrapper_setsid_wait_hook_chain_rewrites_and_preserves_failure_exit_code() {
+    let dir = tempfile::tempdir().unwrap();
+    let fake_bin = dir.path().join("bin");
+    std::fs::create_dir_all(&fake_bin).unwrap();
+    write_failing_fake_cargo(&fake_bin);
+
+    for cmd in [
+        "setsid -w cargo build",
+        "nice -n 10 setsid --wait cargo build",
+    ] {
+        let state = tempfile::tempdir().unwrap();
+        let (hooked, out) = run_pretooluse_chain_detached(state.path(), &fake_bin, cmd);
+        assert!(
+            hooked
+                .as_deref()
+                .is_some_and(|s| s.ends_with(&format!(" exec -- {cmd}"))),
+            "PreToolUse devait réécrire `{cmd}` avec `-w`/`--wait`, obtenu : {hooked:?}"
+        );
+        assert_eq!(
+            out.status.code(),
+            Some(101),
+            "la chaîne crochet -> exécution devait conserver le code 101 pour `{cmd}` ; stdout={} stderr={}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr),
+        );
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            stdout.contains("error[E0308]: mismatched types"),
+            "diagnostic d'erreur perdu pour `{cmd}` :\n{stdout}"
+        );
+        let stats = stats_json(state.path());
+        assert_eq!(
+            by_command_names(&stats),
+            vec!["cargo build".to_string()],
+            "by_command inattendu pour `{cmd}` : {stats}"
+        );
+        assert_eq!(
+            by_filter_names(&stats),
+            vec!["native:cargo-build".to_string()],
+            "by_filter inattendu pour `{cmd}` : {stats}"
+        );
+    }
+
+    // Cohérence de la sous-commande `rewrite --json` : `setsid` sans `-w` refusé, `-w` accepté.
+    let state_rw = tempfile::tempdir().unwrap();
+    for (args, expected_supported) in [
+        (
+            &["rewrite", "--json", "setsid", "cargo", "build"][..],
+            false,
+        ),
+        (
+            &[
+                "rewrite", "--json", "nice", "-n", "10", "setsid", "cargo", "build",
+            ][..],
+            false,
+        ),
+        (
+            &["rewrite", "--json", "setsid", "-w", "cargo", "build"][..],
+            true,
+        ),
+    ] {
+        let out = cli(state_rw.path(), args);
+        assert!(out.status.success());
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            report["supported"].as_bool(),
+            Some(expected_supported),
+            "rewrite --json inattendu pour {args:?} : {report}"
+        );
+    }
+}
+
+#[test]
+fn stats_reclassifies_legacy_wrapped_exec_history_on_read() {
+    let state = tempfile::tempdir().unwrap();
+    let legacy_history = [
+        json!({
+            "command": "nice -n 10 find src",
+            "filter": "lossless:generic",
+            "original_bytes": 1000,
+            "compressed_bytes": 1000,
+            "bytes_saved": 0
+        }),
+        json!({
+            "command": "env A=1 git status",
+            "filter": "lossless:generic",
+            "original_bytes": 200,
+            "compressed_bytes": 200,
+            "bytes_saved": 0
+        }),
+    ]
+    .iter()
+    .map(Value::to_string)
+    .collect::<Vec<_>>()
+    .join("\n")
+        + "\n";
+    std::fs::write(state.path().join("exec-history.jsonl"), legacy_history).unwrap();
+
+    let stats = stats_json(state.path());
+    let mut names = by_command_names(&stats);
+    names.sort_unstable();
+    assert_eq!(
+        names,
+        vec!["find src".to_string(), "git status".to_string()],
+        "les entrées historiques existantes doivent être reclassées à la lecture : {stats}"
+    );
 }
