@@ -220,10 +220,7 @@ pub fn summarize_history(content: &str) -> Value {
         }
         totals.add_record(&record);
         let filter = record["filter"].as_str().unwrap_or("unknown").to_string();
-        let command = record["command"]
-            .as_str()
-            .map(command_bucket_key)
-            .unwrap_or_else(|| "unknown".to_string());
+        let command = command_bucket_key(&record);
         by_filter.entry(filter).or_default().add_record(&record);
         by_command.entry(command).or_default().add_record(&record);
     }
@@ -236,9 +233,24 @@ pub fn summarize_history(content: &str) -> Value {
 
 /// Clé de regroupement `by_command` : deux premiers mots de la commande intérieure
 /// après retrait conservateur des enveloppes d'exécution (`nice`, `timeout`, `env`…).
-fn command_bucket_key(raw_command: &str) -> String {
-    let tokens: Vec<&str> = raw_command.split_whitespace().collect();
+fn command_bucket_key(record: &Value) -> String {
+    let tokens = record["command_argv"]
+        .as_array()
+        .and_then(|args| args.iter().map(Value::as_str).collect::<Option<Vec<_>>>())
+        .filter(|args| !args.is_empty())
+        .unwrap_or_else(|| {
+            record["command"]
+                .as_str()
+                .unwrap_or("unknown")
+                .split_whitespace()
+                .collect()
+        });
     let inner = crate::exec_wrappers::unwrap(&tokens).inner();
+    if let Some(subcommand) =
+        crate::command_views::git_subcommand(inner).and_then(|args| args.first())
+    {
+        return format!("{} {subcommand}", inner[0]);
+    }
     inner.iter().take(2).copied().collect::<Vec<_>>().join(" ")
 }
 

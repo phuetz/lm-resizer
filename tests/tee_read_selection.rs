@@ -10,9 +10,14 @@ fn tee_state(contents: &[u8]) -> tempfile::TempDir {
     state
 }
 
+fn tee_cli(state: &Path) -> Command {
+    let mut cli = Command::new(env!("CARGO_BIN_EXE_lm-resizer"));
+    cli.env("LM_RESIZER_STATE_DIR", state);
+    cli
+}
+
 fn tee_read(state: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
-        .env("LM_RESIZER_STATE_DIR", state)
+    tee_cli(state)
         .args(["tee", "read", "c003fixture"])
         .args(args)
         .output()
@@ -136,5 +141,45 @@ fn tee_selection_rejects_bad_arguments_and_reports_empty_results() {
         tee_read(state.path(), &["--lines", "1:1", "--pattern", "first"]),
         2,
         "cannot be used with",
+    );
+}
+
+#[test]
+fn successful_tee_reads_count_the_bytes_delivered() {
+    let contents = b"before\r\nmatch one\nshared\nmatch two\nafter\nunused";
+    let state = tee_state(contents).keep();
+
+    let full = tee_cli(&state)
+        .args(["tee", "read", "c003fixture.log"])
+        .output()
+        .unwrap();
+    assert_output(full, contents);
+    assert_output(tee_read(&state, &["--lines", "1:1"]), b"before\r\n");
+    let matched = b"before\r\nmatch one\nshared\nmatch two\nafter\n";
+    assert_output(
+        tee_read(&state, &["--pattern", "^match", "--context", "1"]),
+        matched,
+    );
+    assert_error(
+        tee_read(&state, &["--pattern", "^absent$"]),
+        1,
+        "no lines matched",
+    );
+
+    let stats = tee_cli(&state).args(["stats", "--json"]).output().unwrap();
+    assert!(stats.status.success(), "{stats:?}");
+    let report: serde_json::Value = serde_json::from_slice(&stats.stdout).unwrap();
+    let feedback = &report["retrieval_feedback"];
+    let bytes = contents.len() + b"before\r\n".len() + matched.len();
+    assert_eq!(
+        feedback,
+        &serde_json::json!({
+            "retrievals": 3,
+            "bytes": bytes,
+            "unique_hashes": 1,
+            "duplicate_retrievals": 2,
+            "by_source": [{"source": "tee", "retrievals": 3, "bytes": bytes}],
+        }),
+        "successful tee reads must count only delivered bytes, under their canonical archive ID"
     );
 }

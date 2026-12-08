@@ -160,10 +160,14 @@ impl DurableTee {
     }
 }
 
+pub fn should_create_process_group() -> bool {
+    platform::should_create_process_group()
+}
+
 /// Configure a producer before spawn so its descendants share a process
 /// group that can be interrupted without signalling unrelated processes.
-pub fn configure_process_group(command: &mut Command) -> bool {
-    platform::configure_process_group(command)
+pub fn configure_process_group(command: &mut Command) {
+    platform::configure_process_group(command);
 }
 
 /// Install the relay before spawning the producer, closing the race where an
@@ -226,21 +230,21 @@ mod platform {
         _lock: MutexGuard<'static, ()>,
     }
 
-    pub fn configure_process_group(command: &mut Command) -> bool {
+    pub fn should_create_process_group() -> bool {
         // A new group would be behind the controlling terminal: reading
         // inherited stdin, or /dev/tty as sudo, ssh and password prompts do
         // even when stdin is a pipe, would stop the producer with SIGTTIN.
         // Keep Unix terminal and job-control behavior in the caller's
         // foreground group whenever a controlling terminal exists. Opening
         // /dev/tty fails without one and cannot acquire one.
-        if std::io::stdin().is_terminal() || std::fs::File::open("/dev/tty").is_ok() {
-            return false;
-        }
+        !std::io::stdin().is_terminal() && std::fs::File::open("/dev/tty").is_err()
+    }
+
+    pub fn configure_process_group(command: &mut Command) {
         // Let Rust set the process group before command_capture's strict
         // execv callback. Neither execvp nor Apple's posix_spawnp is safe
         // here: both can interpret invalid images through /bin/sh.
         command.process_group(0);
-        true
     }
 
     pub fn install(grouped: bool) -> io::Result<Guard> {
@@ -348,9 +352,12 @@ mod platform {
         relay: Option<JoinHandle<()>>,
     }
 
-    pub fn configure_process_group(command: &mut Command) -> bool {
-        command.creation_flags(CREATE_NEW_PROCESS_GROUP);
+    pub fn should_create_process_group() -> bool {
         true
+    }
+
+    pub fn configure_process_group(command: &mut Command) {
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP);
     }
 
     pub fn install(_grouped: bool) -> io::Result<Guard> {
@@ -428,9 +435,10 @@ mod platform {
     use std::process::Command;
 
     pub struct Guard;
-    pub fn configure_process_group(_command: &mut Command) -> bool {
+    pub fn should_create_process_group() -> bool {
         false
     }
+    pub fn configure_process_group(_command: &mut Command) {}
     pub fn install(_grouped: bool) -> io::Result<Guard> {
         Ok(Guard)
     }

@@ -20,6 +20,8 @@
 //!   renvoient [`UnwrapOutcome::Excluded`] : elles ne sont jamais déballées et
 //!   restent en `lossless:generic` (sortie brute intégrale).
 
+use std::borrow::Cow;
+
 use crate::test_views::program_name;
 
 /// Résultat du retrait des enveloppes d'exécution en tête d'une commande.
@@ -57,10 +59,14 @@ pub struct UnwrapDetail<'a, S> {
     pub outcome: UnwrapOutcome<'a, S>,
     /// Noms des programmes d'enveloppe retirés dans l'ordre (ex. `["env", "nice", "timeout"]`).
     pub wrappers: Vec<&'a str>,
-    /// Vrai si une enveloppe retirée peut forker en arrière-plan sans attendre la fin du
-    /// programme intérieur (`setsid` sans `-w`/`--wait`, qui forke et rend `0` dès que
-    /// `lm-resizer exec` le place en chef de groupe hors terminal, ainsi que `setsid -f`).
-    pub forks_background: bool,
+    /// Positions des `setsid` qui peuvent forker sans attendre leur enfant.
+    background_setsid: Vec<usize>,
+}
+
+impl<S> UnwrapDetail<'_, S> {
+    pub fn forks_background(&self) -> bool {
+        !self.background_setsid.is_empty()
+    }
 }
 
 /// Enveloppes qui ajoutent leur propre sortie sur stdout/stderr sans préfixe
@@ -86,7 +92,7 @@ enum StepResult {
 pub fn inspect<S: AsRef<str>>(command: &[S]) -> UnwrapDetail<'_, S> {
     let mut rest = command;
     let mut wrappers = Vec::new();
-    let mut forks_background = false;
+    let mut background_setsid = Vec::new();
 
     while let Some(first) = rest.first() {
         let first_raw = first.as_ref();
@@ -100,21 +106,21 @@ pub fn inspect<S: AsRef<str>>(command: &[S]) -> UnwrapDetail<'_, S> {
                 return UnwrapDetail {
                     outcome,
                     wrappers,
-                    forks_background,
+                    background_setsid,
                 };
             }
             StepResult::Excluded => {
                 return UnwrapDetail {
                     outcome: UnwrapOutcome::Excluded(rest),
                     wrappers,
-                    forks_background,
+                    background_setsid,
                 };
             }
             StepResult::Unreadable => {
                 return UnwrapDetail {
                     outcome: UnwrapOutcome::Unreadable(command),
                     wrappers: Vec::new(),
-                    forks_background: false,
+                    background_setsid,
                 };
             }
             StepResult::Peeled {
@@ -125,11 +131,13 @@ pub fn inspect<S: AsRef<str>>(command: &[S]) -> UnwrapDetail<'_, S> {
                     return UnwrapDetail {
                         outcome: UnwrapOutcome::Unreadable(command),
                         wrappers: Vec::new(),
-                        forks_background: false,
+                        background_setsid,
                     };
                 }
                 wrappers.push(first_raw);
-                forks_background |= step_forks;
+                if step_forks {
+                    background_setsid.push(command.len() - rest.len());
+                }
                 rest = &rest[skip..];
             }
         }
@@ -138,8 +146,22 @@ pub fn inspect<S: AsRef<str>>(command: &[S]) -> UnwrapDetail<'_, S> {
     UnwrapDetail {
         outcome: UnwrapOutcome::Plain(command),
         wrappers,
-        forks_background,
+        background_setsid,
     }
+}
+
+/// A producer placed in a new group is initially its leader. `setsid` then
+/// forks, and must wait for its child to return the child's exit status.
+pub fn with_waiting_setsid(command: &[String]) -> Cow<'_, [String]> {
+    let detail = inspect(command);
+    if !detail.forks_background() {
+        return Cow::Borrowed(command);
+    }
+    let mut waiting = command.to_vec();
+    for pos in detail.background_setsid.into_iter().rev() {
+        waiting.insert(pos + 1, "-w".to_string());
+    }
+    Cow::Owned(waiting)
 }
 
 /// Raccourci lorsque seul le résultat d'enveloppe (`outcome`) est nécessaire.
@@ -707,11 +729,9 @@ fn peel_nohup<S: AsRef<str>>(command: &[S]) -> StepResult {
 
 /// `setsid [-c] [-f] [-w] [--] COMMAND [ARG]...`
 ///
-/// Sans `-w`/`--wait`, `setsid` forke et rend immédiatement `0` dès qu'il est chef de
-/// groupe de processus — ce que `lm-resizer exec` provoque hors terminal via
-/// `configure_process_group` (`process_group(0)`). Toute invocation sans `-w`/`--wait`
-/// marque donc `forks_background = true` pour empêcher la réécriture automatique par
-/// `rewrite`, `rewrite-shell` et les crochets `PreToolUse`.
+/// Sans `-w`/`--wait`, `setsid` peut forker et rendre immédiatement `0`.
+/// La réécriture automatique laisse alors la commande intacte. L'exécution
+/// explicite ajoute `-w` si elle crée un groupe de processus pour la capture.
 fn peel_setsid<S: AsRef<str>>(command: &[S]) -> StepResult {
     let mut idx = 1;
     let mut waits = false;
@@ -1207,19 +1227,21 @@ mod tests {
 
     #[test]
     fn detects_setsid_fork_flag() {
-        assert!(inspect(&["setsid", "cargo", "build"]).forks_background);
-        assert!(inspect(&["setsid", "-c", "cargo", "build"]).forks_background);
-        assert!(inspect(&["setsid", "--", "cargo", "build"]).forks_background);
-        assert!(inspect(&["setsid", "-f", "cargo", "build"]).forks_background);
-        assert!(inspect(&["nice", "-n", "10", "setsid", "cargo", "build"]).forks_background);
+        assert!(inspect(&["setsid", "cargo", "build"]).forks_background());
+        assert!(inspect(&["setsid", "-c", "cargo", "build"]).forks_background());
+        assert!(inspect(&["setsid", "--", "cargo", "build"]).forks_background());
+        assert!(inspect(&["setsid", "-f", "cargo", "build"]).forks_background());
+        assert!(inspect(&["nice", "-n", "10", "setsid", "cargo", "build"]).forks_background());
         assert!(
-            inspect(&["nice", "-n", "10", "setsid", "--fork", "cargo", "build"]).forks_background
+            inspect(&["nice", "-n", "10", "setsid", "--fork", "cargo", "build"]).forks_background()
         );
-        assert!(inspect(&["setsid", "-w", "setsid", "cargo", "build"]).forks_background);
-        assert!(!inspect(&["setsid", "-w", "cargo", "build"]).forks_background);
-        assert!(!inspect(&["setsid", "--wait", "cargo", "build"]).forks_background);
-        assert!(!inspect(&["setsid", "-fw", "cargo", "build"]).forks_background);
-        assert!(!inspect(&["nice", "-n", "10", "setsid", "-w", "cargo", "build"]).forks_background);
+        assert!(inspect(&["setsid", "-w", "setsid", "cargo", "build"]).forks_background());
+        assert!(!inspect(&["setsid", "-w", "cargo", "build"]).forks_background());
+        assert!(!inspect(&["setsid", "--wait", "cargo", "build"]).forks_background());
+        assert!(!inspect(&["setsid", "-fw", "cargo", "build"]).forks_background());
+        assert!(
+            !inspect(&["nice", "-n", "10", "setsid", "-w", "cargo", "build"]).forks_background()
+        );
     }
 
     #[test]

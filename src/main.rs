@@ -1098,12 +1098,14 @@ struct RewriteShellSegment {
 }
 
 #[derive(Debug, Serialize)]
-struct ExecHistoryRecord {
+struct ExecHistoryRecord<'a> {
     cwd: String,
     #[serde(flatten)]
     tokens: TokenCounts,
     timestamp_unix: u64,
     command: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    command_argv: Option<&'a [String]>,
     exit_code: i32,
     filter: String,
     original_bytes: usize,
@@ -1940,7 +1942,7 @@ async fn run(cli: Cli) -> Result<()> {
                 process_captured_output(&command, &raw, exit_code, false, "", store.as_ref())?;
             attach_report_recovery(&raw, &mut report)?;
             report.command = format!("pipe --filter {filter}");
-            record_exec_history(&report, started.elapsed())?;
+            record_exec_history(&report, started.elapsed(), None)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
@@ -1962,6 +1964,7 @@ async fn run(cli: Cli) -> Result<()> {
             let store = open_store_or_warn(None);
             let report = run_exec_command(&command, "", false, false, false, store.as_deref())?;
             print!("{}", report.output);
+            print_compact_json_recovery(&report);
             if report.exit_code != 0 {
                 std::process::exit(process_exit_code(report.exit_code));
             }
@@ -1996,6 +1999,9 @@ async fn run(cli: Cli) -> Result<()> {
             {
                 eprintln!("\n[lm-resizer filtered output]\n{}", report.output);
             }
+            if !json {
+                print_compact_json_recovery(&report);
+            }
             if exit_code != 0 {
                 std::process::exit(process_exit_code(exit_code));
             }
@@ -2022,7 +2028,7 @@ async fn run(cli: Cli) -> Result<()> {
                 store.as_ref(),
             )?;
             attach_report_recovery(&raw, &mut report)?;
-            record_exec_history(&report, started.elapsed())?;
+            record_exec_history(&report, started.elapsed(), Some(&parts))?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
@@ -3572,7 +3578,9 @@ fn run_inspected_command(
             compression_steps.push("binary_preview".to_string());
             cache_keys.clear();
         } else {
-            append_recovery_instruction(&mut output, hint, &raw, non_utf8);
+            if filter != "lossless:json-compact" {
+                append_recovery_instruction(&mut output, hint, &raw, non_utf8);
+            }
             if has_omissions
                 && show_recovery_for_omissions(&mut output, hint, &raw, captured.code, non_utf8)
             {
@@ -3620,7 +3628,7 @@ fn run_inspected_command(
         tee_hint,
         output,
     };
-    record_exec_history(&report, started.elapsed())?;
+    record_exec_history(&report, started.elapsed(), Some(command))?;
     Ok(report)
 }
 
@@ -3789,7 +3797,9 @@ fn run_exec_command(
             compressed.cache_keys.clear();
         } else {
             prepend_failure_status(&mut final_output, exit_code);
-            append_recovery_instruction(&mut final_output, hint, &raw, non_utf8);
+            if filter != "lossless:json-compact" {
+                append_recovery_instruction(&mut final_output, hint, &raw, non_utf8);
+            }
             if has_omissions
                 && show_recovery_for_omissions(&mut final_output, hint, &raw, exit_code, non_utf8)
             {
@@ -3846,7 +3856,7 @@ fn run_exec_command(
         output: final_output,
     };
     perf_stage("final_tokens", phase.elapsed());
-    record_exec_history(&report, started.elapsed())?;
+    record_exec_history(&report, started.elapsed(), Some(command))?;
     Ok(report)
 }
 
@@ -4298,7 +4308,7 @@ fn rewrite_command_report(command: &[String]) -> RewriteReport {
     // sortie telle quelle (script choisi par l'utilisateur, sortie des tests demandée, identité),
     // `git-passthrough` aussi : l'enveloppe n'y gagnerait rien et retiendrait la sortie jusqu'à la
     // fin du processus (invite d'identifiants, journal d'un serveur).
-    let supported = !exec_wrappers::inspect(command).forks_background
+    let supported = !exec_wrappers::inspect(command).forks_background()
         && !matches!(
             filter.as_str(),
             "none" | "generic" | "git-passthrough" | "native_owned"
@@ -6748,15 +6758,28 @@ fn drop_unrecoverable_json_view(output: &mut String, raw: &str, exit_code: i32) 
     }
 }
 
+fn tee_archive_id(hint: &str) -> Option<&str> {
+    hint.strip_prefix("[raw: ")?.strip_suffix(']')
+}
+
+fn print_compact_json_recovery(report: &ExecReport) {
+    // The compaction gate keeps a JSON view only when it is strictly shorter.
+    // Put the notice on stderr so it cannot change the producer's JSON format.
+    if report.filter != "lossless:json-compact" || report.compressed_bytes >= report.original_bytes
+    {
+        return;
+    }
+    if let Some(id) = report.tee_hint.as_deref().and_then(tee_archive_id) {
+        eprintln!("[tee:{id}] lm-resizer tee read {id}");
+    }
+}
+
 fn append_recovery_instruction(output: &mut String, hint: &str, raw: &str, non_utf8: bool) {
     // Une vue JSON compacte porte la commande de récupération dans son en-tête : elle y
     // désigne l'identifiant réellement archivé, sans ligne finale en double. Seule la vue
     // écrite pour ce brut est concernée, jamais un texte qui en contient une copie.
     if json_columns::is_own_view(output, raw) {
-        if let Some(id) = hint
-            .strip_prefix("[raw: ")
-            .and_then(|s| s.strip_suffix(']'))
-        {
+        if let Some(id) = tee_archive_id(hint) {
             json_columns::rebind_recovery(output, id);
         }
         return;
@@ -6766,10 +6789,7 @@ fn append_recovery_instruction(output: &mut String, hint: &str, raw: &str, non_u
     if raw == output && !non_utf8 {
         return;
     }
-    let Some(id) = hint
-        .strip_prefix("[raw: ")
-        .and_then(|s| s.strip_suffix(']'))
-    else {
+    let Some(id) = tee_archive_id(hint) else {
         return;
     };
     let mut candidate = output.clone();
@@ -6960,10 +6980,19 @@ fn run_tee_command(command: TeeCommand) -> Result<()> {
             context,
         } => {
             let path = resolve_tee_file(&file)?;
-            match (lines, pattern) {
-                (Some(range), _) => write_tee_range(&path, range)?,
-                (_, Some(regex)) => write_tee_matches(&path, &regex, context)?,
-                (None, None) => io::stdout().write_all(&std::fs::read(path)?)?,
+            let mut output = io::BufWriter::new(io::stdout().lock());
+            let bytes = match (lines, pattern) {
+                (Some(range), _) => write_tee_range(&path, range, &mut output)?,
+                (_, Some(regex)) => write_tee_matches(&path, &regex, context, &mut output)?,
+                (None, None) => {
+                    let archive = std::fs::read(&path)?;
+                    output.write_all(&archive)?;
+                    archive.len()
+                }
+            };
+            output.flush()?;
+            if let Some(id) = path.file_stem() {
+                let _ = record_retrieval_feedback(&id.to_string_lossy(), bytes, "tee");
             }
         }
         TeeCommand::Purge { all, file, json } => {
@@ -6989,7 +7018,11 @@ fn parse_tee_range(value: &str) -> std::result::Result<RangeInclusive<usize>, &'
     Ok(first..=last)
 }
 
-fn write_tee_range(path: &Path, range: RangeInclusive<usize>) -> Result<()> {
+fn write_tee_range(
+    path: &Path,
+    range: RangeInclusive<usize>,
+    output: &mut impl Write,
+) -> Result<usize> {
     let mut archive = io::BufReader::new(std::fs::File::open(path)?);
     let (first, last) = range.into_inner();
     let mut selected = Vec::new();
@@ -7006,16 +7039,21 @@ fn write_tee_range(path: &Path, range: RangeInclusive<usize>) -> Result<()> {
             );
         }
     }
-    io::stdout().write_all(&selected)?;
-    Ok(())
+    output.write_all(&selected)?;
+    Ok(selected.len())
 }
 
-fn write_tee_matches(path: &Path, pattern: &regex::bytes::Regex, context: usize) -> Result<()> {
+fn write_tee_matches(
+    path: &Path,
+    pattern: &regex::bytes::Regex,
+    context: usize,
+    output: &mut impl Write,
+) -> Result<usize> {
     let mut archive = io::BufReader::new(std::fs::File::open(path)?);
-    let mut output = io::BufWriter::new(io::stdout().lock());
     let mut before = VecDeque::<Vec<u8>>::new();
     let mut after = 0;
     let mut matched = false;
+    let mut written = 0;
     let mut line = Vec::new();
     while archive.read_until(b'\n', &mut line)? != 0 {
         let text = line
@@ -7025,12 +7063,15 @@ fn write_tee_matches(path: &Path, pattern: &regex::bytes::Regex, context: usize)
         if pattern.is_match(text) {
             for previous in before.drain(..) {
                 output.write_all(&previous)?;
+                written += previous.len();
             }
             output.write_all(&line)?;
+            written += line.len();
             after = context;
             matched = true;
         } else if after > 0 {
             output.write_all(&line)?;
+            written += line.len();
             after -= 1;
         } else if context > 0 {
             if before.len() == context {
@@ -7043,8 +7084,7 @@ fn write_tee_matches(path: &Path, pattern: &regex::bytes::Regex, context: usize)
     if !matched {
         anyhow::bail!("no lines matched pattern {:?}", pattern.as_str());
     }
-    output.flush()?;
-    Ok(())
+    Ok(written)
 }
 
 fn tee_dir() -> Result<PathBuf> {
@@ -7143,11 +7183,15 @@ fn purge_tee_files(all: bool, file: Option<&str>) -> Result<TeePurgeReport> {
 
 /// Les compteurs sont un confort : un échec d'écriture n'a jamais d'effet sur
 /// la commande ni sur son code de sortie.
-fn record_exec_history(report: &ExecReport, elapsed: Duration) -> Result<()> {
+fn record_exec_history(
+    report: &ExecReport,
+    elapsed: Duration,
+    argv: Option<&[String]>,
+) -> Result<()> {
     if std::env::var("LM_RESIZER_TRACKING").ok().as_deref() == Some("0") {
         return Ok(());
     }
-    if let Err(error) = write_exec_history(report, elapsed) {
+    if let Err(error) = write_exec_history(report, elapsed, argv) {
         match error.downcast_ref::<std::io::Error>() {
             // Refus nommé (lien, lien dur, droits) : l'erreur n'a pas de code système.
             Some(io)
@@ -7166,15 +7210,26 @@ fn record_exec_history(report: &ExecReport, elapsed: Duration) -> Result<()> {
     Ok(())
 }
 
-fn write_exec_history(report: &ExecReport, elapsed: Duration) -> Result<()> {
+fn write_exec_history(
+    report: &ExecReport,
+    elapsed: Duration,
+    argv: Option<&[String]>,
+) -> Result<()> {
     let dir = default_state_dir()?;
     create_private_dir_all(&dir)?;
     let path = dir.join("exec-history.jsonl");
+    // The display string cannot distinguish spaces inside Git option values
+    // from argument boundaries. Keep the actual argv for Git commands.
+    let command_argv = argv.filter(|args| {
+        let inner = exec_wrappers::unwrap(args).inner();
+        command_views::git_subcommand(inner).is_some()
+    });
     let record = ExecHistoryRecord {
         cwd: std::env::current_dir()?.to_string_lossy().into_owned(),
         tokens: report.tokens.clone(),
         timestamp_unix: unix_timestamp(),
         command: report.command.clone(),
+        command_argv,
         exit_code: report.exit_code,
         filter: report.filter.clone(),
         original_bytes: report.original_bytes,
@@ -7278,7 +7333,7 @@ fn segment_is_interactive(segment: &str) -> bool {
 
 fn command_is_interactive(words: &[String]) -> bool {
     let wrapper_detail = exec_wrappers::inspect(words);
-    if wrapper_detail.forks_background {
+    if wrapper_detail.forks_background() {
         return true;
     }
     let words = match wrapper_detail.outcome {
@@ -10942,7 +10997,7 @@ fn handle_mcp_tool_call(id: Value, params: Value, store_path: &Path) -> Value {
                 store.as_ref(),
             )?;
             attach_report_recovery(content, &mut report)?;
-            record_exec_history(&report, started.elapsed())?;
+            record_exec_history(&report, started.elapsed(), Some(&parts))?;
             Ok(json!(report))
         }
         "lm_resizer_retrieve" => {
