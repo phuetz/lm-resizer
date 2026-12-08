@@ -262,18 +262,36 @@ pas réémis à la fin.
 
 Une capture tamponnée franchement binaire d'au moins 512 octets dont le rendu
 échappé dépasse 1 024 octets reçoit, si l'archive existe, une vue UTF-8 d'au
-plus 1 024 octets : taille exacte, aperçu hexadécimal et commande `tee read`.
-Le critère est au moins 10 % d'octets invalides ou de contrôles, y compris NUL
-(hors tabulation, fin de ligne et échappement). Un NUL isolé ne suffit donc pas
-à masquer un journal. Les enregistrements textuels non vides séparés et terminés
-par NUL restent complets même si les séparateurs dépassent 10 %, par exemple
-une liste `find -print0` de noms courts. Une ligne d'échec identifiable
-reste visible même si le contenu est majoritairement binaire. L'UTF-16 valide avec
-BOM, les journaux essentiellement textuels et les identités Git séparées par
-NUL restent lisibles. Les sorties de lanceurs de tests gardent leur garantie
-de transmission intégrale, même si elles contiennent des NUL. Sans archive,
-le rendu échappé complet est conservé et sa bannière précise que les octets
-n'ont pas été archivés.
+plus 1 024 octets, toujours : taille exacte, aperçu hexadécimal des 48 premiers
+octets et commande `tee read`. Le critère est au moins 10 % d'octets invalides
+ou de contrôles, y compris NUL (hors tabulation, fin de ligne et échappement).
+Un NUL isolé ne suffit donc pas à masquer un journal : une capture
+majoritairement textuelle, sous ce seuil, n'est pas concernée et garde ses
+lignes d'échec. Les enregistrements textuels non vides séparés et terminés par
+NUL restent complets même si les séparateurs dépassent 10 %, par exemple une
+liste `find -print0` de noms courts. L'UTF-16 valide avec BOM et les identités
+Git séparées par NUL (`git log -z`, `--format=%H%x00%s`) ne sont pas classés
+binaires et restent lisibles.
+
+Le texte que des octets binaires contiennent par hasard (`×`, `error`, une
+ligne qui commence par `E `, un mot hexadécimal après un NUL) ne lève jamais
+ce plafond. Si la commande échoue (code non nul), la vue commence par
+`[FAIL] Command failed (exit code: N)` et recopie, **dans les mêmes 1 024
+octets**, au plus 4 lignes d'échec lisibles, sous
+`[readable failure lines: <n> of <total>; exact bytes in tee]`. Une ligne est
+lisible si elle est en UTF-8 valide, compte au moins 95 % de caractères
+imprimables une fois les codes couleur retirés, mesure de 8 à 200 octets une
+fois nettoyée (contrôles remplacés par des espaces, blancs extérieurs retirés)
+et porte un signal d'échec (`error`, `failed`, `fichier.c:42`…). Les lignes
+qui ne tiennent pas restent dans l'archive ; une commande réussie n'en recopie
+aucune.
+
+Sont exclus de cette vue : les sorties de lanceurs de tests, qui gardent leur
+garantie de transmission intégrale même si elles contiennent des NUL ;
+`--stream`, dont les octets sont déjà transmis en direct ; `--raw-on-failure`
+sur un échec, qui rend le brut ; les modes d'inspection (`err`, `test`,
+`summary`). Sans archive, le rendu échappé complet est conservé et sa bannière
+précise que les octets n'ont pas été archivés.
 
 Les vues d'inspection `err`, `test` et `summary` rendent elles aussi le texte
 complet lorsqu'elles ont écarté du contenu mais que l'archive est indisponible,
