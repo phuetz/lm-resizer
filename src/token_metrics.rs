@@ -222,11 +222,8 @@ pub fn summarize_history(content: &str) -> Value {
         let filter = record["filter"].as_str().unwrap_or("unknown").to_string();
         let command = record["command"]
             .as_str()
-            .unwrap_or("unknown")
-            .split_whitespace()
-            .take(2)
-            .collect::<Vec<_>>()
-            .join(" ");
+            .map(command_bucket_key)
+            .unwrap_or_else(|| "unknown".to_string());
         by_filter.entry(filter).or_default().add_record(&record);
         by_command.entry(command).or_default().add_record(&record);
     }
@@ -235,6 +232,14 @@ pub fn summarize_history(content: &str) -> Value {
     report["by_filter"] = json!(buckets_json(by_filter));
     report["by_command"] = json!(buckets_json(by_command));
     report
+}
+
+/// Clé de regroupement `by_command` : deux premiers mots de la commande intérieure
+/// après retrait conservateur des enveloppes d'exécution (`nice`, `timeout`, `env`…).
+fn command_bucket_key(raw_command: &str) -> String {
+    let tokens: Vec<&str> = raw_command.split_whitespace().collect();
+    let inner = crate::exec_wrappers::unwrap(&tokens).inner();
+    inner.iter().take(2).copied().collect::<Vec<_>>().join(" ")
 }
 
 /// Project filtering never assigns legacy entries without cwd to a project.
@@ -402,5 +407,32 @@ mod tests {
         let report = summarize_history(&record.to_string());
         assert_eq!(report["tokens_saved"], 0);
         assert_eq!(report["unmeasured_commands"], 1);
+    }
+
+    #[test]
+    fn by_command_unwraps_execution_wrappers_conservatively() {
+        let rows = [
+            json!({"command":"nice -n 10 python3 -m pytest -q","filter":"lossless:test-output","original_bytes":100,"compressed_bytes":100,"bytes_saved":0}),
+            json!({"command":"env A=1 nice -n 10 timeout 600 cargo test","filter":"lossless:test-output","original_bytes":200,"compressed_bytes":200,"bytes_saved":0}),
+            json!({"command":"env -S npm install","filter":"lossless:generic","original_bytes":50,"compressed_bytes":50,"bytes_saved":0}),
+            json!({"command":"nice -n 10 time cargo build","filter":"lossless:generic","original_bytes":60,"compressed_bytes":60,"bytes_saved":0}),
+        ];
+        let content = rows
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let summary = summarize_history(&content);
+        let mut names: Vec<&str> = summary["by_command"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["name"].as_str().unwrap())
+            .collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            vec!["cargo test", "env -S", "python3 -m", "time cargo"]
+        );
     }
 }

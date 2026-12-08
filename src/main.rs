@@ -48,6 +48,7 @@ mod command_views;
 mod container_views;
 mod conversation_views;
 mod diagnostic_views;
+mod exec_wrappers;
 mod file_views;
 mod inspection_views;
 mod json_columns;
@@ -3674,6 +3675,7 @@ fn run_exec_command(
         || filter.starts_with("native:")
         || filter.starts_with("code-outline:")
         || filter.starts_with("lossless:")
+        || filter.ends_with(":wrapper-guard")
         || matches!(
             filter.as_str(),
             "json-passthrough" | "aws-json" | "aws" | "file-read" | "cargo_test_diagnostics"
@@ -3714,7 +3716,15 @@ fn run_exec_command(
     // on rend la sortie filtrée, qui est déjà réduite.
     perf_stage("pipeline_and_intermediate_tokens", phase.elapsed());
     let phase = Instant::now();
-    if let Some(lost) = first_lost_indispensable_line(&filtered, &compressed.output, &filter) {
+    if let Some(lost) = first_lost_indispensable_line(&filtered, &compressed.output, &filter)
+        .or_else(|| {
+            exec_wrappers::lost_wrapper_diagnostic_line_for_command(
+                command,
+                &filtered,
+                &compressed.output,
+            )
+        })
+    {
         eprintln!(
             "lm-resizer: compression générique annulée, elle omettait « {} »",
             truncate_chars(lost.trim(), 80)
@@ -3863,6 +3873,7 @@ fn process_captured_output(
         || filter.starts_with("generic:")
         || filter.starts_with("code-outline:")
         || filter.starts_with("lossless:")
+        || filter.ends_with(":wrapper-guard")
         || matches!(
             filter.as_str(),
             "json-passthrough" | "aws-json" | "aws" | "file-read" | "cargo_test_diagnostics"
@@ -3881,7 +3892,10 @@ fn process_captured_output(
         )?;
         (result.output, result.steps_applied, result.cache_keys)
     };
-    if first_lost_indispensable_line(&filtered, &output, &filter).is_some() {
+    if first_lost_indispensable_line(&filtered, &output, &filter).is_some()
+        || exec_wrappers::lost_wrapper_diagnostic_line_for_command(command, &filtered, &output)
+            .is_some()
+    {
         output = filtered.clone();
         steps.push("diagnostic_gate:kept_filtered".to_string());
         keys.clear();
@@ -4284,7 +4298,11 @@ fn rewrite_command_report(command: &[String]) -> RewriteReport {
     // sortie telle quelle (script choisi par l'utilisateur, sortie des tests demandée, identité),
     // `git-passthrough` aussi : l'enveloppe n'y gagnerait rien et retiendrait la sortie jusqu'à la
     // fin du processus (invite d'identifiants, journal d'un serveur).
-    let supported = !matches!(filter.as_str(), "none" | "generic" | "git-passthrough")
+    let supported = !exec_wrappers::inspect(command).forks_background
+        && !matches!(
+            filter.as_str(),
+            "none" | "generic" | "git-passthrough" | "native_owned"
+        )
         && !filter.starts_with("lossless:");
     let mut argv = vec![
         "lm-resizer".to_string(),
@@ -4836,42 +4854,24 @@ fn filter_executed_command_output(command: &[String], raw: &str) -> (String, Str
 }
 
 fn filter_command_output_as(command: &[String], raw: &str, executed: bool) -> (String, String) {
-    // Unwrap a simple `env` prefix (assignments and known safe flags) to preserve
-    // native routing while staying conservative on `-S` and unknown options.
-    if !command.is_empty() && command_basename(&command[0]) == "env" {
-        let mut idx = 1;
-        let mut skip_next = false;
-        while idx < command.len() {
-            let arg = &command[idx];
-            if skip_next {
-                skip_next = false;
-                idx += 1;
-                continue;
+    // Retire de manière conservatrice les enveloppes d'exécution chaînées (`env`, `nice`,
+    // `ionice`, `timeout`, `stdbuf`, `nohup`, `setsid`, `chrt`, `taskset`) sans deviner les
+    // options inconnues ni toucher aux enveloppes qui ajoutent leur propre sortie (`time`, `strace`).
+    let wrapper_detail = exec_wrappers::inspect(command);
+    match wrapper_detail.outcome {
+        exec_wrappers::UnwrapOutcome::Unwrapped(inner) => {
+            let (name, output) = filter_command_output_as(inner, raw, false);
+            if exec_wrappers::lost_wrapper_diagnostic_line(&wrapper_detail.wrappers, raw, &output)
+                .is_some()
+            {
+                return (format!("{name}:wrapper-guard"), raw.to_string());
             }
-            if arg == "--" {
-                idx += 1;
-                if idx < command.len() {
-                    return filter_command_output_as(&command[idx..], raw, false);
-                }
-                break;
-            } else if arg == "-S" || arg.starts_with("--split-string") {
-                break;
-            } else if arg == "-i" || arg == "--ignore-environment" {
-                idx += 1;
-                continue;
-            } else if arg == "-u" || arg == "--unset" || arg == "-C" || arg == "--chdir" {
-                skip_next = true;
-                idx += 1;
-                continue;
-            } else if arg.contains('=') && !arg.starts_with('-') {
-                idx += 1;
-                continue;
-            } else if arg.starts_with('-') {
-                break;
-            } else {
-                return filter_command_output_as(&command[idx..], raw, false);
-            }
+            return (name, output);
         }
+        exec_wrappers::UnwrapOutcome::Excluded(_) => {
+            return ("lossless:generic".to_string(), raw.to_string());
+        }
+        exec_wrappers::UnwrapOutcome::Plain(_) | exec_wrappers::UnwrapOutcome::Unreadable(_) => {}
     }
 
     // Only unwrap a single simple shell command. Never execute/rewrite the
@@ -7277,6 +7277,17 @@ fn segment_is_interactive(segment: &str) -> bool {
 }
 
 fn command_is_interactive(words: &[String]) -> bool {
+    let wrapper_detail = exec_wrappers::inspect(words);
+    if wrapper_detail.forks_background {
+        return true;
+    }
+    let words = match wrapper_detail.outcome {
+        exec_wrappers::UnwrapOutcome::Plain(cmd) => cmd,
+        exec_wrappers::UnwrapOutcome::Unwrapped(inner) => return command_is_interactive(inner),
+        exec_wrappers::UnwrapOutcome::Unreadable(_) | exec_wrappers::UnwrapOutcome::Excluded(_) => {
+            return true
+        }
+    };
     let Some(program) = words.first() else {
         return false;
     };
@@ -7659,8 +7670,9 @@ fn rewrite_command_for_hook(command: &str, exe: &str) -> Option<String> {
     }
     // Découpage POSIX strict : refuse citation non fermée, commentaire, nouvelle ligne.
     let words = posix_split(seg)?;
-    // empty, or our own exec invocation (anti-recursion) → leave raw
-    if words.is_empty() || command_basename(&words[0]) == "lm-resizer" {
+    // empty, or our own exec invocation (including behind execution wrappers) → leave raw
+    let inner = exec_wrappers::unwrap(&words).inner();
+    if inner.is_empty() || command_basename(&inner[0]) == "lm-resizer" {
         return None;
     }
     if !rewrite_command_report(&words).supported {

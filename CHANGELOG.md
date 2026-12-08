@@ -1,5 +1,41 @@
 # Changelog
 
+## [Unreleased]
+
+### Execution wrappers and statistics
+- Recognize POSIX/Linux execution wrappers (`env`, `nice`, `ionice`, `timeout`,
+  `stdbuf`, `nohup`, `setsid`, `chrt`, `taskset`) and chained combinations via a
+  single conservative unwrapper shared by filter routing, test-runner detection,
+  interactive/live-output guards, `rewrite`, `rewrite-shell`, the `PreToolUse`
+  hook and statistics aggregation. Unknown options or unreadable forms stay on
+  `lossless:generic`; output-adding wrappers (`time`, `strace`, `ltrace`,
+  `valgrind`, `perf`, `script`) are explicitly excluded so their output remains
+  verbatim. Wrapper diagnostic lines (such as `timeout -v` expiry messages) and
+  exit codes (e.g. `124`) are preserved by a wrapper-line guard.
+- **Conservative behavior on `setsid`, wrapped `git log`, and wrapped test
+  runners**:
+  - `setsid` without `-w`/`--wait` (including `setsid -c`, `setsid -f`, or
+    chained behind `nice`) is left untouched by `rewrite`, `rewrite-shell` and
+    `PreToolUse` hooks so detached non-TTY execution does not turn a child
+    failure into exit code `0`; `setsid -w`/`--wait` waits for the child and is
+    rewritten normally.
+  - Wrapped `git log` commands are intentionally not compacted (unwrapping
+    routes with `executed = false` to preserve the closed allowlist of
+    `git_log_compact_allowed`).
+  - Wrapped test runners (e.g. `nice -n 10 python3 -m pytest`,
+    `env A=1 nice -n 10 timeout 600 cargo test`) are now routed to
+    `lossless:test-output` and named by their inner command in `by_command`,
+    while their output remains verbatim/unreduced (0 bytes saved, as for
+    unwrapped test runners in 0.2.8).
+- **Statistics `by_command` key change**: `stats --json` (`summarize_history`)
+  recomputes `by_command` on read from the full command line stored in
+  `exec-history.jsonl`, so wrapped commands—including older `exec-history.jsonl`
+  entries written by previous versions—are reclassified on read under the inner
+  command name (e.g. `find src`, `cargo test`, `python3 -m` instead of `nice -n`
+  or `env FOO=1`). Only previously exported stats/snapshots keep the old
+  wrapper-prefixed keys, while `exec-history.jsonl` continues to record the full
+  executed command line.
+
 ## [0.2.8] - 2026-11-28
 
 Field-test fixes of 2026-11-23 (state directory, release tooling and tests),

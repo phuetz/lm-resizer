@@ -324,6 +324,15 @@ fn is_named_harness(word: &str) -> bool {
 pub(crate) fn after_wrappers(command: &[String]) -> Option<&[String]> {
     let mut rest = command;
     loop {
+        match crate::exec_wrappers::unwrap(rest) {
+            crate::exec_wrappers::UnwrapOutcome::Unwrapped(inner) => {
+                rest = inner;
+                continue;
+            }
+            crate::exec_wrappers::UnwrapOutcome::Unreadable(_)
+            | crate::exec_wrappers::UnwrapOutcome::Excluded(_) => return None,
+            crate::exec_wrappers::UnwrapOutcome::Plain(_) => {}
+        }
         let name = program_name(rest.first()?);
         let args = &rest[1..];
         let skip = match name.as_str() {
@@ -481,4 +490,38 @@ pub(crate) fn pytest_short_option(args: &[String], letter: char) -> bool {
         }
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn vecs(words: &[&str]) -> Vec<String> {
+        words.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn runner_recognizes_execution_wrappers_and_rejects_unreadable_or_excluded() {
+        assert_eq!(
+            runner(&vecs(&["nice", "-n", "10", "python3", "-m", "pytest"])),
+            Some(Kind::Pytest)
+        );
+        assert_eq!(
+            runner(&vecs(&[
+                "env", "A=1", "nice", "-n", "10", "timeout", "600", "cargo", "test"
+            ])),
+            Some(Kind::Cargo)
+        );
+        assert_eq!(
+            runner(&vecs(&["uv", "run", "nice", "-n", "10", "pytest"])),
+            Some(Kind::Pytest)
+        );
+        assert_eq!(
+            runner(&vecs(&["ionice", "-c", "3", "npx", "vitest", "run"])),
+            Some(Kind::Js)
+        );
+        assert_eq!(runner(&vecs(&["nice", "--unknown", "pytest"])), None);
+        assert_eq!(runner(&vecs(&["time", "cargo", "test"])), None);
+        assert_eq!(runner(&vecs(&["strace", "pytest"])), None);
+    }
 }
