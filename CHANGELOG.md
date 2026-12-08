@@ -50,6 +50,9 @@
   preserve argument boundaries, including paths and values with spaces.
 - Recognized test runners preserve complete traces through
   `lossless:test-output`, including diagnostics about Git identity.
+- `exec` prints a `[tee:…]` hint on stderr when it compacts JSON, keeping the
+  hint out of the JSON on stdout. Verbatim captures remain available through
+  `tee list` and `exec --json` without a visible recovery hint.
 
 ## [0.2.8] - 2026-11-28
 

@@ -1964,6 +1964,7 @@ async fn run(cli: Cli) -> Result<()> {
             let store = open_store_or_warn(None);
             let report = run_exec_command(&command, "", false, false, false, store.as_deref())?;
             print!("{}", report.output);
+            print_compact_json_recovery(&report);
             if report.exit_code != 0 {
                 std::process::exit(process_exit_code(report.exit_code));
             }
@@ -1997,6 +1998,9 @@ async fn run(cli: Cli) -> Result<()> {
                     .any(|step| step == "passthrough_larger")
             {
                 eprintln!("\n[lm-resizer filtered output]\n{}", report.output);
+            }
+            if !json {
+                print_compact_json_recovery(&report);
             }
             if exit_code != 0 {
                 std::process::exit(process_exit_code(exit_code));
@@ -3574,7 +3578,9 @@ fn run_inspected_command(
             compression_steps.push("binary_preview".to_string());
             cache_keys.clear();
         } else {
-            append_recovery_instruction(&mut output, hint, &raw, non_utf8);
+            if filter != "lossless:json-compact" {
+                append_recovery_instruction(&mut output, hint, &raw, non_utf8);
+            }
             if has_omissions
                 && show_recovery_for_omissions(&mut output, hint, &raw, captured.code, non_utf8)
             {
@@ -3791,7 +3797,9 @@ fn run_exec_command(
             compressed.cache_keys.clear();
         } else {
             prepend_failure_status(&mut final_output, exit_code);
-            append_recovery_instruction(&mut final_output, hint, &raw, non_utf8);
+            if filter != "lossless:json-compact" {
+                append_recovery_instruction(&mut final_output, hint, &raw, non_utf8);
+            }
             if has_omissions
                 && show_recovery_for_omissions(&mut final_output, hint, &raw, exit_code, non_utf8)
             {
@@ -6750,15 +6758,28 @@ fn drop_unrecoverable_json_view(output: &mut String, raw: &str, exit_code: i32) 
     }
 }
 
+fn tee_archive_id(hint: &str) -> Option<&str> {
+    hint.strip_prefix("[raw: ")?.strip_suffix(']')
+}
+
+fn print_compact_json_recovery(report: &ExecReport) {
+    // The compaction gate keeps a JSON view only when it is strictly shorter.
+    // Put the notice on stderr so it cannot change the producer's JSON format.
+    if report.filter != "lossless:json-compact" || report.compressed_bytes >= report.original_bytes
+    {
+        return;
+    }
+    if let Some(id) = report.tee_hint.as_deref().and_then(tee_archive_id) {
+        eprintln!("[tee:{id}] lm-resizer tee read {id}");
+    }
+}
+
 fn append_recovery_instruction(output: &mut String, hint: &str, raw: &str, non_utf8: bool) {
     // Une vue JSON compacte porte la commande de récupération dans son en-tête : elle y
     // désigne l'identifiant réellement archivé, sans ligne finale en double. Seule la vue
     // écrite pour ce brut est concernée, jamais un texte qui en contient une copie.
     if json_columns::is_own_view(output, raw) {
-        if let Some(id) = hint
-            .strip_prefix("[raw: ")
-            .and_then(|s| s.strip_suffix(']'))
-        {
+        if let Some(id) = tee_archive_id(hint) {
             json_columns::rebind_recovery(output, id);
         }
         return;
@@ -6768,10 +6789,7 @@ fn append_recovery_instruction(output: &mut String, hint: &str, raw: &str, non_u
     if raw == output && !non_utf8 {
         return;
     }
-    let Some(id) = hint
-        .strip_prefix("[raw: ")
-        .and_then(|s| s.strip_suffix(']'))
-    else {
+    let Some(id) = tee_archive_id(hint) else {
         return;
     };
     let mut candidate = output.clone();

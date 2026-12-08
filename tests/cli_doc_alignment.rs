@@ -89,6 +89,45 @@ fn stats_accepts_json_and_keeps_the_default_json_shape() {
 
 #[cfg(unix)]
 #[test]
+fn exec_points_to_compacted_json_without_modifying_stdout() {
+    let state = tempfile::tempdir().unwrap().keep();
+    let short = "{\n    \"operateur\": \"operateurfictif\",\n    \"actif\": true,\n    \"reprises\": [\n        1,\n        2\n    ]\n}\n";
+    let long = short.replace("    ", &" ".repeat(256));
+    for (flags, raw) in [(&[][..], short), (&["--raw-on-failure"][..], &long)] {
+        let mut args = vec!["exec"];
+        args.extend_from_slice(flags);
+        args.extend(["--", "printf", "%s", raw]);
+        let out = run(&state, &args, None);
+        assert!(out.status.success(), "{out:?}");
+        assert!(out.stdout.len() < raw.len());
+        let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            value,
+            serde_json::from_str::<serde_json::Value>(raw).unwrap()
+        );
+
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let id = stderr
+            .strip_prefix("[tee:")
+            .and_then(|notice| notice.split_once(']'))
+            .unwrap_or_else(|| {
+                panic!("compacted JSON must advertise its tee archive on stderr: {out:?}")
+            })
+            .0;
+        let read = run(&state, &["tee", "read", id], None);
+        assert!(read.status.success(), "{read:?}");
+        assert_eq!(read.stdout, raw.as_bytes());
+    }
+
+    let raw = "temoin brut\n";
+    let unchanged = run(&state, &["exec", "--", "printf", "%s", raw], None);
+    assert!(unchanged.status.success(), "{unchanged:?}");
+    assert_eq!(unchanged.stdout, raw.as_bytes());
+    assert!(unchanged.stderr.is_empty(), "{unchanged:?}");
+}
+
+#[cfg(unix)]
+#[test]
 fn exec_raw_on_failure_returns_the_full_output_of_a_compressible_log() {
     let dir = tempfile::tempdir().unwrap();
     let script = "i=0; while [ $i -lt 200 ]; do echo 'INFO 2026-10-04T12:00:00Z service ready connection accepted from client'; i=$((i+1)); done; exit 4";
