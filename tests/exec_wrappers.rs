@@ -746,6 +746,37 @@ fn run_pretooluse_chain_detached(
 
 #[cfg(target_os = "linux")]
 #[test]
+fn explicit_exec_setsid_preserves_child_status_without_a_terminal() {
+    let cases: &[(&[&str], &[&str], i32)] = &[
+        (&[], &["setsid", "false"], 1),
+        (
+            &["--stream", "--json"],
+            &["env", "TEMOIN=1", "setsid", "sh", "-c", "exit 7"],
+            7,
+        ),
+    ];
+    let state = tempfile::tempdir().unwrap().keep();
+    for (flags, command, status) in cases {
+        let out = Command::new("setsid")
+            .args(["--wait", env!("CARGO_BIN_EXE_lm-resizer"), "exec"])
+            .args(*flags)
+            .arg("--")
+            .args(*command)
+            .env("LM_RESIZER_STATE_DIR", &state)
+            .env("LM_RESIZER_TEE", "0")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert_eq!(
+            out.status.code(),
+            Some(*status),
+            "exec must return the child exit status for {command:?} without a terminal: {out:?}"
+        );
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
 fn wrapper_setsid_hook_chain_preserves_failure_exit_code() {
     let dir = tempfile::tempdir().unwrap();
     let fake_bin = dir.path().join("bin");

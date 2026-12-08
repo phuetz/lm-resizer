@@ -36,6 +36,11 @@
   wrapper-prefixed keys, while `exec-history.jsonl` continues to record the full
   executed command line.
 
+### Fixes and compatibility notes
+- Explicit `exec` without a terminal adds `-w` to recognized `setsid` wrappers
+  when capture creates a process group. A forked child is awaited and its exit
+  status is returned.
+
 ## [0.2.8] - 2026-11-28
 
 Field-test fixes of 2026-11-23 (state directory, release tooling and tests),

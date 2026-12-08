@@ -4298,7 +4298,7 @@ fn rewrite_command_report(command: &[String]) -> RewriteReport {
     // sortie telle quelle (script choisi par l'utilisateur, sortie des tests demandée, identité),
     // `git-passthrough` aussi : l'enveloppe n'y gagnerait rien et retiendrait la sortie jusqu'à la
     // fin du processus (invite d'identifiants, journal d'un serveur).
-    let supported = !exec_wrappers::inspect(command).forks_background
+    let supported = !exec_wrappers::inspect(command).forks_background()
         && !matches!(
             filter.as_str(),
             "none" | "generic" | "git-passthrough" | "native_owned"
@@ -7278,7 +7278,7 @@ fn segment_is_interactive(segment: &str) -> bool {
 
 fn command_is_interactive(words: &[String]) -> bool {
     let wrapper_detail = exec_wrappers::inspect(words);
-    if wrapper_detail.forks_background {
+    if wrapper_detail.forks_background() {
         return true;
     }
     let words = match wrapper_detail.outcome {
