@@ -55,6 +55,8 @@
   `tee list` and `exec --json` without a visible recovery hint.
 - `tee list` shows captures newest first by modification time, with file
   names breaking ties.
+- `rewrite` guards against self-wrapping by reporting `supported: false`
+  for `lm-resizer` invocations.
 
 ## [0.2.8] - 2026-11-28
 
