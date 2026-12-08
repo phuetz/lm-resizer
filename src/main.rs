@@ -3563,12 +3563,11 @@ fn run_inspected_command(
     if let Some(hint) = &tee_hint {
         if let Some(preview) = mode
             .is_none()
-            .then(|| safe_binary_capture_preview(&captured.raw, hint, &raw, &filter))
+            .then(|| bounded_binary_capture_view(&captured.raw, hint, &filter, captured.code))
             .flatten()
         {
             output = preview;
             filter = "native:binary-preview".to_string();
-            prepend_failure_status(&mut output, captured.code);
             compression_steps.push("binary_preview".to_string());
             cache_keys.clear();
         } else {
@@ -3770,14 +3769,14 @@ fn run_exec_command(
     let mut restored_for_omissions = false;
     if let Some(hint) = &tee_hint {
         if let Some(preview) = (!(stream || raw_on_failure && exit_code != 0))
-            .then(|| safe_binary_capture_preview(&raw_bytes, hint, &raw, &filter))
+            .then(|| bounded_binary_capture_view(&raw_bytes, hint, &filter, exit_code))
             .flatten()
         {
+            // The view carries its own failure banner, inside the bound.
             final_output = preview;
             filter = "native:binary-preview".to_string();
             compressed.steps_applied.push("binary_preview".to_string());
             compressed.cache_keys.clear();
-            prepend_failure_status(&mut final_output, exit_code);
         } else {
             prepend_failure_status(&mut final_output, exit_code);
             append_recovery_instruction(&mut final_output, hint, &raw, non_utf8);
@@ -3995,21 +3994,131 @@ fn combine_command_bytes(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
 const NON_UTF8_BANNER: &str =
     "[non-UTF-8 capture: invalid bytes shown as \\xNN, not literal text; exact bytes in tee]\n";
 
-fn safe_binary_capture_preview(
+/// Largest view of an archived capture classified as binary, failure banner and
+/// copied failure lines included.
+const BINARY_VIEW_MAX_BYTES: usize = 1024;
+/// Bytes of the capture shown in hexadecimal at the top of the binary view.
+const BINARY_VIEW_HEX_BYTES: usize = 48;
+/// At most this many readable failure lines are copied into the binary view of
+/// a failed command, as long as the view stays within [`BINARY_VIEW_MAX_BYTES`].
+const BINARY_FAILURE_LINES_MAX: usize = 4;
+/// A copied line holds between these many bytes once colour codes, outer
+/// blanks and the line ending are removed.
+const BINARY_FAILURE_LINE_MIN_BYTES: usize = 8;
+const BINARY_FAILURE_LINE_MAX_BYTES: usize = 200;
+/// Minimum share of printable characters (neither control nor invalid UTF-8)
+/// of a copied line, colour codes removed first.
+const BINARY_FAILURE_LINE_MIN_PRINTABLE_PERCENT: usize = 95;
+
+/// Bounded view of an archived capture classified as binary
+/// ([`is_binary_capture`]): never more than [`BINARY_VIEW_MAX_BYTES`].
+///
+/// Text that binary bytes happen to contain (`×`, a line starting with `E `,
+/// a hexadecimal word after a NUL) never lifts the bound: detectors written for
+/// text match random bytes. When the command failed, readable failure lines
+/// ([`readable_failure_lines`]) are copied inside the bound instead.
+///
+/// Test runners promise a complete raw view, including binary output, and are
+/// left alone. The caller only asks once the exact bytes are archived.
+fn bounded_binary_capture_view(
     bytes: &[u8],
     hint: &str,
-    raw: &str,
     filter: &str,
+    exit_code: i32,
 ) -> Option<String> {
-    // Test runners promise a complete raw view, including binary output. Git
-    // may use NUL as a field separator in otherwise textual commit records.
-    if filter == "lossless:test-output" {
+    if filter == "lossless:test-output" || !is_binary_capture(bytes) {
         return None;
     }
-    let preview = binary_capture_preview(bytes, hint)?;
-    (!command_views::lost_git_identity(raw, &preview)
-        && first_lost_failure_line(raw, &preview).is_none())
-    .then_some(preview)
+    let id = hint.strip_prefix("[raw: ")?.strip_suffix(']')?;
+    let shown = bytes.len().min(BINARY_VIEW_HEX_BYTES);
+    let hex = bytes[..shown]
+        .iter()
+        .map(|byte| format!("{byte:02X}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let mut view = String::new();
+    if exit_code != 0 {
+        view.push_str(&format!("[FAIL] Command failed (exit code: {exit_code})\n"));
+    }
+    view.push_str(&format!(
+        "[binary capture: {} bytes; first {shown} bytes in hex]\n{hex}\n",
+        bytes.len()
+    ));
+    let recall = format!("[tee:{id}] lm-resizer tee read {id}\n");
+    if exit_code != 0 {
+        let lines = readable_failure_lines(bytes);
+        // The label is measured with the largest count it can show.
+        let label = |count: usize| {
+            format!(
+                "[readable failure lines: {count} of {}; exact bytes in tee]\n",
+                lines.len()
+            )
+        };
+        let mut used = view.len() + recall.len() + label(BINARY_FAILURE_LINES_MAX).len();
+        let mut copied = Vec::new();
+        for line in &lines {
+            if copied.len() == BINARY_FAILURE_LINES_MAX {
+                break;
+            }
+            // The line and its line feed.
+            let cost = line.len() + 1;
+            if used + cost <= BINARY_VIEW_MAX_BYTES {
+                used += cost;
+                copied.push(line.as_str());
+            }
+        }
+        if !copied.is_empty() {
+            view.push_str(&label(copied.len()));
+            for line in copied {
+                view.push_str(line);
+                view.push('\n');
+            }
+        }
+    }
+    view.push_str(&recall);
+    debug_assert!(view.len() <= BINARY_VIEW_MAX_BYTES, "{} bytes", view.len());
+    Some(view)
+}
+
+/// Lines of a binary capture worth copying into its bounded view after a
+/// failure, in their order of appearance and without duplicates: valid UTF-8,
+/// [`BINARY_FAILURE_LINE_MIN_BYTES`] to [`BINARY_FAILURE_LINE_MAX_BYTES`] bytes,
+/// at least [`BINARY_FAILURE_LINE_MIN_PRINTABLE_PERCENT`] % printable
+/// characters, and a failure signal (`error`, `failed`, `file.c:42`…). The
+/// remaining control characters are replaced by spaces, so the view never holds
+/// a raw control character other than the line feed.
+fn readable_failure_lines(bytes: &[u8]) -> Vec<String> {
+    use lm_resizer_core::transforms::diagnostic_gate::FAILURE_SIGNAL;
+    let mut lines: Vec<String> = Vec::new();
+    for line in bytes.split(|byte| *byte == b'\n') {
+        // Colour codes may double a line; anything longer is not a diagnostic.
+        if line.len() < BINARY_FAILURE_LINE_MIN_BYTES
+            || line.len() > 4 * BINARY_FAILURE_LINE_MAX_BYTES
+        {
+            continue;
+        }
+        let Ok(text) = std::str::from_utf8(line) else {
+            continue;
+        };
+        let text = inspection_views::strip_ansi(text);
+        let total = text.chars().count();
+        let printable = text.chars().filter(|ch| !ch.is_control()).count();
+        if printable * 100 < total * BINARY_FAILURE_LINE_MIN_PRINTABLE_PERCENT {
+            continue;
+        }
+        let clean: String = text
+            .chars()
+            .map(|ch| if ch.is_control() { ' ' } else { ch })
+            .collect();
+        let clean = clean.trim();
+        if (BINARY_FAILURE_LINE_MIN_BYTES..=BINARY_FAILURE_LINE_MAX_BYTES).contains(&clean.len())
+            && FAILURE_SIGNAL.is_match(clean)
+            && !lines.iter().any(|seen| seen == clean)
+        {
+            lines.push(clean.to_string());
+        }
+    }
+    lines
 }
 
 fn mark_non_utf8_unarchived(output: &mut String) {
@@ -4020,11 +4129,14 @@ fn mark_non_utf8_unarchived(output: &mut String) {
     );
 }
 
-/// A bounded view is safe only once the exact bytes have been archived. A
-/// valid BOM-tagged UTF-16 document is text even though it often contains NULs.
-fn binary_capture_preview(bytes: &[u8], hint: &str) -> Option<String> {
+/// Whether a capture is binary: at least 512 bytes, an escaped rendering above
+/// [`BINARY_VIEW_MAX_BYTES`], and at least 10 % invalid UTF-8 or control bytes
+/// (NUL included; tab, line endings and escape excluded). A valid BOM-tagged
+/// UTF-16 document and NUL-separated text records are text even though they
+/// contain NULs.
+fn is_binary_capture(bytes: &[u8]) -> bool {
     if bytes.len() < 512 {
-        return None;
+        return false;
     }
     let little_endian = bytes.starts_with(&[0xff, 0xfe]);
     let big_endian = bytes.starts_with(&[0xfe, 0xff]);
@@ -4038,7 +4150,7 @@ fn binary_capture_preview(bytes: &[u8], hint: &str) -> Option<String> {
             }
         });
         if char::decode_utf16(units).all(|ch| ch.is_ok()) {
-            return None;
+            return false;
         }
     }
 
@@ -4055,7 +4167,7 @@ fn binary_capture_preview(bytes: &[u8], hint: &str) -> Option<String> {
                     })
             })
         {
-            return None;
+            return false;
         }
     }
 
@@ -4085,21 +4197,7 @@ fn binary_capture_preview(bytes: &[u8], hint: &str) -> Option<String> {
         escaped_bytes += invalid * 4;
         remaining = &remaining[valid.len() + invalid..];
     }
-    if escaped_bytes <= 1024 || bad_bytes * 10 < bytes.len() {
-        return None;
-    }
-    let id = hint.strip_prefix("[raw: ")?.strip_suffix(']')?;
-    let preview = bytes
-        .iter()
-        .take(48)
-        .map(|byte| format!("{byte:02X}"))
-        .collect::<Vec<_>>()
-        .join(" ");
-    Some(format!(
-        "[binary capture: {} bytes; first {} bytes in hex]\n{preview}\n[tee:{id}] lm-resizer tee read {id}\n",
-        bytes.len(),
-        bytes.len().min(48)
-    ))
+    escaped_bytes > BINARY_VIEW_MAX_BYTES && bad_bytes * 10 >= bytes.len()
 }
 
 /// The text shown for captured bytes, and whether invalid UTF-8 was escaped behind

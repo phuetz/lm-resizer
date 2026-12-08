@@ -400,7 +400,7 @@ pub(crate) fn failure_verdict(output: &str) -> bool {
     })
 }
 
-fn strip_ansi(line: &str) -> Cow<'_, str> {
+pub(crate) fn strip_ansi(line: &str) -> Cow<'_, str> {
     static ANSI: LazyLock<Regex> = LazyLock::new(|| {
         // CSI colour/cursor controls and OSC title/hyperlink controls.
         Regex::new(r"(?:\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))|\x{009b}[0-?]*[ -/]*[@-~])").unwrap()

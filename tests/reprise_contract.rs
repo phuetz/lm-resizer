@@ -65,36 +65,213 @@ fn path_bytes() -> Vec<u8> {
         .collect()
 }
 
+/// The bounded view of an archived binary capture, failure banner and
+/// readable failure lines included, never exceeds this size (`src/main.rs`,
+/// `BINARY_VIEW_MAX_BYTES`).
+const BINARY_VIEW_MAX_BYTES: usize = 1024;
+
+/// Checks the bounded binary view and returns it as text. The size is checked
+/// first so that an unbounded dump fails with a short message.
+fn check_binary_view(context: &str, view: &[u8]) -> Result<String, String> {
+    if view.len() > BINARY_VIEW_MAX_BYTES {
+        return Err(format!(
+            "{context}: view of {} bytes, more than {BINARY_VIEW_MAX_BYTES}",
+            view.len()
+        ));
+    }
+    let view = std::str::from_utf8(view)
+        .map_err(|_| format!("{context}: view is not UTF-8"))?
+        .to_string();
+    if !(view.contains("[binary capture:") && view.contains("[tee:")) {
+        return Err(format!("{context}: not a bounded binary view: {view}"));
+    }
+    if !view.chars().all(|c| c == '\n' || !c.is_control()) {
+        return Err(format!("{context}: control character in {view:?}"));
+    }
+    Ok(view)
+}
+
+fn bounded_binary_view(context: &str, view: &[u8]) -> String {
+    check_binary_view(context, view).unwrap_or_else(|error| panic!("{error}"))
+}
+
+fn byte_blocks(count: usize) -> Vec<u8> {
+    (0..count).flat_map(|_| 0u8..=255).collect()
+}
+
+/// Same generator as `seeded_bytes` in `tests/fixtures/reprise_producer.rs`.
+fn seeded_bytes(mut state: u64, len: usize) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(len);
+    while bytes.len() < len {
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        let word = state.wrapping_mul(0x2545_f491_4f6c_dd1d);
+        bytes.extend_from_slice(&word.to_le_bytes());
+    }
+    bytes.truncate(len);
+    bytes
+}
+
 #[test]
 fn reprise_sparse_nul_and_dense_binary_never_hide_errors() {
     let f = Fixture::new("reporter");
-    for (mode, expected) in [
+    for (mode, expected, binary) in [
         (
             "nul-error",
             "error: undefined reference at src/facture.c:42",
+            false,
         ),
         (
             "dense-error",
             "error: diagnostic must remain visible at src/facture.c:42",
+            true,
         ),
     ] {
         for options in [&[][..], &["--json"][..]] {
             let out = f.exec(mode, &[], options);
             assert_eq!(out.status.code(), Some(2));
             let view = if options.is_empty() {
-                String::from_utf8(out.stdout).unwrap()
+                out.stdout
             } else {
                 let value = report(&out);
                 let recovered = f.recovered(&value);
                 assert!(recovered
                     .windows(expected.len())
                     .any(|part| part == expected.as_bytes()));
-                value["output"].as_str().unwrap().to_string()
+                value["output"].as_str().unwrap().as_bytes().to_vec()
             };
-            assert!(view.contains(expected), "{mode}: error absent from {view}");
-            assert!(!view.contains("[binary capture:"), "{mode}: {view}");
+            let view = if binary {
+                // 600 invalid bytes then the diagnostic: classified binary,
+                // bounded, and the readable failure line is copied into the view.
+                let view = bounded_binary_view(mode, &view);
+                assert!(
+                    view.starts_with("[FAIL] Command failed (exit code: 2)\n"),
+                    "{mode}: {view}"
+                );
+                view
+            } else {
+                let view = String::from_utf8(view).unwrap();
+                assert!(!view.contains("[binary capture:"), "{mode}: {view}");
+                view
+            };
+            assert!(
+                view.lines().any(|line| line == expected),
+                "{mode}: error absent from {view}"
+            );
         }
     }
+}
+
+/// Real binary data stays bounded whatever text it happens to contain: a real
+/// executable, seeded random bytes, `×` and the word `error`. A successful
+/// command shows no copied line. `tee read` returns the exact bytes.
+#[test]
+fn reprise_real_binaries_stay_bounded_and_exactly_recoverable() {
+    let cat = Fixture::new("cat");
+    let executable = cat.program.to_str().unwrap().to_string();
+    let reporter = Fixture::new("reporter");
+    let mut cross = byte_blocks(400);
+    cross.extend_from_slice("×".as_bytes());
+    let mut word = byte_blocks(200);
+    word.extend_from_slice(b"\nerror\n");
+    word.extend(byte_blocks(200));
+    // (producer, mode, arguments, exact bytes, text that must stay hidden)
+    type Case<'a> = (&'a Fixture, &'a str, Vec<&'a str>, Vec<u8>, &'a str);
+    let cases: [Case; 4] = [
+        (
+            &cat,
+            "cat",
+            vec![executable.as_str()],
+            std::fs::read(&cat.program).unwrap(),
+            "",
+        ),
+        (
+            &reporter,
+            "random",
+            vec![],
+            seeded_bytes(0x5eed_1234_abcd_0001, 300_000),
+            "",
+        ),
+        (&reporter, "cross", vec![], cross, "×"),
+        (&reporter, "word-error", vec![], word, "error"),
+    ];
+    // Every case is checked before failing, so that each one shows its own result.
+    let mut failures = Vec::new();
+    for (fixture, mode, args, expected, hidden) in &cases {
+        for options in [&[][..], &["--json"][..]] {
+            let context = format!("{mode} {options:?}");
+            let out = fixture.exec(mode, args, options);
+            assert!(out.status.success(), "{context}");
+            let checked = if options.is_empty() {
+                check_binary_view(&context, &out.stdout)
+            } else {
+                let value = report(&out);
+                assert_eq!(
+                    value["original_bytes"].as_u64(),
+                    Some(expected.len() as u64),
+                    "{context}"
+                );
+                // `assert!`, not `assert_eq!`: a mismatch must not print 300 000 bytes.
+                assert!(fixture.recovered(&value) == *expected, "{context}");
+                check_binary_view(&context, value["output"].as_str().unwrap().as_bytes())
+            };
+            match checked {
+                Ok(view) if view.starts_with("[FAIL]") => {
+                    failures.push(format!("{context}: failure banner on success: {view}"))
+                }
+                Ok(view) if !hidden.is_empty() && view.contains(hidden) => {
+                    failures.push(format!("{context}: `{hidden}` copied on success: {view}"))
+                }
+                Ok(_) => {}
+                Err(error) => failures.push(error),
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// A failed command keeps its readable diagnostic inside the bounded view, and
+/// the view stays within the bound when there are more lines than room.
+#[test]
+fn reprise_failed_binary_shows_readable_failure_lines_within_the_bound() {
+    let f = Fixture::new("reporter");
+    let line = "error: undefined reference to `facture_total' in src/x.c:42";
+    let mut expected = byte_blocks(200);
+    expected.push(b'\n');
+    expected.extend_from_slice(line.as_bytes());
+    expected.push(b'\n');
+    expected.extend(byte_blocks(200));
+    for options in [&[][..], &["--json"][..]] {
+        let context = format!("binary-fail {options:?}");
+        let out = f.exec("binary-fail", &[], options);
+        assert_eq!(out.status.code(), Some(3), "{context}");
+        let view = if options.is_empty() {
+            bounded_binary_view(&context, &out.stdout)
+        } else {
+            let value = report(&out);
+            assert_eq!(value["exit_code"], 3);
+            assert!(f.recovered(&value) == expected, "{context}");
+            bounded_binary_view(&context, value["output"].as_str().unwrap().as_bytes())
+        };
+        assert!(
+            view.starts_with("[FAIL] Command failed (exit code: 3)\n"),
+            "{context}: {view}"
+        );
+        assert!(view.lines().any(|shown| shown == line), "{context}: {view}");
+    }
+
+    let out = f.exec("binary-many-fail", &[], &["--json"]);
+    assert_eq!(out.status.code(), Some(4));
+    let value = report(&out);
+    let view = bounded_binary_view(
+        "binary-many-fail",
+        value["output"].as_str().unwrap().as_bytes(),
+    );
+    assert!(view.contains("error: diagnostic 00 "), "{view}");
+    assert!(!view.contains("error: diagnostic 11 "), "{view}");
+    let recovered = String::from_utf8_lossy(&f.recovered(&value)).into_owned();
+    assert_eq!(recovered.matches("error: diagnostic ").count(), 12);
 }
 
 #[test]

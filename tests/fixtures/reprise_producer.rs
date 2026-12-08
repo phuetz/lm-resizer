@@ -76,6 +76,54 @@ fn main() {
             let bytes: Vec<u8> = (0..400).flat_map(|_| 0u8..=255).collect();
             out.write_all(&bytes).unwrap();
         }
+        // `cat <file>`: the exact bytes of a real file, such as this compiled program.
+        "cat" => {
+            let path = std::env::args_os().nth(1).unwrap();
+            out.write_all(&std::fs::read(path).unwrap()).unwrap();
+        }
+        // 300 000 pseudo-random bytes from a fixed seed (xorshift64*), the same
+        // generator as `seeded_bytes` in `tests/reprise_contract.rs`.
+        "random" => {
+            out.write_all(&seeded_bytes(0x5eed_1234_abcd_0001, 300_000))
+                .unwrap();
+        }
+        // `×` (C3 97) inside binary bytes.
+        "cross" => {
+            let mut bytes: Vec<u8> = (0..400).flat_map(|_| 0u8..=255).collect();
+            bytes.extend_from_slice("×".as_bytes());
+            out.write_all(&bytes).unwrap();
+        }
+        // The word `error` on a line of its own inside binary bytes, success.
+        "word-error" => {
+            let block: Vec<u8> = (0..200).flat_map(|_| 0u8..=255).collect();
+            out.write_all(&block).unwrap();
+            out.write_all(b"\nerror\n").unwrap();
+            out.write_all(&block).unwrap();
+        }
+        // A failed command whose binary output holds one readable diagnostic.
+        "binary-fail" => {
+            let block: Vec<u8> = (0..200).flat_map(|_| 0u8..=255).collect();
+            out.write_all(&block).unwrap();
+            out.write_all(b"\nerror: undefined reference to `facture_total' in src/x.c:42\n")
+                .unwrap();
+            out.write_all(&block).unwrap();
+            std::process::exit(3);
+        }
+        // A failed command with more readable diagnostics than the bounded view holds.
+        "binary-many-fail" => {
+            out.write_all(&vec![0xff; 4000]).unwrap();
+            for i in 0..12 {
+                write!(
+                    out,
+                    "\nerror: diagnostic {i:02} {} at src/module_{i:02}.c:{}\n",
+                    "x".repeat(120),
+                    40 + i
+                )
+                .unwrap();
+                out.write_all(&vec![0xfe; 300]).unwrap();
+            }
+            std::process::exit(4);
+        }
         "live" => {
             out.write_all(b"ETUDE_STDOUT\n").unwrap();
             out.flush().unwrap();
@@ -93,4 +141,17 @@ fn main() {
         }
         _ => panic!("unknown synthetic fixture"),
     }
+}
+
+fn seeded_bytes(mut state: u64, len: usize) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(len);
+    while bytes.len() < len {
+        state ^= state >> 12;
+        state ^= state << 25;
+        state ^= state >> 27;
+        let word = state.wrapping_mul(0x2545_f491_4f6c_dd1d);
+        bytes.extend_from_slice(&word.to_le_bytes());
+    }
+    bytes.truncate(len);
+    bytes
 }
