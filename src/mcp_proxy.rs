@@ -242,7 +242,7 @@ pub fn compress_tool_call_result(
                 tee_hint: None,
                 output: String::new(),
             };
-            let _ = record_exec_history(&exec_report, Duration::ZERO);
+            let _ = record_exec_history(&exec_report, Duration::ZERO, None);
         }
     }
 

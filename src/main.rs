@@ -1098,12 +1098,14 @@ struct RewriteShellSegment {
 }
 
 #[derive(Debug, Serialize)]
-struct ExecHistoryRecord {
+struct ExecHistoryRecord<'a> {
     cwd: String,
     #[serde(flatten)]
     tokens: TokenCounts,
     timestamp_unix: u64,
     command: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    command_argv: Option<&'a [String]>,
     exit_code: i32,
     filter: String,
     original_bytes: usize,
@@ -1940,7 +1942,7 @@ async fn run(cli: Cli) -> Result<()> {
                 process_captured_output(&command, &raw, exit_code, false, "", store.as_ref())?;
             attach_report_recovery(&raw, &mut report)?;
             report.command = format!("pipe --filter {filter}");
-            record_exec_history(&report, started.elapsed())?;
+            record_exec_history(&report, started.elapsed(), None)?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
@@ -2022,7 +2024,7 @@ async fn run(cli: Cli) -> Result<()> {
                 store.as_ref(),
             )?;
             attach_report_recovery(&raw, &mut report)?;
-            record_exec_history(&report, started.elapsed())?;
+            record_exec_history(&report, started.elapsed(), Some(&parts))?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
             } else {
@@ -3620,7 +3622,7 @@ fn run_inspected_command(
         tee_hint,
         output,
     };
-    record_exec_history(&report, started.elapsed())?;
+    record_exec_history(&report, started.elapsed(), Some(command))?;
     Ok(report)
 }
 
@@ -3846,7 +3848,7 @@ fn run_exec_command(
         output: final_output,
     };
     perf_stage("final_tokens", phase.elapsed());
-    record_exec_history(&report, started.elapsed())?;
+    record_exec_history(&report, started.elapsed(), Some(command))?;
     Ok(report)
 }
 
@@ -7163,11 +7165,15 @@ fn purge_tee_files(all: bool, file: Option<&str>) -> Result<TeePurgeReport> {
 
 /// Les compteurs sont un confort : un échec d'écriture n'a jamais d'effet sur
 /// la commande ni sur son code de sortie.
-fn record_exec_history(report: &ExecReport, elapsed: Duration) -> Result<()> {
+fn record_exec_history(
+    report: &ExecReport,
+    elapsed: Duration,
+    argv: Option<&[String]>,
+) -> Result<()> {
     if std::env::var("LM_RESIZER_TRACKING").ok().as_deref() == Some("0") {
         return Ok(());
     }
-    if let Err(error) = write_exec_history(report, elapsed) {
+    if let Err(error) = write_exec_history(report, elapsed, argv) {
         match error.downcast_ref::<std::io::Error>() {
             // Refus nommé (lien, lien dur, droits) : l'erreur n'a pas de code système.
             Some(io)
@@ -7186,15 +7192,26 @@ fn record_exec_history(report: &ExecReport, elapsed: Duration) -> Result<()> {
     Ok(())
 }
 
-fn write_exec_history(report: &ExecReport, elapsed: Duration) -> Result<()> {
+fn write_exec_history(
+    report: &ExecReport,
+    elapsed: Duration,
+    argv: Option<&[String]>,
+) -> Result<()> {
     let dir = default_state_dir()?;
     create_private_dir_all(&dir)?;
     let path = dir.join("exec-history.jsonl");
+    // The display string cannot distinguish spaces inside Git option values
+    // from argument boundaries. Keep the actual argv for Git commands.
+    let command_argv = argv.filter(|args| {
+        let inner = exec_wrappers::unwrap(args).inner();
+        command_views::git_subcommand(inner).is_some()
+    });
     let record = ExecHistoryRecord {
         cwd: std::env::current_dir()?.to_string_lossy().into_owned(),
         tokens: report.tokens.clone(),
         timestamp_unix: unix_timestamp(),
         command: report.command.clone(),
+        command_argv,
         exit_code: report.exit_code,
         filter: report.filter.clone(),
         original_bytes: report.original_bytes,
@@ -10962,7 +10979,7 @@ fn handle_mcp_tool_call(id: Value, params: Value, store_path: &Path) -> Value {
                 store.as_ref(),
             )?;
             attach_report_recovery(content, &mut report)?;
-            record_exec_history(&report, started.elapsed())?;
+            record_exec_history(&report, started.elapsed(), Some(&parts))?;
             Ok(json!(report))
         }
         "lm_resizer_retrieve" => {

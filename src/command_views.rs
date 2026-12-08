@@ -17,15 +17,18 @@ pub fn direct_args(command: &[String]) -> Option<Vec<String>> {
 /// (`-C <dir>`, `-c <clé=valeur>`, `--git-dir`, `--no-pager`…), pour reconnaître la sous-commande.
 /// `None` quand aucune sous-commande ne se lit sûrement (option inconnue en fin de ligne).
 pub fn git_without_globals(command: &[String]) -> Option<Vec<String>> {
-    let (_, from_subcommand) = git_split_globals(command)?;
+    let from_subcommand = git_subcommand(command)?;
     let mut out = vec![command.first()?.clone()];
-    out.extend(from_subcommand);
+    out.extend_from_slice(from_subcommand);
     Some(out)
 }
 
-/// Sépare `git [options globales] <sous-commande> …` en (options globales, sous-commande et suite).
-fn git_split_globals(command: &[String]) -> Option<(Vec<String>, Vec<String>)> {
-    let mut rest = &command[1..];
+/// Repère la sous-commande avec les limites d'arguments fournies par l'appelant.
+pub fn git_subcommand<S: AsRef<str>>(command: &[S]) -> Option<&[S]> {
+    let (program, mut rest) = command.split_first()?;
+    if super::command_basename(program.as_ref()) != "git" {
+        return None;
+    }
     // Options globales qui prennent la valeur suivante (sans `=`).
     const WITH_VALUE: [&str; 7] = [
         "-C",
@@ -37,11 +40,11 @@ fn git_split_globals(command: &[String]) -> Option<(Vec<String>, Vec<String>)> {
         "--config-env",
     ];
     while let Some(first) = rest.first() {
+        let first = first.as_ref();
         if !first.starts_with('-') {
-            let globals = command[1..command.len() - rest.len()].to_vec();
-            return Some((globals, rest.to_vec()));
+            return Some(rest);
         }
-        rest = if WITH_VALUE.contains(&first.as_str()) {
+        rest = if WITH_VALUE.contains(&first) {
             rest.get(2..)?
         } else {
             &rest[1..]
