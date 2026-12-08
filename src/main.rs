@@ -4298,10 +4298,12 @@ fn rewrite_command_report(command: &[String]) -> RewriteReport {
     // sortie telle quelle (script choisi par l'utilisateur, sortie des tests demandée, identité),
     // `git-passthrough` aussi : l'enveloppe n'y gagnerait rien et retiendrait la sortie jusqu'à la
     // fin du processus (invite d'identifiants, journal d'un serveur).
-    let supported = !matches!(
-        filter.as_str(),
-        "none" | "generic" | "git-passthrough" | "native_owned"
-    ) && !filter.starts_with("lossless:");
+    let supported = !exec_wrappers::inspect(command).forks_background
+        && !matches!(
+            filter.as_str(),
+            "none" | "generic" | "git-passthrough" | "native_owned"
+        )
+        && !filter.starts_with("lossless:");
     let mut argv = vec![
         "lm-resizer".to_string(),
         "exec".to_string(),
@@ -7282,8 +7284,9 @@ fn command_is_interactive(words: &[String]) -> bool {
     let words = match wrapper_detail.outcome {
         exec_wrappers::UnwrapOutcome::Plain(cmd) => cmd,
         exec_wrappers::UnwrapOutcome::Unwrapped(inner) => return command_is_interactive(inner),
-        exec_wrappers::UnwrapOutcome::Unreadable(_)
-        | exec_wrappers::UnwrapOutcome::Excluded(_) => return true,
+        exec_wrappers::UnwrapOutcome::Unreadable(_) | exec_wrappers::UnwrapOutcome::Excluded(_) => {
+            return true
+        }
     };
     let Some(program) = words.first() else {
         return false;

@@ -57,7 +57,9 @@ pub struct UnwrapDetail<'a, S> {
     pub outcome: UnwrapOutcome<'a, S>,
     /// Noms des programmes d'enveloppe retirés dans l'ordre (ex. `["env", "nice", "timeout"]`).
     pub wrappers: Vec<&'a str>,
-    /// Vrai si une enveloppe retirée forke explicitement en arrière-plan (`setsid -f`/`--fork`).
+    /// Vrai si une enveloppe retirée peut forker en arrière-plan sans attendre la fin du
+    /// programme intérieur (`setsid` sans `-w`/`--wait`, qui forke et rend `0` dès que
+    /// `lm-resizer exec` le place en chef de groupe hors terminal, ainsi que `setsid -f`).
     pub forks_background: bool,
 }
 
@@ -704,9 +706,15 @@ fn peel_nohup<S: AsRef<str>>(command: &[S]) -> StepResult {
 }
 
 /// `setsid [-c] [-f] [-w] [--] COMMAND [ARG]...`
+///
+/// Sans `-w`/`--wait`, `setsid` forke et rend immédiatement `0` dès qu'il est chef de
+/// groupe de processus — ce que `lm-resizer exec` provoque hors terminal via
+/// `configure_process_group` (`process_group(0)`). Toute invocation sans `-w`/`--wait`
+/// marque donc `forks_background = true` pour empêcher la réécriture automatique par
+/// `rewrite`, `rewrite-shell` et les crochets `PreToolUse`.
 fn peel_setsid<S: AsRef<str>>(command: &[S]) -> StepResult {
     let mut idx = 1;
-    let mut forks_background = false;
+    let mut waits = false;
     while idx < command.len() {
         let arg = command[idx].as_ref();
         if arg == "--" {
@@ -714,19 +722,19 @@ fn peel_setsid<S: AsRef<str>>(command: &[S]) -> StepResult {
             return if idx < command.len() {
                 StepResult::Peeled {
                     skip: idx,
-                    forks_background,
+                    forks_background: !waits,
                 }
             } else {
                 StepResult::Unreadable
             };
         }
         match arg {
-            "--ctty" | "--wait" => {
+            "--wait" => {
+                waits = true;
                 idx += 1;
                 continue;
             }
-            "--fork" => {
-                forks_background = true;
+            "--ctty" | "--fork" => {
                 idx += 1;
                 continue;
             }
@@ -738,8 +746,8 @@ fn peel_setsid<S: AsRef<str>>(command: &[S]) -> StepResult {
                 }
                 for ch in short.chars() {
                     match ch {
-                        'c' | 'w' => {}
-                        'f' => forks_background = true,
+                        'w' => waits = true,
+                        'c' | 'f' => {}
                         _ => return StepResult::Unreadable,
                     }
                 }
@@ -749,7 +757,7 @@ fn peel_setsid<S: AsRef<str>>(command: &[S]) -> StepResult {
             _ => {
                 return StepResult::Peeled {
                     skip: idx,
-                    forks_background,
+                    forks_background: !waits,
                 };
             }
         }
@@ -768,18 +776,15 @@ fn peel_chrt<S: AsRef<str>>(command: &[S]) -> StepResult {
         }
         if matches!(
             arg,
-            "--batch"
-                | "--deadline"
-                | "--fifo"
-                | "--idle"
-                | "--other"
-                | "--rr"
-                | "--reset-on-fork"
+            "--batch" | "--deadline" | "--fifo" | "--idle" | "--other" | "--rr" | "--reset-on-fork"
         ) {
             idx += 1;
             continue;
         }
-        if matches!(arg, "--sched-runtime" | "--sched-period" | "--sched-deadline") {
+        if matches!(
+            arg,
+            "--sched-runtime" | "--sched-period" | "--sched-deadline"
+        ) {
             let Some(val) = command.get(idx + 1).map(AsRef::as_ref) else {
                 return StepResult::Unreadable;
             };
@@ -910,9 +915,7 @@ fn is_valid_ionice_classdata(text: &str) -> bool {
 
 /// Durée GNU `timeout` : nombre flottant non négatif suivi éventuellement de `s`, `m`, `h`, `d`.
 fn is_valid_timeout_duration(text: &str) -> bool {
-    let num = text
-        .strip_suffix(['s', 'm', 'h', 'd'])
-        .unwrap_or(text);
+    let num = text.strip_suffix(['s', 'm', 'h', 'd']).unwrap_or(text);
     if num.is_empty() {
         return false;
     }
@@ -946,10 +949,7 @@ fn is_valid_stdbuf_mode(text: &str, allow_line: bool) -> bool {
     if text == "0" {
         return true;
     }
-    let digit_end = text
-        .bytes()
-        .take_while(|b| b.is_ascii_digit())
-        .count();
+    let digit_end = text.bytes().take_while(|b| b.is_ascii_digit()).count();
     if digit_end == 0 {
         return false;
     }
@@ -1077,17 +1077,7 @@ mod tests {
             (&["chrt", "-fR", "50", "cargo", "test"], &["cargo", "test"]),
             (
                 &[
-                    "chrt",
-                    "-d",
-                    "-T",
-                    "1000",
-                    "-P",
-                    "2000",
-                    "-D",
-                    "2000",
-                    "0",
-                    "cargo",
-                    "test",
+                    "chrt", "-d", "-T", "1000", "-P", "2000", "-D", "2000", "0", "cargo", "test",
                 ],
                 &["cargo", "test"],
             ),
@@ -1109,10 +1099,7 @@ mod tests {
                 &["env", "-iu", "X", "-iC", "dir", "cargo", "test"],
                 &["cargo", "test"],
             ),
-            (
-                &["env", "--", "A=1", "cargo", "test"],
-                &["cargo", "test"],
-            ),
+            (&["env", "--", "A=1", "cargo", "test"], &["cargo", "test"]),
             (
                 &[
                     "env", "A=1", "nice", "-n", "10", "timeout", "600", "cargo", "test",
@@ -1191,7 +1178,10 @@ mod tests {
     #[test]
     fn excludes_output_adding_wrappers() {
         for (input, expected_rest) in [
-            (&["time", "cargo", "test"][..], &["time", "cargo", "test"][..]),
+            (
+                &["time", "cargo", "test"][..],
+                &["time", "cargo", "test"][..],
+            ),
             (
                 &["/usr/bin/time", "-v", "cargo", "test"][..],
                 &["/usr/bin/time", "-v", "cargo", "test"][..],
@@ -1217,9 +1207,19 @@ mod tests {
 
     #[test]
     fn detects_setsid_fork_flag() {
+        assert!(inspect(&["setsid", "cargo", "build"]).forks_background);
+        assert!(inspect(&["setsid", "-c", "cargo", "build"]).forks_background);
+        assert!(inspect(&["setsid", "--", "cargo", "build"]).forks_background);
         assert!(inspect(&["setsid", "-f", "cargo", "build"]).forks_background);
-        assert!(inspect(&["nice", "-n", "10", "setsid", "--fork", "cargo", "build"]).forks_background);
+        assert!(inspect(&["nice", "-n", "10", "setsid", "cargo", "build"]).forks_background);
+        assert!(
+            inspect(&["nice", "-n", "10", "setsid", "--fork", "cargo", "build"]).forks_background
+        );
+        assert!(inspect(&["setsid", "-w", "setsid", "cargo", "build"]).forks_background);
         assert!(!inspect(&["setsid", "-w", "cargo", "build"]).forks_background);
+        assert!(!inspect(&["setsid", "--wait", "cargo", "build"]).forks_background);
+        assert!(!inspect(&["setsid", "-fw", "cargo", "build"]).forks_background);
+        assert!(!inspect(&["nice", "-n", "10", "setsid", "-w", "cargo", "build"]).forks_background);
     }
 
     #[test]

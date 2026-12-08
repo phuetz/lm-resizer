@@ -430,6 +430,9 @@ mod tests {
             .map(|r| r["name"].as_str().unwrap())
             .collect();
         names.sort_unstable();
-        assert_eq!(names, vec!["cargo test", "env -S", "python3 -m", "time cargo"]);
+        assert_eq!(
+            names,
+            vec!["cargo test", "env -S", "python3 -m", "time cargo"]
+        );
     }
 }
