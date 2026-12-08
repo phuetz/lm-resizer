@@ -93,6 +93,15 @@ fn main() {
             bytes.extend_from_slice("×".as_bytes());
             out.write_all(&bytes).unwrap();
         }
+        // A 40-character hexadecimal word between NULs, as in `/usr/bin/git`:
+        // it looked like a commit hash and lifted the bound.
+        "hex-word" => {
+            let mut bytes: Vec<u8> = (0..400).flat_map(|_| 0u8..=255).collect();
+            bytes.push(0);
+            bytes.extend_from_slice(&[b'0'; 40]);
+            bytes.push(0);
+            out.write_all(&bytes).unwrap();
+        }
         // The word `error` on a line of its own inside binary bytes, success.
         "word-error" => {
             let block: Vec<u8> = (0..200).flat_map(|_| 0u8..=255).collect();

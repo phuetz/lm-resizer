@@ -164,7 +164,8 @@ fn reprise_sparse_nul_and_dense_binary_never_hide_errors() {
 }
 
 /// Real binary data stays bounded whatever text it happens to contain: a real
-/// executable, seeded random bytes, `×` and the word `error`. A successful
+/// executable, seeded random bytes, `×`, the word `error` and a hexadecimal
+/// word between NULs (taken for a Git hash in `/usr/bin/git`). A successful
 /// command shows no copied line. `tee read` returns the exact bytes.
 #[test]
 fn reprise_real_binaries_stay_bounded_and_exactly_recoverable() {
@@ -176,9 +177,14 @@ fn reprise_real_binaries_stay_bounded_and_exactly_recoverable() {
     let mut word = byte_blocks(200);
     word.extend_from_slice(b"\nerror\n");
     word.extend(byte_blocks(200));
+    let zeros = "0".repeat(40);
+    let mut hex_word = byte_blocks(400);
+    hex_word.push(0);
+    hex_word.extend_from_slice(zeros.as_bytes());
+    hex_word.push(0);
     // (producer, mode, arguments, exact bytes, text that must stay hidden)
     type Case<'a> = (&'a Fixture, &'a str, Vec<&'a str>, Vec<u8>, &'a str);
-    let cases: [Case; 4] = [
+    let cases: [Case; 5] = [
         (
             &cat,
             "cat",
@@ -195,6 +201,7 @@ fn reprise_real_binaries_stay_bounded_and_exactly_recoverable() {
         ),
         (&reporter, "cross", vec![], cross, "×"),
         (&reporter, "word-error", vec![], word, "error"),
+        (&reporter, "hex-word", vec![], hex_word, zeros.as_str()),
     ];
     // Every case is checked before failing, so that each one shows its own result.
     let mut failures = Vec::new();
