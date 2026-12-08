@@ -48,6 +48,8 @@
 - `stats` groups Git commands by subcommand after skipping global options
   such as `--no-pager`, `-C`, `-c`, and `--git-dir`. New Git history entries
   preserve argument boundaries, including paths and values with spaces.
+- Recognized test runners preserve complete traces through
+  `lossless:test-output`, including diagnostics about Git identity.
 
 ## [0.2.8] - 2026-11-28
 
