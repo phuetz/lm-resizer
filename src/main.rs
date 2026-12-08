@@ -6960,10 +6960,19 @@ fn run_tee_command(command: TeeCommand) -> Result<()> {
             context,
         } => {
             let path = resolve_tee_file(&file)?;
-            match (lines, pattern) {
-                (Some(range), _) => write_tee_range(&path, range)?,
-                (_, Some(regex)) => write_tee_matches(&path, &regex, context)?,
-                (None, None) => io::stdout().write_all(&std::fs::read(path)?)?,
+            let mut output = io::BufWriter::new(io::stdout().lock());
+            let bytes = match (lines, pattern) {
+                (Some(range), _) => write_tee_range(&path, range, &mut output)?,
+                (_, Some(regex)) => write_tee_matches(&path, &regex, context, &mut output)?,
+                (None, None) => {
+                    let archive = std::fs::read(&path)?;
+                    output.write_all(&archive)?;
+                    archive.len()
+                }
+            };
+            output.flush()?;
+            if let Some(id) = path.file_stem() {
+                let _ = record_retrieval_feedback(&id.to_string_lossy(), bytes, "tee");
             }
         }
         TeeCommand::Purge { all, file, json } => {
@@ -6989,7 +6998,11 @@ fn parse_tee_range(value: &str) -> std::result::Result<RangeInclusive<usize>, &'
     Ok(first..=last)
 }
 
-fn write_tee_range(path: &Path, range: RangeInclusive<usize>) -> Result<()> {
+fn write_tee_range(
+    path: &Path,
+    range: RangeInclusive<usize>,
+    output: &mut impl Write,
+) -> Result<usize> {
     let mut archive = io::BufReader::new(std::fs::File::open(path)?);
     let (first, last) = range.into_inner();
     let mut selected = Vec::new();
@@ -7006,16 +7019,21 @@ fn write_tee_range(path: &Path, range: RangeInclusive<usize>) -> Result<()> {
             );
         }
     }
-    io::stdout().write_all(&selected)?;
-    Ok(())
+    output.write_all(&selected)?;
+    Ok(selected.len())
 }
 
-fn write_tee_matches(path: &Path, pattern: &regex::bytes::Regex, context: usize) -> Result<()> {
+fn write_tee_matches(
+    path: &Path,
+    pattern: &regex::bytes::Regex,
+    context: usize,
+    output: &mut impl Write,
+) -> Result<usize> {
     let mut archive = io::BufReader::new(std::fs::File::open(path)?);
-    let mut output = io::BufWriter::new(io::stdout().lock());
     let mut before = VecDeque::<Vec<u8>>::new();
     let mut after = 0;
     let mut matched = false;
+    let mut written = 0;
     let mut line = Vec::new();
     while archive.read_until(b'\n', &mut line)? != 0 {
         let text = line
@@ -7025,12 +7043,15 @@ fn write_tee_matches(path: &Path, pattern: &regex::bytes::Regex, context: usize)
         if pattern.is_match(text) {
             for previous in before.drain(..) {
                 output.write_all(&previous)?;
+                written += previous.len();
             }
             output.write_all(&line)?;
+            written += line.len();
             after = context;
             matched = true;
         } else if after > 0 {
             output.write_all(&line)?;
+            written += line.len();
             after -= 1;
         } else if context > 0 {
             if before.len() == context {
@@ -7043,8 +7064,7 @@ fn write_tee_matches(path: &Path, pattern: &regex::bytes::Regex, context: usize)
     if !matched {
         anyhow::bail!("no lines matched pattern {:?}", pattern.as_str());
     }
-    output.flush()?;
-    Ok(())
+    Ok(written)
 }
 
 fn tee_dir() -> Result<PathBuf> {

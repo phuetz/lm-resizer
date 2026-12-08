@@ -40,6 +40,9 @@
 - Explicit `exec` without a terminal adds `-w` to recognized `setsid` wrappers
   when capture creates a process group. A forked child is awaited and its exit
   status is returned.
+- Successful `tee read` calls contribute to the `tee` source in retrieval
+  statistics, using the archive ID and the number of bytes delivered by a
+  full read, a line range, or a regex selection with context.
 
 ## [0.2.8] - 2026-11-28
 
