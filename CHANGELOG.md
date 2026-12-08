@@ -53,6 +53,8 @@
 - `exec` prints a `[tee:…]` hint on stderr when it compacts JSON, keeping the
   hint out of the JSON on stdout. Verbatim captures remain available through
   `tee list` and `exec --json` without a visible recovery hint.
+- `tee list` shows captures newest first by modification time, with file
+  names breaking ties.
 
 ## [0.2.8] - 2026-11-28
 
