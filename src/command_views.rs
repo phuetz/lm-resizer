@@ -353,6 +353,45 @@ fn is_commit_header(row: &str) -> bool {
     })
 }
 
+/// Distinguish renderers that preserve their facts from views that elide lines.
+/// Git log's renderer only changes indentation or clips/removes whole lines,
+/// so its missing lines (including repeated trailers) can be counted directly.
+pub fn has_omitted_lines(filter: &str, raw: &str, view: &str) -> bool {
+    if raw == view {
+        return false;
+    }
+    let kind = filter.strip_prefix("native:").unwrap_or(filter);
+    if matches!(
+        kind,
+        "git-status" | "container-table" | "container-logs" | "tree" | "python-lint"
+    ) {
+        return false;
+    }
+    if kind == "find" {
+        return crate::file_views::paths_omit_records(raw);
+    }
+    if kind == "grep" {
+        return crate::file_views::search_omits_records(raw);
+    }
+    // Patch v2 is a reversible codec, not a set of omitted source lines.
+    if matches!(kind, "git-diff" | "git-show")
+        && patch_view::expand(view).is_ok_and(|expanded| expanded == raw)
+    {
+        return false;
+    }
+    let mut remaining = std::collections::HashMap::<&str, usize>::new();
+    for line in view.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        *remaining.entry(line).or_default() += 1;
+    }
+    for line in raw.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        match remaining.get_mut(line) {
+            Some(count) if *count > 0 => *count -= 1,
+            _ => return true,
+        }
+    }
+    false
+}
+
 /// `git log` sans sentinelle (avec ou sans `--stat`) : un enregistrement par commit, aucun commit
 /// perdu. Les barres de proportion `+++---` disparaissent (le nombre de lignes reste), ainsi que
 /// les lignes vides et les pieds `Signed-off-by` / `Co-authored-by`. Les trois premières

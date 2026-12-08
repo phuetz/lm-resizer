@@ -32,6 +32,7 @@ node scripts/test-install-fallback.cjs
 node bench/public-checks/test-comparison-name.cjs
 node bench/public-checks/check-comparison-name.cjs
 python3 bench/public-checks/ensure_oracle_source.py
+python3 bench/public-checks/real-capture.py self-test
 python3 bench/public-checks/test_source_similarity.py
 python3 bench/public-checks/test_check_public_captures.py
 python3 bench/public-checks/check_public_captures.py
@@ -49,6 +50,10 @@ node scripts/build-release-artifact.cjs native
 node scripts/check-binary-paths.cjs "$target_dir/release/lm-resizer"
 python3 bench/public-checks/check_native_surface.py "$target_dir/release/lm-resizer"
 python3 bench/public-checks/check_windows_contract.py --binary "$target_dir/release/lm-resizer" --output "$target_dir/windows-contract.json"
+rm -rf "$target_dir/release-bench-smoke"
+python3 bench/public-checks/bench-long-lines.py --binary "$target_dir/release/lm-resizer" --work "$target_dir/release-bench-smoke/long-lines" --sizes 1024 >/dev/null
+python3 bench/public-checks/bench-live-listing.py --binary "$target_dir/release/lm-resizer" --directory "$root/bench/corpus" --work "$target_dir/release-bench-smoke/live-listing" --runs 1 >/dev/null
+rm -rf "$target_dir/release-bench-smoke"
 "$root/scripts/smoke-proxy-preview.sh"
 "$root/scripts/check-wasm-package.sh"
 "$root/scripts/publish-wasm.sh" --dry-run
@@ -63,6 +68,7 @@ for archive in dist/lm-resizer-*.tar.gz dist/lm-resizer-*.zip; do
 done
 "$root/scripts/check-publish-readiness.sh" >/dev/null
 "$root/scripts/test-install-grok-skill.sh"
+"$root/scripts/check-skills-sync.sh"
 "$root/scripts/check-readme-install.sh"
 
 printf '%s\n' "lm-resizer release check passed"

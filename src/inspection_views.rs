@@ -400,7 +400,7 @@ pub(crate) fn failure_verdict(output: &str) -> bool {
     })
 }
 
-fn strip_ansi(line: &str) -> Cow<'_, str> {
+pub(crate) fn strip_ansi(line: &str) -> Cow<'_, str> {
     static ANSI: LazyLock<Regex> = LazyLock::new(|| {
         // CSI colour/cursor controls and OSC title/hyperlink controls.
         Regex::new(r"(?:\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))|\x{009b}[0-?]*[ -/]*[@-~])").unwrap()
@@ -440,8 +440,9 @@ fn numeric_summary(line: &str) -> bool {
 
 fn diagnostic_line_pattern(line: &str) -> bool {
     static GENERIC: LazyLock<Regex> = LazyLock::new(|| {
+        // Matches common diagnostic keywords across English, French, German, and Spanish.
         Regex::new(
-            r"(?i)(?:error[\s:\[]|\berr\b|warning[\s:\[]|\bwarn\b|failed|failure|exception|panic)",
+            r"(?i)(?:error[\s:\[]|\berr\b|warning[\s:\[]|\bwarn\b|failed|failure|exception|panic|\bechec\b|\béchec\b|\berreur\b|\bavertissement\b|\bfehler\b|\bfallo\b)",
         )
         .unwrap()
     });
@@ -1237,5 +1238,34 @@ mod tests {
         assert!(out.contains("boolean"));
         assert!(out.contains("null"));
         assert!(out.contains("\"length\":3"));
+    }
+
+    #[test]
+    fn generic_summary_keeps_non_english_diagnostics() {
+        let mut raw = String::new();
+        for i in 0..300 {
+            raw.push_str(&format!("ok   doc{i}.pdf  ouverture 12ms rendu 30ms\n"));
+        }
+        raw.push_str("first line\n");
+        let base = raw.clone();
+
+        let raw_without = format!("{base}last line\n");
+        let expected_without = summarize(Mode::Summary, &raw_without, 0);
+
+        for case in [
+            "doc90.pdf rendu echec",
+            "doc90.pdf rendu échec",
+            "doc90.pdf erreur de rendu",
+            "doc90.pdf Fehler beim Rendern",
+            "doc90.pdf rendu failed",
+            "doc90.pdf un avertissement",
+            "doc90.pdf fallo en el sistema",
+        ] {
+            let raw_with = format!("{base}{case}\nlast line\n");
+            let result = summarize(Mode::Summary, &raw_with, 0);
+            assert!(result.contains(case), "lost diagnostic: {case}");
+        }
+
+        assert_eq!(expected_without, summarize(Mode::Summary, &raw_without, 0));
     }
 }

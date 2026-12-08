@@ -374,6 +374,12 @@ fn direct_ls_and_tree_archive_the_native_producer_not_the_view() {
         assert_eq!(report["original_bytes"], raw.len());
         assert_eq!(recovered, raw.as_bytes());
         assert!(report["output"].as_str().unwrap().contains("only.txt"));
+        if program == "tree" {
+            assert!(report["output"]
+                .as_str()
+                .unwrap()
+                .contains("0 directories, 1 file"));
+        }
         assert!(report["filtered_bytes"].as_u64().unwrap() < raw.len() as u64);
         assert!(report["tee_hint"].is_string());
     }

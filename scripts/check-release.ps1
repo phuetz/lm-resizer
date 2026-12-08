@@ -46,6 +46,7 @@ Invoke-Checked "installer fallback" { node scripts/test-install-fallback.cjs }
 Invoke-Checked "comparison name regressions" { node bench/public-checks/test-comparison-name.cjs }
 Invoke-Checked "comparison name" { node bench/public-checks/check-comparison-name.cjs }
 Invoke-Checked "oracle source" { python bench/public-checks/ensure_oracle_source.py }
+Invoke-Checked "real capture oracle" { python bench/public-checks/real-capture.py self-test }
 Invoke-Checked "source similarity regressions" { python bench/public-checks/test_source_similarity.py }
 Invoke-Checked "public capture regressions" { python bench/public-checks/test_check_public_captures.py }
 Invoke-Checked "source similarity" { python bench/public-checks/check_source_similarity.py }
@@ -69,6 +70,11 @@ $contract = Join-Path $targetDir "windows-contract.json"
 Invoke-Checked "native binary paths" { node scripts/check-binary-paths.cjs $binary }
 Invoke-Checked "native public surface" { python bench/public-checks/check_native_surface.py $binary }
 Invoke-Checked "Windows byte contracts" { python bench/public-checks/check_windows_contract.py --binary $binary --output $contract }
+$benchSmoke = Join-Path $targetDir "release-bench-smoke"
+if (Test-Path $benchSmoke) { Remove-Item -Recurse -Force $benchSmoke }
+Invoke-Checked "long lines benchmark smoke" { python bench/public-checks/bench-long-lines.py --binary $binary --work (Join-Path $benchSmoke "long-lines") --sizes 1024 | Out-Null }
+Invoke-Checked "live listing benchmark smoke" { python bench/public-checks/bench-live-listing.py --binary $binary --directory (Join-Path $root "bench/corpus") --work (Join-Path $benchSmoke "live-listing") --runs 1 | Out-Null }
+if (Test-Path $benchSmoke) { Remove-Item -Recurse -Force $benchSmoke }
 Invoke-Checked "smoke-proxy-preview.ps1" {
   powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "smoke-proxy-preview.ps1")
 }
@@ -87,6 +93,7 @@ foreach ($archive in Get-ChildItem (Join-Path $root "dist") -File | Where-Object
   Invoke-Checked "archive comparison name" { node bench/public-checks/check-comparison-name.cjs $archive.FullName }
 }
 Invoke-Checked "installer regressions" { bash scripts/test-install-grok-skill.sh }
+Invoke-Checked "skill synchronization" { bash scripts/check-skills-sync.sh }
 Invoke-Checked "README installation" { bash scripts/check-readme-install.sh }
 Invoke-Checked "check-publish-readiness.ps1" {
   powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "check-publish-readiness.ps1")

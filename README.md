@@ -89,6 +89,16 @@ On Windows, the first command is `lm-resizer exec -- cmd.exe /d /c echo hello`. 
 
 Read an identifier from the output, the JSON `tee_hint`, or `tee list`, then run `lm-resizer tee read <id>`. A JSON hint looks like `[raw: 5891b5b522d5]`; archives use `.log`. `lm-resizer --version` reports `lm-resizer 0.2.8`.
 
+~~~bash
+lm-resizer tee read <id> --lines 120:140
+lm-resizer tee read <id> --pattern '^error:' --context 2
+lm-resizer tee read <id> --pattern '-->'
+~~~
+
+`--lines` (`--lignes`) selects an inclusive range, with lines numbered from 1. `--pattern` (`--motif`) applies a Rust regex to each line's content before its line ending. Use one selector per read. With `--pattern`, `--context` (`--contexte`) adds up to N lines on each side of a match. Overlapping context appears once, in archive order. Both selectors preserve the selected bytes and line endings.
+
+The exit code is **0** on success, **1** for a read error, out-of-bounds range or no match, and **2** for invalid arguments.
+
 Default capture uses a shared pipe. Separate-stream modes (`--stream`, `--raw-on-failure`) preserve each stream's bytes and order but cannot guarantee chronology between streams. For a short failure, the displayed body stays raw and the process exit code remains unchanged. JSON carries provenance in `streams`; streaming mode does not repeat output already displayed. The archive contains only producer bytes.
 
 `exec` archives output until EOF, without a 10 MiB cap. With separate streams, blocks are archived in drainage order: a block can land in the middle of a long line from the other stream. The view may add a `[stderr]` boundary and an ordering annotation; these additions are absent from tee. The `streams.layout` field describes text before filtering, which may differ from the final view.
@@ -197,7 +207,7 @@ lm-resizer uninstall-hooks --client all --project-dir .
 lm-resizer uninstall --client all --scope all --project-dir .
 ~~~
 
-   `--scope all` covers the project and the global configurations (`project` or `global` alone also work). This removes only the `lm-resizer` entry from `.mcp.json` and `.cursor/mcp.json` (key `mcpServers`), from `.vscode/mcp.json` (key `servers`) and the `[mcp_servers.lm_resizer]` table of `~/.codex/config.toml` (Codex uses the global scope); other servers stay, and JSON files and `~/.codex/config.toml` remain even when empty because their origin is unknown. Codex global configuration is untouched by `--scope project`.
+   `--scope all` covers the project and the global configurations (`project` or `global` alone also work). This removes only the `lm-resizer` entry from the project `.mcp.json`, Claude's user `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`), and `.cursor/mcp.json` (key `mcpServers`), from `.vscode/mcp.json` (key `servers`) and the `[mcp_servers.lm_resizer]` table of `~/.codex/config.toml` (Codex uses the global scope); other servers stay, and JSON files and `~/.codex/config.toml` remain even when empty because their origin is unknown. Codex global configuration is untouched by `--scope project`.
 
 3. Recorded data. Run `lm-resizer config` to find `state_directory`. An explicit `LM_RESIZER_STATE_DIR` takes precedence, followed by `%LOCALAPPDATA%\lm-resizer` on Windows, `$XDG_STATE_HOME/lm-resizer` when `XDG_STATE_HOME` is absolute, and `~/.local/state/lm-resizer`. Empty variables count as unset. Earlier releases used `~/lm-resizer`. That location remains in use when it contains recognized state outside a Git checkout or source tree.
 

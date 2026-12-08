@@ -269,7 +269,7 @@ fn uninstall_from_another_binary_path_removes_the_generated_hooks() {
 }
 
 /// Régression de portée : installer en portée globale puis désinstaller en portée projet laissait
-/// `~/.mcp.json` et `~/.cursor/mcp.json`. `--scope all` retire les deux portées.
+/// Le registre Claude utilisateur et `~/.cursor/mcp.json`. `--scope all` retire les deux portées.
 #[test]
 fn uninstall_with_scope_all_removes_project_and_global_entries() {
     let home = tempfile::tempdir().unwrap();
@@ -323,6 +323,7 @@ fn uninstall_with_scope_all_removes_project_and_global_entries() {
         vec![
             ".cursor/mcp.json",
             ".vscode/mcp.json",
+            "~/.claude/.claude.json",
             "~/.codex/config.toml",
             "~/.cursor/mcp.json"
         ]
@@ -334,6 +335,7 @@ fn uninstall_with_scope_all_removes_project_and_global_entries() {
     for path in [
         project.join(".cursor/mcp.json"),
         project.join(".vscode/mcp.json"),
+        home.join(".claude/.claude.json"),
         home.join(".cursor/mcp.json"),
     ] {
         assert_empty_json_config(&path);

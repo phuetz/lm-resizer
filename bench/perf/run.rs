@@ -22,8 +22,7 @@ const URL: &str = "https://github.com/microsoft/TypeScript.git";
 struct Args {
     #[arg(long)]
     binary: PathBuf,
-    /// Proof emitted by bench/real/build.py (not included in this public export) for this exact
-    /// Cargo artifact.
+    /// Proof emitted by bench/public-checks/build-perf-proof.py for this exact Cargo artifact.
     #[arg(long)]
     build_proof: PathBuf,
     /// Original release binary for full JSON/stdout/stderr parity.

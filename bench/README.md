@@ -1,5 +1,9 @@
 # Banc comparatif côté à côte
 
+Pour compléter les fixtures par une commande réelle capturée une seule fois et
+rejouée avec un oracle indépendant des faits visibles, voir
+[real-capture.md](real-capture.md).
+
 Depuis un checkout Linux de LM Resizer :
 
 ```bash

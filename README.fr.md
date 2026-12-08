@@ -91,6 +91,16 @@ Sous Windows, la première commande est `lm-resizer exec -- cmd.exe /d /c echo h
 
 Prenez un identifiant dans la sortie, dans le champ JSON `tee_hint` ou dans `tee list`, puis lancez `lm-resizer tee read <id>`. Un rappel JSON ressemble à `[raw: 5891b5b522d5]` ; les archives portent l'extension `.log`. `lm-resizer --version` affiche `lm-resizer 0.2.8`.
 
+~~~bash
+lm-resizer tee read <id> --lines 120:140
+lm-resizer tee read <id> --pattern '^error:' --context 2
+lm-resizer tee read <id> --pattern '-->'
+~~~
+
+`--lines` (`--lignes`) sélectionne une plage inclusive, numérotée à partir de la ligne 1. `--pattern` (`--motif`) applique une expression régulière Rust au contenu de chaque ligne, avant le saut de ligne. Utilisez un seul sélecteur par lecture. Avec `--pattern`, `--context` (`--contexte`) ajoute jusqu’à N lignes de part et d’autre d’une correspondance. Les chevauchements apparaissent une seule fois, dans l’ordre de l’archive. Les deux sélecteurs préservent les octets sélectionnés et leurs fins de ligne.
+
+Le code de sortie est **0** en cas de succès, **1** si la lecture échoue, si la plage dépasse l’archive ou si le motif ne trouve aucune ligne, et **2** si les arguments sont invalides.
+
 La capture par défaut utilise un tube commun. Les modes à flux séparés (`--stream`, `--raw-on-failure`) conservent les octets et l'ordre de chaque flux, sans garantir la chronologie entre eux. Pour un échec court, le corps affiché reste brut et le code de sortie du processus reste inchangé. Le JSON décrit la provenance dans `streams` ; le mode flux ne répète pas la sortie déjà affichée. L'archive ne contient que les octets du producteur.
 
 `exec` archive la sortie jusqu’à EOF, sans plafond de 10 Mio. En modes à flux séparés, les blocs sont archivés dans l’ordre de leur drainage : un bloc peut tomber au milieu d’une longue ligne de l’autre flux. La vue peut ajouter une frontière `[stderr]` et une annotation sur cet ordre ; ces ajouts ne font pas partie du tee. Le champ `streams.layout` décrit le texte avant filtrage, pas forcément la vue finale.
@@ -203,7 +213,7 @@ lm-resizer uninstall-hooks --client all --project-dir .
 lm-resizer uninstall --client all --scope all --project-dir .
 ~~~
 
-   `--scope all` couvre les configurations du projet et les globales (`project` ou `global` seules fonctionnent aussi). Cette commande retire seulement l'entrée `lm-resizer` de `.mcp.json` et `.cursor/mcp.json` (clé `mcpServers`), de `.vscode/mcp.json` (clé `servers`) et la table `[mcp_servers.lm_resizer]` de `~/.codex/config.toml` (Codex utilise la portée globale) ; les autres serveurs, les fichiers JSON et `~/.codex/config.toml` restent même vides, leur origine étant inconnue. `--scope project` ne modifie pas la configuration globale Codex.
+   `--scope all` couvre les configurations du projet et les globales (`project` ou `global` seules fonctionnent aussi). Cette commande retire seulement l'entrée `lm-resizer` du `.mcp.json` du projet, du registre utilisateur Claude `~/.claude.json` (ou `$CLAUDE_CONFIG_DIR/.claude.json`) et de `.cursor/mcp.json` (clé `mcpServers`), de `.vscode/mcp.json` (clé `servers`) et la table `[mcp_servers.lm_resizer]` de `~/.codex/config.toml` (Codex utilise la portée globale) ; les autres serveurs, les fichiers JSON et `~/.codex/config.toml` restent même vides, leur origine étant inconnue. `--scope project` ne modifie pas la configuration globale Codex.
 
 3. Les données enregistrées. Lancez `lm-resizer config` pour connaître le dossier `state_directory`. Il suit cet ordre de priorité : `LM_RESIZER_STATE_DIR`, `%LOCALAPPDATA%\lm-resizer` sous Windows, `$XDG_STATE_HOME/lm-resizer` si `XDG_STATE_HOME` est absolu, puis `~/.local/state/lm-resizer`. Une variable vide compte comme absente. Les versions antérieures utilisaient `~/lm-resizer`. Ce dossier reste utilisé s’il contient un état reconnu et se trouve hors d’un dépôt Git ou d’un arbre source.
 
