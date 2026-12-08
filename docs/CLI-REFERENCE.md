@@ -263,13 +263,19 @@ pas réémis à la fin.
 Une capture tamponnée franchement binaire d'au moins 512 octets dont le rendu
 échappé dépasse 1 024 octets reçoit, si l'archive existe, une vue UTF-8 d'au
 plus 1 024 octets : taille exacte, aperçu hexadécimal et commande `tee read`.
-Le critère est la présence de NUL ou au moins 10 % d'octets invalides ou de
-contrôles (hors tabulation, fin de ligne et échappement). L'UTF-16 valide avec
+Le critère est au moins 10 % d'octets invalides ou de contrôles, y compris NUL
+(hors tabulation, fin de ligne et échappement). Un NUL isolé ne suffit donc pas
+à masquer un journal ou une liste de chemins. Une ligne d'échec identifiable
+reste visible même si le contenu est majoritairement binaire. L'UTF-16 valide avec
 BOM, les journaux essentiellement textuels et les identités Git séparées par
 NUL restent lisibles. Les sorties de lanceurs de tests gardent leur garantie
 de transmission intégrale, même si elles contiennent des NUL. Sans archive,
 le rendu échappé complet est conservé et sa bannière précise que les octets
 n'ont pas été archivés.
+
+Les vues d'inspection `err`, `test` et `summary` rendent elles aussi le texte
+complet lorsqu'elles ont écarté du contenu mais que l'archive est indisponible,
+notamment avec `LM_RESIZER_TEE=0`.
 
 `compress` ne refuse pas la réduction : il **réinjecte** les lignes d'échec
 omises à la suite du texte, dans leur ordre d'origine, sous le marqueur

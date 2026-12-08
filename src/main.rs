@@ -3524,7 +3524,7 @@ fn run_inspected_command(
         format!("native:{filter}")
     };
     // Garde finale : une vue qui perd un hash de commit ou un sujet est remplacée par le brut.
-    let filter = if mode.is_none() && command_views::lost_git_identity(&raw, &output) {
+    let mut filter = if mode.is_none() && command_views::lost_git_identity(&raw, &output) {
         output = raw.clone();
         "native:git-identity-guard".to_string()
     } else {
@@ -3548,7 +3548,7 @@ fn run_inspected_command(
         || (mode.is_none()
             && !filter.starts_with("lossless:")
             && ((filter.contains("toml:") && view_changed)
-                || command_views::has_omitted_lines(&raw, &output)));
+                || command_views::has_omitted_lines(&filter, &raw, &output)));
     if !matches!(mode, Some(inspection_views::Mode::Raw)) {
         // Une vue raccourcie finit par un retour à la ligne (l'invite ne se colle pas à sa dernière
         // ligne) ; une sortie rendue à l'identique garde ses octets.
@@ -3559,6 +3559,7 @@ fn run_inspected_command(
     }
     let tee_hint = archive_raw_bytes(&captured.raw)?;
     let mut restored_without_archive = false;
+    let mut restored_for_omissions = false;
     if let Some(hint) = &tee_hint {
         if let Some(preview) = mode
             .is_none()
@@ -3566,6 +3567,7 @@ fn run_inspected_command(
             .flatten()
         {
             output = preview;
+            filter = "native:binary-preview".to_string();
             prepend_failure_status(&mut output, captured.code);
             compression_steps.push("binary_preview".to_string());
             cache_keys.clear();
@@ -3574,6 +3576,7 @@ fn run_inspected_command(
             if has_omissions
                 && show_recovery_for_omissions(&mut output, hint, &raw, captured.code, non_utf8)
             {
+                restored_for_omissions = true;
                 compression_steps = vec!["passthrough_larger".to_string()];
                 cache_keys.clear();
             }
@@ -3589,6 +3592,7 @@ fn run_inspected_command(
     }
     if !(mode.is_some()
         || restored_without_archive
+        || restored_for_omissions
         || has_launch_error
         || non_utf8 && tee_hint.is_some())
         && output != raw
@@ -3652,7 +3656,7 @@ fn run_exec_command(
     };
     perf_stage("capture", started.elapsed());
     let phase = Instant::now();
-    let (filter, mut filtered) = if failed_to_launch {
+    let (mut filter, mut filtered) = if failed_to_launch {
         ("native:launch-error".to_string(), raw.clone())
     } else if raw_on_failure && exit_code != 0 {
         ("raw_on_failure".to_string(), raw.clone())
@@ -3752,7 +3756,7 @@ fn run_exec_command(
     let view_changed = final_output != raw;
     let has_omissions = !filter.starts_with("lossless:")
         && ((filter.contains("toml:") && view_changed)
-            || command_views::has_omitted_lines(&raw, &final_output));
+            || command_views::has_omitted_lines(&filter, &raw, &final_output));
     if streams
         .as_ref()
         .is_some_and(|streams| streams.stdout_bytes > 0 && streams.stderr_bytes > 0)
@@ -3763,12 +3767,14 @@ fn run_exec_command(
         final_output.push_str("[capture: stdout and stderr captured separately; displayed order is not chronological]\n");
     }
     let mut restored_without_archive = false;
+    let mut restored_for_omissions = false;
     if let Some(hint) = &tee_hint {
         if let Some(preview) = (!(stream || raw_on_failure && exit_code != 0))
             .then(|| safe_binary_capture_preview(&raw_bytes, hint, &raw, &filter))
             .flatten()
         {
             final_output = preview;
+            filter = "native:binary-preview".to_string();
             compressed.steps_applied.push("binary_preview".to_string());
             compressed.cache_keys.clear();
             prepend_failure_status(&mut final_output, exit_code);
@@ -3778,6 +3784,7 @@ fn run_exec_command(
             if has_omissions
                 && show_recovery_for_omissions(&mut final_output, hint, &raw, exit_code, non_utf8)
             {
+                restored_for_omissions = true;
                 compressed.steps_applied = vec!["passthrough_larger".to_string()];
                 compressed.cache_keys.clear();
             }
@@ -3794,6 +3801,7 @@ fn run_exec_command(
 
     if !failed_to_launch
         && !restored_without_archive
+        && !restored_for_omissions
         && !(non_utf8 && tee_hint.is_some() && !(raw_on_failure && exit_code != 0))
         && final_output != raw
         && final_output.len() >= raw.len()
@@ -3999,7 +4007,9 @@ fn safe_binary_capture_preview(
         return None;
     }
     let preview = binary_capture_preview(bytes, hint)?;
-    (!command_views::lost_git_identity(raw, &preview)).then_some(preview)
+    (!command_views::lost_git_identity(raw, &preview)
+        && first_lost_failure_line(raw, &preview).is_none())
+    .then_some(preview)
 }
 
 fn mark_non_utf8_unarchived(output: &mut String) {
@@ -4058,7 +4068,7 @@ fn binary_capture_preview(bytes: &[u8], hint: &str) -> Option<String> {
         escaped_bytes += invalid * 4;
         remaining = &remaining[valid.len() + invalid..];
     }
-    if escaped_bytes <= 1024 || (!bytes.contains(&0) && bad_bytes * 10 < bytes.len()) {
+    if escaped_bytes <= 1024 || bad_bytes * 10 < bytes.len() {
         return None;
     }
     let id = hint.strip_prefix("[raw: ")?.strip_suffix(']')?;
@@ -6697,8 +6707,9 @@ fn show_recovery_for_omissions(
         *output = candidate;
         return false;
     }
-    let mut complete = if exit_code != 0 {
-        format!("[FAIL] Command failed (exit code: {exit_code})\n{raw}")
+    let failure_line = format!("[FAIL] Command failed (exit code: {exit_code})\n");
+    let mut complete = if exit_code != 0 && !raw.starts_with(&failure_line) {
+        format!("{failure_line}{raw}")
     } else {
         raw.to_string()
     };

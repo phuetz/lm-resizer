@@ -14,6 +14,44 @@ struct Record<'a> {
 // and file names even on modest outputs. Keep a bound for very large listings.
 const RECORDS_PER_GROUP: usize = 200;
 const PATH_GROUPS: usize = 200;
+static SEARCH_ROW: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"^(.+?):([0-9]+):(.*)$").unwrap());
+
+/// Whether the grouped path renderer's own limits discard any records.
+pub(crate) fn paths_omit_records(raw: &str) -> bool {
+    let mut groups = std::collections::HashMap::<&str, usize>::new();
+    for path in raw.lines().filter(|line| !line.is_empty()) {
+        if path.contains('\0') || path.starts_with("find:") || path == "[stderr]" {
+            return false; // paths() returns the raw input for these layouts.
+        }
+        let group = path.rsplit_once('/').map_or(".", |(group, _)| group);
+        *groups.entry(group).or_default() += 1;
+    }
+    groups.len() > PATH_GROUPS || groups.values().any(|count| *count > RECORDS_PER_GROUP)
+}
+
+/// Whether the search renderer removes a diagnostic boundary or exceeds its
+/// per-file record limit; rearranging a path and line number is not an omission.
+pub(crate) fn search_omits_records(raw: &str) -> bool {
+    let mut groups = std::collections::HashMap::<&str, usize>::new();
+    for line in raw.lines().filter(|line| !line.is_empty()) {
+        if line == "[stderr]"
+            || (line.starts_with("grep: ") && line.ends_with(": binary file matches"))
+        {
+            return true;
+        }
+        let Some(captures) = SEARCH_ROW.captures(line) else {
+            return false; // search() returns the raw input for unknown layouts.
+        };
+        let path = captures.get(1).expect("path capture").as_str();
+        let text = captures.get(3).expect("text capture").as_str();
+        if SEARCH_ROW.is_match(text) || path.chars().all(|c| c.is_ascii_digit()) {
+            return false;
+        }
+        *groups.entry(path).or_default() += 1;
+    }
+    groups.values().any(|count| *count > RECORDS_PER_GROUP)
+}
 
 // Stable sorting of a flat record stream preserves occurrence order inside
 // each group. Both filesystem presentations share this layout, not a parser.
@@ -57,8 +95,6 @@ fn grouped_page(mut records: Vec<Record<'_>>, search: bool) -> String {
 }
 
 pub fn search(raw: &str) -> String {
-    static MATCH: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r"^(.+?):([0-9]+):(.*)$").unwrap());
     let parsed: Option<Vec<Record<'_>>> = raw
         .lines()
         .filter(|s| {
@@ -67,13 +103,13 @@ pub fn search(raw: &str) -> String {
                 && !(s.starts_with("grep: ") && s.ends_with(": binary file matches"))
         })
         .map(|line| {
-            let captures = MATCH.captures(line)?;
+            let captures = SEARCH_ROW.captures(line)?;
             let (path, number, text) = (
                 captures.get(1)?.as_str(),
                 captures.get(2)?.as_str(),
                 captures.get(3)?.as_str(),
             );
-            if MATCH.is_match(text) || path.chars().all(|c| c.is_ascii_digit()) {
+            if SEARCH_ROW.is_match(text) || path.chars().all(|c| c.is_ascii_digit()) {
                 return None;
             }
             Some(Record {

@@ -353,10 +353,30 @@ fn is_commit_header(row: &str) -> bool {
     })
 }
 
-/// Detect missing or clipped nonempty lines, including repeated lines and Git
-/// trailers. Indentation changes alone do not count as an omission.
-pub fn has_omitted_lines(raw: &str, view: &str) -> bool {
+/// Distinguish renderers that preserve their facts from views that elide lines.
+/// Git log's renderer only changes indentation or clips/removes whole lines,
+/// so its missing lines (including repeated trailers) can be counted directly.
+pub fn has_omitted_lines(filter: &str, raw: &str, view: &str) -> bool {
     if raw == view {
+        return false;
+    }
+    let kind = filter.strip_prefix("native:").unwrap_or(filter);
+    if matches!(
+        kind,
+        "git-status" | "container-table" | "container-logs" | "tree" | "python-lint"
+    ) {
+        return false;
+    }
+    if kind == "find" {
+        return crate::file_views::paths_omit_records(raw);
+    }
+    if kind == "grep" {
+        return crate::file_views::search_omits_records(raw);
+    }
+    // Patch v2 is a reversible codec, not a set of omitted source lines.
+    if matches!(kind, "git-diff" | "git-show")
+        && patch_view::expand(view).is_ok_and(|expanded| expanded == raw)
+    {
         return false;
     }
     let mut remaining = std::collections::HashMap::<&str, usize>::new();
