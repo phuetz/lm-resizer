@@ -4042,6 +4042,23 @@ fn binary_capture_preview(bytes: &[u8], hint: &str) -> Option<String> {
         }
     }
 
+    // Textual records separated by NUL are common in `find -print0` and
+    // similar tools. Short names can contain more than 10% separators while
+    // still being text, so their delimiter density alone must not hide them.
+    if let Some(records) = bytes.strip_suffix(&[0]) {
+        if !records.is_empty()
+            && records.split(|byte| *byte == 0).all(|record| {
+                !record.is_empty()
+                    && std::str::from_utf8(record).is_ok_and(|text| {
+                        text.chars()
+                            .all(|ch| !ch.is_control() || matches!(ch, '\t' | '\n' | '\r'))
+                    })
+            })
+        {
+            return None;
+        }
+    }
+
     let mut bad_bytes = 0usize;
     let mut escaped_bytes = 0usize;
     let mut remaining = bytes;

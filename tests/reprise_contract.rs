@@ -106,6 +106,25 @@ fn reprise_find_print0_remains_literal() {
 }
 
 #[test]
+fn reprise_dense_nul_delimited_text_remains_literal() {
+    let f = Fixture::new("find");
+    let expected: Vec<u8> = (0..200)
+        .flat_map(|i| format!("a/{i:03}\0").into_bytes())
+        .collect();
+    for options in [&[][..], &["--json"][..]] {
+        let out = f.exec("print0-short", &["a", "-type", "f", "-print0"], options);
+        assert!(out.status.success());
+        if options.is_empty() {
+            assert_eq!(out.stdout, expected);
+        } else {
+            let value = report(&out);
+            assert_eq!(value["output"].as_str().unwrap().as_bytes(), expected);
+            assert_eq!(f.recovered(&value), expected);
+        }
+    }
+}
+
+#[test]
 fn reprise_grouped_views_signal_actual_omissions_and_recover_exactly() {
     for (program, mode, args) in [
         ("find", "find-many", vec!["src", "-name", "*.rs"]),

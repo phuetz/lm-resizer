@@ -24,6 +24,11 @@ fn main() {
                 write!(out, "src/module_{i:03}.rs\0").unwrap();
             }
         }
+        "print0-short" => {
+            for i in 0..200 {
+                write!(out, "a/{i:03}\0").unwrap();
+            }
+        }
         "find-many" => {
             for i in 0..205 {
                 writeln!(

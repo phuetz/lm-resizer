@@ -265,7 +265,9 @@ Une capture tamponnée franchement binaire d'au moins 512 octets dont le rendu
 plus 1 024 octets : taille exacte, aperçu hexadécimal et commande `tee read`.
 Le critère est au moins 10 % d'octets invalides ou de contrôles, y compris NUL
 (hors tabulation, fin de ligne et échappement). Un NUL isolé ne suffit donc pas
-à masquer un journal ou une liste de chemins. Une ligne d'échec identifiable
+à masquer un journal. Les enregistrements textuels non vides séparés et terminés
+par NUL restent complets même si les séparateurs dépassent 10 %, par exemple
+une liste `find -print0` de noms courts. Une ligne d'échec identifiable
 reste visible même si le contenu est majoritairement binaire. L'UTF-16 valide avec
 BOM, les journaux essentiellement textuels et les identités Git séparées par
 NUL restent lisibles. Les sorties de lanceurs de tests gardent leur garantie
