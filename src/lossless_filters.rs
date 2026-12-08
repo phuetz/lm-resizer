@@ -53,6 +53,15 @@ pub fn filter(command: &[String], raw: &str) -> Option<(&'static str, String)> {
 
 fn unwrap_runner(mut command: &[String]) -> &[String] {
     loop {
+        match crate::exec_wrappers::unwrap(command) {
+            crate::exec_wrappers::UnwrapOutcome::Unwrapped(inner) => {
+                command = inner;
+                continue;
+            }
+            crate::exec_wrappers::UnwrapOutcome::Unreadable(_)
+            | crate::exec_wrappers::UnwrapOutcome::Excluded(_) => return command,
+            crate::exec_wrappers::UnwrapOutcome::Plain(_) => {}
+        }
         let Some(first) = command.first() else {
             return command;
         };
@@ -731,5 +740,28 @@ pub(crate) mod tests {
             let (_, view) = filter(&["cargo".into(), sub.into()], &raw).unwrap();
             assert_eq!(expand(&view).unwrap(), raw);
         }
+    }
+
+    #[test]
+    fn unwrap_runner_unwraps_execution_wrappers() {
+        let cmd: Vec<String> = [
+            "env", "A=1", "nice", "-n", "10", "timeout", "60", "cargo", "build",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        assert_eq!(unwrap_runner(&cmd), &cmd[7..]);
+
+        let unreadable: Vec<String> = ["nice", "--bogus", "cargo", "build"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(unwrap_runner(&unreadable), unreadable.as_slice());
+
+        let excluded: Vec<String> = ["time", "cargo", "build"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(unwrap_runner(&excluded), excluded.as_slice());
     }
 }
