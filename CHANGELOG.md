@@ -1,5 +1,23 @@
 # Changelog
 
+## [Unreleased]
+
+### Execution wrappers and statistics
+- Recognize POSIX/Linux execution wrappers (`env`, `nice`, `ionice`, `timeout`,
+  `stdbuf`, `nohup`, `setsid`, `chrt`, `taskset`) and chained combinations via a
+  single conservative unwrapper shared by filter routing, test-runner detection,
+  interactive/live-output guards, `rewrite-shell`, the `PreToolUse` hook and
+  statistics aggregation. Unknown options or unreadable forms stay on
+  `lossless:generic`; output-adding wrappers (`time`, `strace`, `ltrace`,
+  `valgrind`, `perf`, `script`) are explicitly excluded so their output remains
+  verbatim. Wrapper diagnostic lines (such as `timeout -v` expiry messages) and
+  exit codes (e.g. `124`) are preserved by a wrapper-line guard.
+- **Statistics `by_command` key change**: `stats --json` now groups wrapped
+  commands under the inner command name (e.g. `cargo test` instead of `nice -n`
+  or `env FOO=1`). Previously exported stats and historical aggregates keep the
+  old wrapper-prefixed keys, while `exec-history.jsonl` continues to record the
+  full executed command line.
+
 ## [0.2.8] - 2026-11-28
 
 Field-test fixes of 2026-11-23 (state directory, release tooling and tests),
