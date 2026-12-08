@@ -276,8 +276,13 @@ pub fn run(command: &[String]) -> anyhow::Result<Capture> {
 
 /// Capture stdout and stderr independently for the displayed view while the
 /// raw tee receives the unlabelled chunks in the order observed by the two
-/// drain workers. Streaming retains each channel's native destination.
-pub fn run_separated(command: &[String], stream: bool) -> anyhow::Result<Capture> {
+/// drain workers. In JSON streaming mode both live channels go to stderr so
+/// stdout remains available for the final machine-readable report.
+pub fn run_separated(
+    command: &[String],
+    stream: bool,
+    stdout_to_stderr: bool,
+) -> anyhow::Result<Capture> {
     #[derive(Clone, Copy)]
     enum Channel {
         Stdout,
@@ -365,12 +370,14 @@ pub fn run_separated(command: &[String], stream: bool) -> anyhow::Result<Capture
                 Channel::Stdout => {
                     stdout_bytes.extend_from_slice(&chunk);
                     if show_stdout {
-                        let mut output = std::io::stdout().lock();
-                        if output
-                            .write_all(&chunk)
-                            .and_then(|()| output.flush())
-                            .is_err()
-                        {
+                        let written = if stdout_to_stderr {
+                            let mut output = std::io::stderr().lock();
+                            output.write_all(&chunk).and_then(|()| output.flush())
+                        } else {
+                            let mut output = std::io::stdout().lock();
+                            output.write_all(&chunk).and_then(|()| output.flush())
+                        };
+                        if written.is_err() {
                             show_stdout = false;
                         }
                     }

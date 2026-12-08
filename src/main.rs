@@ -1959,7 +1959,7 @@ async fn run(cli: Cli) -> Result<()> {
                 anyhow::bail!("unknown command '{program}'; use --help or exec -- <program>");
             }
             let store = open_store_or_warn(None);
-            let report = run_exec_command(&command, "", false, false, store.as_deref())?;
+            let report = run_exec_command(&command, "", false, false, false, store.as_deref())?;
             print!("{}", report.output);
             if report.exit_code != 0 {
                 std::process::exit(process_exit_code(report.exit_code));
@@ -1974,8 +1974,14 @@ async fn run(cli: Cli) -> Result<()> {
             command,
         } => {
             let store = open_store_or_warn(store);
-            let report =
-                run_exec_command(&command, &query, raw_on_failure, stream, store.as_deref())?;
+            let report = run_exec_command(
+                &command,
+                &query,
+                raw_on_failure,
+                stream,
+                json,
+                store.as_deref(),
+            )?;
             let exit_code = report.exit_code;
             if json {
                 println!("{}", serde_json::to_string_pretty(&report)?);
@@ -3537,6 +3543,12 @@ fn run_inspected_command(
             }
         }
     }
+    let view_changed = output != raw;
+    let has_omissions = omitted_lines > 0
+        || (mode.is_none()
+            && !filter.starts_with("lossless:")
+            && ((filter.contains("toml:") && view_changed)
+                || command_views::has_omitted_lines(&raw, &output)));
     if !matches!(mode, Some(inspection_views::Mode::Raw)) {
         // Une vue raccourcie finit par un retour à la ligne (l'invite ne se colle pas à sa dernière
         // ligne) ; une sortie rendue à l'identique garde ses octets.
@@ -3546,23 +3558,48 @@ fn run_inspected_command(
         prepend_failure_status(&mut output, captured.code);
     }
     let tee_hint = archive_raw_bytes(&captured.raw)?;
+    let mut restored_without_archive = false;
     if let Some(hint) = &tee_hint {
-        append_recovery_instruction(&mut output, hint, &raw, non_utf8);
-        if omitted_lines > 0 {
-            show_recovery_for_omissions(&mut output, hint, &raw, captured.code, non_utf8);
+        if let Some(preview) = mode
+            .is_none()
+            .then(|| safe_binary_capture_preview(&captured.raw, hint, &raw, &filter))
+            .flatten()
+        {
+            output = preview;
+            prepend_failure_status(&mut output, captured.code);
+            compression_steps.push("binary_preview".to_string());
+            cache_keys.clear();
+        } else {
+            append_recovery_instruction(&mut output, hint, &raw, non_utf8);
+            if has_omissions
+                && show_recovery_for_omissions(&mut output, hint, &raw, captured.code, non_utf8)
+            {
+                compression_steps = vec!["passthrough_larger".to_string()];
+                cache_keys.clear();
+            }
         }
-    } else {
-        drop_unrecoverable_json_view(&mut output, &raw, captured.code);
+    } else if view_changed && !has_launch_error {
+        output = raw.clone();
+        if !matches!(mode, Some(inspection_views::Mode::Raw)) {
+            prepend_failure_status(&mut output, captured.code);
+        }
+        restored_without_archive = true;
+        compression_steps = vec!["passthrough_larger".to_string()];
+        cache_keys.clear();
     }
-    if mode.is_none()
-        && !(non_utf8 && tee_hint.is_some())
-        && !has_launch_error
+    if !(mode.is_some()
+        || restored_without_archive
+        || has_launch_error
+        || non_utf8 && tee_hint.is_some())
         && output != raw
         && output.len() >= raw.len()
     {
         output = raw.clone();
         compression_steps = vec!["passthrough_larger".to_string()];
         cache_keys.clear();
+    }
+    if tee_hint.is_none() && non_utf8 {
+        mark_non_utf8_unarchived(&mut output);
     }
     let report = ExecReport {
         streams: None,
@@ -3588,13 +3625,14 @@ fn run_exec_command(
     query: &str,
     raw_on_failure: bool,
     stream: bool,
+    json: bool,
     store: Option<&dyn CcrStore>,
 ) -> Result<ExecReport> {
     if !raw_on_failure && !stream {
         return run_inspected_command(command, None, store, query);
     }
     let started = Instant::now();
-    let captured = command_capture::run_separated(command, stream)?;
+    let captured = command_capture::run_separated(command, stream, json)?;
     let exit_code = captured.code;
     let raw_bytes = captured.raw;
     let view_bytes = captured
@@ -3711,6 +3749,10 @@ fn run_exec_command(
     }
     let tee_hint = archive_raw_bytes(&raw_bytes)?;
     let mut final_output = compressed.output;
+    let view_changed = final_output != raw;
+    let has_omissions = !filter.starts_with("lossless:")
+        && ((filter.contains("toml:") && view_changed)
+            || command_views::has_omitted_lines(&raw, &final_output));
     if streams
         .as_ref()
         .is_some_and(|streams| streams.stdout_bytes > 0 && streams.stderr_bytes > 0)
@@ -3720,14 +3762,38 @@ fn run_exec_command(
         }
         final_output.push_str("[capture: stdout and stderr captured separately; displayed order is not chronological]\n");
     }
+    let mut restored_without_archive = false;
     if let Some(hint) = &tee_hint {
-        append_recovery_instruction(&mut final_output, hint, &raw, non_utf8);
+        if let Some(preview) = (!(stream || raw_on_failure && exit_code != 0))
+            .then(|| safe_binary_capture_preview(&raw_bytes, hint, &raw, &filter))
+            .flatten()
+        {
+            final_output = preview;
+            compressed.steps_applied.push("binary_preview".to_string());
+            compressed.cache_keys.clear();
+            prepend_failure_status(&mut final_output, exit_code);
+        } else {
+            prepend_failure_status(&mut final_output, exit_code);
+            append_recovery_instruction(&mut final_output, hint, &raw, non_utf8);
+            if has_omissions
+                && show_recovery_for_omissions(&mut final_output, hint, &raw, exit_code, non_utf8)
+            {
+                compressed.steps_applied = vec!["passthrough_larger".to_string()];
+                compressed.cache_keys.clear();
+            }
+        }
+    } else if view_changed {
+        final_output = raw.clone();
+        prepend_failure_status(&mut final_output, exit_code);
+        restored_without_archive = true;
+        compressed.steps_applied = vec!["passthrough_larger".to_string()];
+        compressed.cache_keys.clear();
     } else {
-        drop_unrecoverable_json_view(&mut final_output, &raw, exit_code);
+        prepend_failure_status(&mut final_output, exit_code);
     }
-    prepend_failure_status(&mut final_output, exit_code);
 
     if !failed_to_launch
+        && !restored_without_archive
         && !(non_utf8 && tee_hint.is_some() && !(raw_on_failure && exit_code != 0))
         && final_output != raw
         && final_output.len() >= raw.len()
@@ -3735,6 +3801,15 @@ fn run_exec_command(
         final_output = raw.clone();
         compressed.steps_applied = vec!["passthrough_larger".to_string()];
         compressed.cache_keys.clear();
+    }
+    // Nothing remains to display when the live stream already carried the
+    // complete view. In particular, do not echo it when tee is disabled.
+    if stream && !json && !failed_to_launch && final_output == raw {
+        compressed.steps_applied = vec!["passthrough_larger".to_string()];
+        compressed.cache_keys.clear();
+    }
+    if tee_hint.is_none() && non_utf8 {
+        mark_non_utf8_unarchived(&mut final_output);
     }
     perf_stage("tee", phase.elapsed());
     let phase = Instant::now();
@@ -3911,6 +3986,94 @@ fn combine_command_bytes(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
 /// First line of a capture whose invalid UTF-8 bytes are shown escaped as `\xNN`.
 const NON_UTF8_BANNER: &str =
     "[non-UTF-8 capture: invalid bytes shown as \\xNN, not literal text; exact bytes in tee]\n";
+
+fn safe_binary_capture_preview(
+    bytes: &[u8],
+    hint: &str,
+    raw: &str,
+    filter: &str,
+) -> Option<String> {
+    // Test runners promise a complete raw view, including binary output. Git
+    // may use NUL as a field separator in otherwise textual commit records.
+    if filter == "lossless:test-output" {
+        return None;
+    }
+    let preview = binary_capture_preview(bytes, hint)?;
+    (!command_views::lost_git_identity(raw, &preview)).then_some(preview)
+}
+
+fn mark_non_utf8_unarchived(output: &mut String) {
+    *output = output.replacen(
+        NON_UTF8_BANNER,
+        "[non-UTF-8 capture: invalid bytes shown as \\xNN; no exact archive]\n",
+        1,
+    );
+}
+
+/// A bounded view is safe only once the exact bytes have been archived. A
+/// valid BOM-tagged UTF-16 document is text even though it often contains NULs.
+fn binary_capture_preview(bytes: &[u8], hint: &str) -> Option<String> {
+    if bytes.len() < 512 {
+        return None;
+    }
+    let little_endian = bytes.starts_with(&[0xff, 0xfe]);
+    let big_endian = bytes.starts_with(&[0xfe, 0xff]);
+    if (little_endian || big_endian) && bytes.len().is_multiple_of(2) {
+        let (pairs, _) = bytes[2..].as_chunks::<2>();
+        let units = pairs.iter().map(|&pair| {
+            if little_endian {
+                u16::from_le_bytes(pair)
+            } else {
+                u16::from_be_bytes(pair)
+            }
+        });
+        if char::decode_utf16(units).all(|ch| ch.is_ok()) {
+            return None;
+        }
+    }
+
+    let mut bad_bytes = 0usize;
+    let mut escaped_bytes = 0usize;
+    let mut remaining = bytes;
+    while !remaining.is_empty() {
+        let (valid, invalid) = match std::str::from_utf8(remaining) {
+            Ok(text) => (text, 0),
+            Err(error) => {
+                let valid = error.valid_up_to();
+                let invalid = error.error_len().unwrap_or(remaining.len() - valid);
+                (
+                    std::str::from_utf8(&remaining[..valid]).expect("validated UTF-8 prefix"),
+                    invalid,
+                )
+            }
+        };
+        escaped_bytes += valid.len();
+        for ch in valid.chars() {
+            if ch.is_control() && !matches!(ch, '\t' | '\n' | '\r' | '\x1b') {
+                bad_bytes += ch.len_utf8();
+                escaped_bytes += 4usize.saturating_sub(ch.len_utf8());
+            }
+        }
+        bad_bytes += invalid;
+        escaped_bytes += invalid * 4;
+        remaining = &remaining[valid.len() + invalid..];
+    }
+    if escaped_bytes <= 1024 || (!bytes.contains(&0) && bad_bytes * 10 < bytes.len()) {
+        return None;
+    }
+    let id = hint.strip_prefix("[raw: ")?.strip_suffix(']')?;
+    let preview = bytes
+        .iter()
+        .take(48)
+        .map(|byte| format!("{byte:02X}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    Some(format!(
+        "[binary capture: {} bytes; first {} bytes in hex]\n{preview}\n[tee:{id}] lm-resizer tee read {id}\n",
+        bytes.len(),
+        bytes.len().min(48)
+    ))
+}
 
 /// The text shown for captured bytes, and whether invalid UTF-8 was escaped behind
 /// [`NON_UTF8_BANNER`]. The flag comes from the bytes, never from the text: a valid UTF-8
@@ -6514,12 +6677,12 @@ fn show_recovery_for_omissions(
     raw: &str,
     exit_code: i32,
     non_utf8: bool,
-) {
+) -> bool {
     let Some(id) = hint
         .strip_prefix("[raw: ")
         .and_then(|s| s.strip_suffix(']'))
     else {
-        return;
+        return false;
     };
     let trailer = format!("[tee:{id}] lm-resizer tee read {id}\n");
     let mut candidate = output
@@ -6530,9 +6693,9 @@ fn show_recovery_for_omissions(
         candidate.push('\n');
     }
     candidate.push_str(&trailer);
-    if TokenCounts::measure(raw, &candidate).tokens_saved > 0 {
+    if candidate.len() < raw.len() && TokenCounts::measure(raw, &candidate).tokens_saved > 0 {
         *output = candidate;
-        return;
+        return false;
     }
     let mut complete = if exit_code != 0 {
         format!("[FAIL] Command failed (exit code: {exit_code})\n{raw}")
@@ -6549,6 +6712,7 @@ fn show_recovery_for_omissions(
         complete.push_str(&trailer);
     }
     *output = complete;
+    true
 }
 
 fn tee_raw_output_if_useful(raw: &str, output: &str) -> Result<Option<String>> {

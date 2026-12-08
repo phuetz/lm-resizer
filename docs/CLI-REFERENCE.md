@@ -139,7 +139,7 @@ approximation de jetons**, pas une tokenisation. Les petits fichiers déjà limi
 | `--token-budget <n>` | `compress` | Budget de jetons, pour les données structurées seulement (voir `compress --help`). |
 | `-r`, `--recursive` | `batch`, `discover`, `eval`, `learn` | Parcourt les dossiers récursivement. |
 | `--raw-on-failure` | `exec`, `tool-output` | Sur un code non nul, rend le brut et saute le filtre (`filter` = `raw_on_failure`) : pas de suffixe `:diagnostic-guard`, pas d'étape, pas de message sur stderr. |
-| `--stream` | `exec` | Affiche la sortie de l'enfant en direct, puis le résultat filtré après sa sortie. |
+| `--stream` | `exec` | Affiche les flux de l'enfant en direct ; combiné à `--json`, les deux flux directs vont sur stderr et seul le rapport JSON est écrit sur stdout. |
 | `--list` | `retrieve` | Liste les sorties récupérables. |
 | `-H`, `--history`, `-p`, `--project`, `--limit <n>` | `stats` | Dernières exécutions avec comptes et durées ; restreint au dossier courant ; nombre de lignes de `--history` (défaut 20). |
 | `--review` | `audit-filters` | Rapport Markdown prêt pour relecture. |
@@ -245,6 +245,31 @@ n'entraîne pas l'autre ; les deux peuvent pourtant être présents ensemble.
   `diagnostic_reinjection:1`, sortie 242 octets, la ligne `exit code 2` est
   présente, stderr vide. Pour tout autre filtre, ce chemin rend ce que le
   filtre a produit, sans étape générique.
+
+**Flux, omissions et captures binaires d'`exec`.** Avec `--stream` seul,
+stdout et stderr de l'enfant restent sur leurs canaux respectifs. Avec
+`--stream --json`, les deux arrivent en direct sur stderr ; stdout contient
+un unique objet JSON, dont `streams` distingue les tailles de chaque canal.
+Le code de sortie reste celui de l'enfant.
+
+Une vue qui omet des lignes, notamment les corps ou bandes de `git log` et
+les filtres TOML, indique `[tee:<id>] lm-resizer tee read <id>` après écriture
+réussie de l'archive. Si le rappel efface le gain, le texte complet est rendu.
+Si aucune archive n'est disponible (dont `LM_RESIZER_TEE=0`), `exec` rend le
+texte complet au lieu d'une vue altérée, et `tee_hint` vaut `null` en JSON.
+En `--stream` seul, les octets ont déjà été transmis en direct : le brut n'est
+pas réémis à la fin.
+
+Une capture tamponnée franchement binaire d'au moins 512 octets dont le rendu
+échappé dépasse 1 024 octets reçoit, si l'archive existe, une vue UTF-8 d'au
+plus 1 024 octets : taille exacte, aperçu hexadécimal et commande `tee read`.
+Le critère est la présence de NUL ou au moins 10 % d'octets invalides ou de
+contrôles (hors tabulation, fin de ligne et échappement). L'UTF-16 valide avec
+BOM, les journaux essentiellement textuels et les identités Git séparées par
+NUL restent lisibles. Les sorties de lanceurs de tests gardent leur garantie
+de transmission intégrale, même si elles contiennent des NUL. Sans archive,
+le rendu échappé complet est conservé et sa bannière précise que les octets
+n'ont pas été archivés.
 
 `compress` ne refuse pas la réduction : il **réinjecte** les lignes d'échec
 omises à la suite du texte, dans leur ordre d'origine, sous le marqueur

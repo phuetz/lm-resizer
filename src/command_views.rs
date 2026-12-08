@@ -353,6 +353,25 @@ fn is_commit_header(row: &str) -> bool {
     })
 }
 
+/// Detect missing or clipped nonempty lines, including repeated lines and Git
+/// trailers. Indentation changes alone do not count as an omission.
+pub fn has_omitted_lines(raw: &str, view: &str) -> bool {
+    if raw == view {
+        return false;
+    }
+    let mut remaining = std::collections::HashMap::<&str, usize>::new();
+    for line in view.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        *remaining.entry(line).or_default() += 1;
+    }
+    for line in raw.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        match remaining.get_mut(line) {
+            Some(count) if *count > 0 => *count -= 1,
+            _ => return true,
+        }
+    }
+    false
+}
+
 /// `git log` sans sentinelle (avec ou sans `--stat`) : un enregistrement par commit, aucun commit
 /// perdu. Les barres de proportion `+++---` disparaissent (le nombre de lignes reste), ainsi que
 /// les lignes vides et les pieds `Signed-off-by` / `Co-authored-by`. Les trois premières
