@@ -43,6 +43,8 @@
 - Successful `tee read` calls contribute to the `tee` source in retrieval
   statistics, using the archive ID and the number of bytes delivered by a
   full read, a line range, or a regex selection with context.
+- Execution statistics report signed byte and token savings, including in
+  `by_filter` and `by_command`, so larger views show measurable expansion.
 
 ## [0.2.8] - 2026-11-28
 
