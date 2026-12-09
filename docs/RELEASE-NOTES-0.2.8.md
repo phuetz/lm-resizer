@@ -62,22 +62,24 @@ aligned to 0.2.8), and the recognition of execution wrappers such as `nice`,
 ## Validation and limitations
 
 Validation is platform- and revision-specific. On 9 December 2026, an archive
-of revision `037a41c85` was checked on Linux x86_64 with Rust 1.95.0. The
-results below apply to that revision; subsequent code, documentation and
-third-party notice updates are not included in this Rust validation:
+of revision `a8c478a02` was checked on Linux x86_64 with Rust 1.95.0. The
+subsequent change records these validation results:
 
-- `nice -n 10 cargo build --workspace --locked --offline`: exit 0, debug profile.
-- `nice -n 10 cargo test --workspace --locked --offline --no-fail-fast -- --test-threads=4`:
-  exit 0, 101 result blocks, 1,795 passed, 0 failed, 2 ignored. Loopback was
+- `nice -n 10 node scripts/build-release-artifact.cjs native`: exit 0; this
+  runs the native `cargo build --release --locked` with remapped paths.
+- `nice -n 10 cargo test --workspace --release --locked --offline --no-fail-fast -- --test-threads=4`:
+  exit 0, 101 result blocks, 1,796 passed, 0 failed, 2 ignored. Loopback was
   excluded from the proxy and npm ran offline.
-- `nice -n 10 cargo fmt --all -- --check`: exit 0.
-- `nice -n 10 cargo clippy --workspace --all-targets --locked --offline -- -D warnings`:
+- `nice -n 10 cargo fmt --check`: exit 0.
+- `nice -n 10 cargo clippy --workspace --all-targets --locked -- -D warnings`:
   exit 0.
 - `nice -n 10 cargo audit --no-fetch`: exit 0 against the local advisory
   database (1,629 advisories, 393 dependencies), 0 vulnerabilities and 2
   unmaintained warnings (`number_prefix`, `paste`) with no fixed upgrade.
 - `nice -n 10 node scripts/check-release-version.cjs`: exit 0,
   `Release versions aligned: 0.2.8`.
+- `nice -n 10 sh scripts/check-release.sh`: exit 0, including the release
+  tests, native and WASM package checks, and offline npm publication dry-run.
 
 The installed `cargo fmt` and `cargo audit` reject `--locked`; the Node check
 has no such option. The `Cargo.lock` SHA-256 remained
