@@ -582,7 +582,12 @@ fn wrapper_timeout_expiry_preserves_exit_124_and_diagnostic_lines() {
     {
         Ok(_) => {}
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            eprintln!("[SKIP] timeout absent du PATH : expiration réelle non testée");
+            // Write directly so the message remains visible under the test
+            // harness's default output capture, including in CI logs.
+            let _ = writeln!(
+                std::io::stderr(),
+                "[SKIP] timeout absent du PATH : expiration réelle non testée"
+            );
             return;
         }
         Err(error) => panic!("impossible de lancer timeout : {error}"),
