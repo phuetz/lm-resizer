@@ -911,7 +911,10 @@ fn peel_taskset<S: AsRef<str>>(command: &[S]) -> StepResult {
 }
 
 fn is_unsigned_int(text: &str) -> bool {
-    !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit())
+    let Some((first, rest)) = text.as_bytes().split_first() else {
+        return false;
+    };
+    first.is_ascii_digit() && rest.iter().all(u8::is_ascii_digit)
 }
 
 fn is_signed_int(text: &str) -> bool {
@@ -1023,6 +1026,16 @@ fn is_valid_cpu_list(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unsigned_integer_operands_require_nonempty_ascii_digits() {
+        for value in ["0", "007", "18446744073709551616000000000"] {
+            assert!(is_unsigned_int(value), "rejected: {value:?}");
+        }
+        for value in ["", "+1", "-1", "1.0", "1 ", "1a2", "١", "１２"] {
+            assert!(!is_unsigned_int(value), "accepted: {value:?}");
+        }
+    }
 
     fn slice<'a>(words: &'a [&'a str]) -> Vec<String> {
         words.iter().map(|s| (*s).to_string()).collect()
