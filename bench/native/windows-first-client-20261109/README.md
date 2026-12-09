@@ -36,9 +36,15 @@ producteurs synthétiques, l'original de référence est indépendant du tee.
 des deux shells.
 
 `test-results.csv.gz` contient les 4 425 résultats individuels des trois suites
-Rust ; `test-summary.json` en donne les comptes. Les fichiers `*.raw.log.gz`
-sont les octets des archives, sans réduction. `manifest.json` donne les tailles
-et SHA-256 avant et après gzip. Lecture d'un journal, par exemple :
+Rust ; `test-summary.json` en donne les comptes. Pour l'export public, le
+répertoire d'exécution Windows de la voie, y compris le nom du lot et
+l'identifiant de l'exécution, a été remplacé par `<RUN_DIR>` dans les JSON et
+les fichiers gzip concernés ; le reste des octets est inchangé. Les mesures
+et empreintes décrivant les captures d'origine restent historiques.
+`manifest.json` donne les tailles et SHA-256 des fichiers publiés avant et
+après gzip. Dans `test-summary.json`, `raw_sha256` correspond au journal
+publié et `original_raw_sha256` conserve l'empreinte historique. Lecture d'un
+journal, par exemple :
 
 ```powershell
 python -c "import gzip; print(gzip.open('bench/native/windows-first-client-20261109/debug.raw.log.gz','rt',encoding='utf-8').read())"

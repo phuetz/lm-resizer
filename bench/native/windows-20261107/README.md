@@ -41,8 +41,14 @@ et `stats_interfaces` sont exclues par leurs gardes Linux/Unix. Cette recette
 ne transforme donc pas les neuf échecs Linux historiques en preuves vertes.
 Voir [unix-only-tests.json](unix-only-tests.json).
 
-Les journaux complets sont dans `raw/*.gz`, sans réduction de leur contenu.
-Le manifeste donne leur taille et leur SHA-256 avant/après gzip. Exemple de
+Les journaux sont dans `raw/*.gz`, sans réduction autre que la désidentification
+suivante : pour l'export public, le répertoire d'exécution Windows de la voie,
+y compris le nom du lot et l'identifiant de l'exécution, a été remplacé par
+`<RUN_DIR>`. Le reste des octets décompressés est inchangé. Le manifeste donne
+la taille et le SHA-256 des fichiers désidentifiés avant/après gzip. Dans
+`runs.json`, `raw_tee` et `raw_bytes` restent les identifiants et tailles
+historiques ; `public_log`, `public_raw_bytes` et `public_raw_sha256` pointent
+vers les journaux publiés lorsque leur contenu a été modifié. Exemple de
 lecture, depuis la racine du dépôt :
 
 ```powershell

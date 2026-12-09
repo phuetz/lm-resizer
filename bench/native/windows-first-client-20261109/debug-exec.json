@@ -1,5 +1,5 @@
 {
-  "cwd": "D:\\flotte\\20261109-20261109-win-lmr-premier-client-9nov\\18e74a510b524c8dbc55ab81d5d097c0\\src",
+  "cwd": "<RUN_DIR>\\src",
   "tokenizer": "tiktoken-rs/o200k_base",
   "token_count_method": "exact",
   "original_tokens": 37755,

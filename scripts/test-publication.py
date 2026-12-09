@@ -2,6 +2,7 @@
 """Focused publication regressions; temporary fixtures never contain real data."""
 import importlib.util
 import io
+import gzip
 import tarfile
 from unittest.mock import patch
 import hashlib
@@ -17,6 +18,63 @@ privacy = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(privacy)
 
 class Privacy(unittest.TestCase):
+    def test_windows_benchmark_manifests_match_published_bytes(self):
+        root = Path(__file__).resolve().parents[1] / 'bench/native'
+        for folder in ('windows-20261107', 'windows-first-client-20261109',
+                       'windows-first-client-20261109/reprise'):
+            base = root / folder
+            manifest = json.loads((base / 'manifest.json').read_text())
+            entries = manifest['raw_logs'] if isinstance(manifest, dict) else manifest
+            for entry in entries:
+                with self.subTest(file=str(base / entry['file'])):
+                    data = (base / entry['file']).read_bytes()
+                    raw = gzip.decompress(data) if data.startswith(b'\x1f\x8b') else data
+                    actual = {'bytes': len(data), 'sha256': hashlib.sha256(data).hexdigest(),
+                              'gzip_sha256': hashlib.sha256(data).hexdigest(),
+                              'raw_bytes': len(raw), 'raw_sha256': hashlib.sha256(raw).hexdigest()}
+                    for key, value in actual.items():
+                        if key in entry:
+                            self.assertEqual(entry[key], value, key)
+        base = root / 'windows-20261107'
+        for run in json.loads((base / 'runs.json').read_text()):
+            if 'public_log' in run:
+                raw = gzip.decompress((base / run['public_log']).read_bytes())
+                self.assertEqual(run['public_raw_bytes'], len(raw))
+                self.assertEqual(run['public_raw_sha256'], hashlib.sha256(raw).hexdigest())
+        base = root / 'windows-first-client-20261109'
+        summary = json.loads((base / 'test-summary.json').read_text())
+        debug = gzip.decompress((base / 'debug.raw.log.gz').read_bytes())
+        self.assertEqual(next(row['raw_sha256'] for row in summary if row['suite'] == 'debug'),
+                         hashlib.sha256(debug).hexdigest())
+
+    def test_fleet_paths_in_plain_and_gzip(self):
+        # Exercise the complete scanner without creating or deleting fixtures.
+        root = Path('/synthetic-public-tree')
+        separators = [chr(92), chr(92) * 2, chr(92) * 4, '/', chr(92) + '/']
+        payloads = {}
+        expected = set()
+        for index, separator in enumerate(separators):
+            path = ('D:' + separator + 'fl' + 'otte' + separator + 'run-42'
+                    + separator + 'source').encode()
+            for suffix, data in [('txt', path), ('gz', gzip.compress(path))]:
+                name = f'fixture-{index}.{suffix}'
+                payloads[root / name] = data
+                expected.add(name)
+        safe = ('C:' + chr(92) + 'fl' + 'ottex' + chr(92) + 'demo').encode()
+        payloads[root / 'control.txt'] = safe
+        with patch.object(Path, 'is_dir', return_value=True), \
+             patch.object(Path, 'rglob', return_value=list(payloads)), \
+             patch.object(Path, 'is_file', autospec=True,
+                          side_effect=lambda path: path in payloads), \
+             patch.object(Path, 'is_symlink', return_value=False), \
+             patch.object(Path, 'read_bytes', autospec=True,
+                          side_effect=lambda path: payloads[path]):
+            counts, findings = privacy.scan(root)
+        self.assertEqual(counts['gzip'], len(separators))
+        self.assertEqual({item['file'] for item in findings
+                          if item['category'] == 'internal_run_path'}, expected)
+        self.assertEqual(counts['findings'], len(expected))
+
     def scan_text(self, text):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
