@@ -82,7 +82,7 @@
         },
         {
           "file": "docs/index.html",
-          "line": 267
+          "line": 269
         },
         {
           "file": "fixtures/json-real/cargo-metadata.json",
@@ -131,8 +131,16 @@
       "url": "https://github.com/phuetz/lm-resizer.git",
       "occurrences": [
         {
+          "file": "README.fr.md",
+          "line": 154
+        },
+        {
+          "file": "README.md",
+          "line": 150
+        },
+        {
           "file": "docs/RELEASE.md",
-          "line": 219
+          "line": 218
         }
       ]
     },
@@ -258,23 +266,6 @@
       ]
     },
     {
-      "url": "https://github.com/phuetz/lm-resizer/releases/tag/v0.2.6",
-      "occurrences": [
-        {
-          "file": "README.fr.md",
-          "line": 17
-        },
-        {
-          "file": "README.md",
-          "line": 17
-        },
-        {
-          "file": "docs/index.html",
-          "line": 235
-        }
-      ]
-    },
-    {
       "url": "https://github.com/phuetz/lm-resizer/tree/main/packages/wasm",
       "occurrences": [
         {
@@ -302,24 +293,48 @@
       ]
     },
     {
-      "url": "https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.8/install.ps1",
+      "url": "https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1",
       "occurrences": [
         {
+          "file": "README.fr.md",
+          "line": 22
+        },
+        {
+          "file": "README.md",
+          "line": 22
+        },
+        {
           "file": "docs/RELEASE.md",
-          "line": 204
+          "line": 203
         },
         {
           "file": "docs/WINDOWS.md",
           "line": 42
+        },
+        {
+          "file": "docs/index.html",
+          "line": 241
         }
       ]
     },
     {
-      "url": "https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.8/install.sh",
+      "url": "https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.sh",
       "occurrences": [
         {
+          "file": "README.fr.md",
+          "line": 14
+        },
+        {
+          "file": "README.md",
+          "line": 14
+        },
+        {
           "file": "docs/RELEASE.md",
-          "line": 196
+          "line": 195
+        },
+        {
+          "file": "docs/index.html",
+          "line": 237
         }
       ]
     }
@@ -393,15 +408,39 @@
     },
     {
       "file": "README.fr.md",
-      "line": 17,
+      "line": 14,
       "kind": "destination_reference",
-      "text": "binaire publiée est [v0.2.6](https://github.com/phuetz/lm-resizer/releases/tag/v0.2.6)"
+      "text": "curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.sh -o install.sh && sh install.sh"
+    },
+    {
+      "file": "README.fr.md",
+      "line": 22,
+      "kind": "destination_reference",
+      "text": "irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1 | iex"
+    },
+    {
+      "file": "README.fr.md",
+      "line": 154,
+      "kind": "destination_reference",
+      "text": "git clone --branch v0.2.9 https://github.com/phuetz/lm-resizer.git"
     },
     {
       "file": "README.md",
-      "line": 17,
+      "line": 14,
       "kind": "destination_reference",
-      "text": "binary release is [v0.2.6](https://github.com/phuetz/lm-resizer/releases/tag/v0.2.6)"
+      "text": "curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.sh -o install.sh && sh install.sh"
+    },
+    {
+      "file": "README.md",
+      "line": 22,
+      "kind": "destination_reference",
+      "text": "irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1 | iex"
+    },
+    {
+      "file": "README.md",
+      "line": 150,
+      "kind": "destination_reference",
+      "text": "git clone --branch v0.2.9 https://github.com/phuetz/lm-resizer.git"
     },
     {
       "file": "crates/lm-resizer-core/Cargo.toml",
@@ -477,27 +516,27 @@
     },
     {
       "file": "docs/RELEASE.md",
-      "line": 196,
+      "line": 195,
       "kind": "destination_reference",
-      "text": "curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.8/install.sh -o install.sh && sh install.sh"
+      "text": "curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.sh -o install.sh && sh install.sh"
     },
     {
       "file": "docs/RELEASE.md",
-      "line": 204,
+      "line": 203,
       "kind": "destination_reference",
-      "text": "irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.8/install.ps1 | iex"
+      "text": "irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1 | iex"
     },
     {
       "file": "docs/RELEASE.md",
-      "line": 219,
+      "line": 218,
       "kind": "destination_reference",
-      "text": "git clone --branch v0.2.8 https://github.com/phuetz/lm-resizer.git"
+      "text": "git clone --branch v0.2.9 https://github.com/phuetz/lm-resizer.git"
     },
     {
       "file": "docs/WINDOWS.md",
       "line": 42,
       "kind": "destination_reference",
-      "text": "node -e \"require('https').get('https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.8/install.ps1',{rejectUnauthorized:true},r=>{if(r.statusCode!==200)throw Error('HTTP '+r.statusCode);r.pipe(require('fs').createWriteStream('lm-install-0.2.8.ps1',{flags:'wx'}));}).on('error',e=>{throw e;})\""
+      "text": "node -e \"require('https').get('https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1',{rejectUnauthorized:true},r=>{if(r.statusCode!==200)throw Error('HTTP '+r.statusCode);r.pipe(require('fs').createWriteStream('lm-install-0.2.9.ps1',{flags:'wx'}));}).on('error',e=>{throw e;})\""
     },
     {
       "file": "docs/index.html",
@@ -527,11 +566,23 @@
       "file": "docs/index.html",
       "line": 235,
       "kind": "destination_reference",
-      "text": "      <p><b>Release candidate 0.2.8, unpublished.</b> Signed downloads are unavailable until the maintainer publishes the signing key and release assets. Use an existing checkout and the <a href=\"https://github.com/phuetz/lm-resizer/blob/main/README.md#install-from-source\">source-install prerequisites and platform commands</a>. Prepared release text is in the <a href=\"RELEASE.md#prepared-installation-text-after-publication\">release checklist</a>. The latest published binary release is <a href=\"https://github.com/phuetz/lm-resizer/releases/tag/v0.2.6\">v0.2.6</a> (12 October 2026, SHA-256 checksums without a signature); its installation steps are in that tag's README.</p>"
+      "text": "      <p>After the maintainer configures the release key and publishes the signed v0.2.9 assets, use these pinned installers. They verify the RSA-3072 signature, SHA-256 and binary version. Linux/macOS require <code>openssl</code>; see the <a href=\"https://github.com/phuetz/lm-resizer/blob/main/README.md#install-from-source\">source-install prerequisites</a> and <a href=\"RELEASE.md#prepared-installation-text-after-publication\">release checklist</a>.</p>"
     },
     {
       "file": "docs/index.html",
-      "line": 267,
+      "line": 237,
+      "kind": "destination_reference",
+      "text": "      <pre>curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.sh -o install.sh &amp;&amp; sh install.sh"
+    },
+    {
+      "file": "docs/index.html",
+      "line": 241,
+      "kind": "destination_reference",
+      "text": "      <pre>irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1 | iex</pre>"
+    },
+    {
+      "file": "docs/index.html",
+      "line": 269,
       "kind": "destination_reference",
       "text": "    Rust-native · MCP-ready · local-first · <a href=\"https://github.com/phuetz/lm-resizer\">github.com/phuetz/lm-resizer</a><br>"
     },
