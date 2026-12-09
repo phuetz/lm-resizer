@@ -1,0 +1,169 @@
+[
+  {
+    "name": "fmt",
+    "command": [
+      "cargo",
+      "fmt",
+      "--all",
+      "--check"
+    ],
+    "exit": 0,
+    "duration_ms": 1177.23,
+    "head": "3f12252969abad401ce7343b0759f37ab9aec7a0"
+  },
+  {
+    "name": "clippy",
+    "command": [
+      "cargo",
+      "clippy",
+      "--workspace",
+      "--all-targets",
+      "--release",
+      "--locked",
+      "--offline",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "exit": 0,
+    "duration_ms": 19159.79,
+    "head": "3f12252969abad401ce7343b0759f37ab9aec7a0"
+  },
+  {
+    "name": "check-examples",
+    "command": [
+      "cargo",
+      "check",
+      "--release",
+      "--examples",
+      "--locked",
+      "--offline"
+    ],
+    "exit": 0,
+    "duration_ms": 7778.5,
+    "head": "3f12252969abad401ce7343b0759f37ab9aec7a0"
+  },
+  {
+    "name": "node-docs",
+    "command": [
+      "node",
+      "scripts/test-source-install-docs.cjs"
+    ],
+    "exit": 0,
+    "duration_ms": 93.21,
+    "head": "3f12252969abad401ce7343b0759f37ab9aec7a0"
+  },
+  {
+    "name": "node-paths",
+    "command": [
+      "node",
+      "scripts/test-release-paths.cjs"
+    ],
+    "exit": 0,
+    "duration_ms": 76.47,
+    "head": "3f12252969abad401ce7343b0759f37ab9aec7a0"
+  },
+  {
+    "name": "node-fallback",
+    "command": [
+      "node",
+      "scripts/test-install-fallback.cjs"
+    ],
+    "exit": 0,
+    "duration_ms": 82.38,
+    "head": "3f12252969abad401ce7343b0759f37ab9aec7a0"
+  },
+  {
+    "name": "node-versions",
+    "command": [
+      "node",
+      "scripts/check-release-version.cjs"
+    ],
+    "exit": 0,
+    "duration_ms": 89.24,
+    "head": "3f12252969abad401ce7343b0759f37ab9aec7a0"
+  },
+  {
+    "name": "archive-name",
+    "command": [
+      "node",
+      "bench/public-checks/test-comparison-name.cjs"
+    ],
+    "exit": 0,
+    "duration_ms": 503.14,
+    "head": "3f12252969abad401ce7343b0759f37ab9aec7a0"
+  },
+  {
+    "name": "archive-path",
+    "command": [
+      "node",
+      "scripts/test-binary-path-scan.cjs"
+    ],
+    "exit": 0,
+    "duration_ms": 338.81,
+    "head": "3f12252969abad401ce7343b0759f37ab9aec7a0"
+  },
+  {
+    "name": "python",
+    "command": [
+      "python",
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "bench/public-checks",
+      "-p",
+      "test*.py",
+      "-v"
+    ],
+    "exit": 1,
+    "duration_ms": 367.26,
+    "head": "3f12252969abad401ce7343b0759f37ab9aec7a0"
+  },
+  {
+    "name": "captures",
+    "command": [
+      "python",
+      "bench/public-checks/check_public_captures.py"
+    ],
+    "exit": 0,
+    "duration_ms": 4769.24,
+    "head": "3f12252969abad401ce7343b0759f37ab9aec7a0"
+  },
+  {
+    "name": "surface",
+    "command": [
+      "python",
+      "bench/public-checks/check_native_surface.py",
+      ".flotte/qa/bin/lm-resizer.exe"
+    ],
+    "exit": 0,
+    "duration_ms": 1834.78,
+    "head": "3f12252969abad401ce7343b0759f37ab9aec7a0"
+  },
+  {
+    "name": "windows-contract",
+    "command": [
+      "python",
+      "bench/public-checks/check_windows_contract.py",
+      "--binary",
+      ".flotte/qa/bin/lm-resizer.exe",
+      "--output",
+      ".flotte/preuves/windows-contract.final.json"
+    ],
+    "exit": 0,
+    "duration_ms": 843.76,
+    "head": "3f12252969abad401ce7343b0759f37ab9aec7a0"
+  },
+  {
+    "name": "demo",
+    "command": [
+      "python",
+      "scripts/demo.py",
+      ".flotte/qa/bin/lm-resizer.exe"
+    ],
+    "exit": 0,
+    "duration_ms": 200.89,
+    "head": "3f12252969abad401ce7343b0759f37ab9aec7a0"
+  }
+]

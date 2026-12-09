@@ -89,6 +89,45 @@ fn stats_accepts_json_and_keeps_the_default_json_shape() {
 
 #[cfg(unix)]
 #[test]
+fn exec_points_to_compacted_json_without_modifying_stdout() {
+    let state = tempfile::tempdir().unwrap().keep();
+    let short = "{\n    \"operateur\": \"operateurfictif\",\n    \"actif\": true,\n    \"reprises\": [\n        1,\n        2\n    ]\n}\n";
+    let long = short.replace("    ", &" ".repeat(256));
+    for (flags, raw) in [(&[][..], short), (&["--raw-on-failure"][..], &long)] {
+        let mut args = vec!["exec"];
+        args.extend_from_slice(flags);
+        args.extend(["--", "printf", "%s", raw]);
+        let out = run(&state, &args, None);
+        assert!(out.status.success(), "{out:?}");
+        assert!(out.stdout.len() < raw.len());
+        let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(
+            value,
+            serde_json::from_str::<serde_json::Value>(raw).unwrap()
+        );
+
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let id = stderr
+            .strip_prefix("[tee:")
+            .and_then(|notice| notice.split_once(']'))
+            .unwrap_or_else(|| {
+                panic!("compacted JSON must advertise its tee archive on stderr: {out:?}")
+            })
+            .0;
+        let read = run(&state, &["tee", "read", id], None);
+        assert!(read.status.success(), "{read:?}");
+        assert_eq!(read.stdout, raw.as_bytes());
+    }
+
+    let raw = "temoin brut\n";
+    let unchanged = run(&state, &["exec", "--", "printf", "%s", raw], None);
+    assert!(unchanged.status.success(), "{unchanged:?}");
+    assert_eq!(unchanged.stdout, raw.as_bytes());
+    assert!(unchanged.stderr.is_empty(), "{unchanged:?}");
+}
+
+#[cfg(unix)]
+#[test]
 fn exec_raw_on_failure_returns_the_full_output_of_a_compressible_log() {
     let dir = tempfile::tempdir().unwrap();
     let script = "i=0; while [ $i -lt 200 ]; do echo 'INFO 2026-10-04T12:00:00Z service ready connection accepted from client'; i=$((i+1)); done; exit 4";
@@ -273,5 +312,84 @@ fn retrieve_accepts_the_whole_view_printed_by_compress() {
             let reply = mcp_retrieve(dir.path(), &shown);
             assert!(reply["result"].is_object(), "MCP {args:?}: {reply}");
         }
+    }
+}
+
+#[test]
+fn regression_line_counts_compress_cli() {
+    let dir = tempfile::tempdir().unwrap();
+    for ending in ["", "\n", "\r\n"] {
+        let separator = if ending == "\r\n" { ending } else { "\n" };
+        let text = vec!["INFO routine task completed successfully"; 200].join(separator) + ending;
+        let out = run(dir.path(), &["compress", "--json"], Some(&text));
+        assert!(out.status.success());
+        let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        let view = report["output"].as_str().unwrap();
+        assert!(view.contains("[200 lines omitted: 200 INFO]"), "{view}");
+        assert!(view.contains("[200 lines compressed to 0."), "{view}");
+        let hash = report["cache_keys"][0].as_str().unwrap();
+        assert_eq!(
+            run(dir.path(), &["retrieve", hash], None).stdout,
+            text.as_bytes()
+        );
+    }
+    let out = run(dir.path(), &["compress", "--json"], Some(""));
+    assert!(out.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(report["output"], "");
+}
+
+#[cfg(unix)]
+#[test]
+fn regression_line_counts_exec_tee_roundtrip() {
+    let dir = tempfile::tempdir().unwrap();
+    for text in [
+        String::new(),
+        "INFO one".into(),
+        "INFO one\n".into(),
+        "INFO one\r\n".into(),
+        log_text(),
+        log_text().trim_end_matches('\n').to_string(),
+        log_text().replace("\n", "\r\n"),
+    ] {
+        let input = dir.path().join("input.txt");
+        std::fs::write(&input, &text).unwrap();
+        let out = run(
+            dir.path(),
+            &[
+                "exec",
+                "--",
+                "sh",
+                "-c",
+                "cat \"$1\"",
+                "sh",
+                input.to_str().unwrap(),
+            ],
+            None,
+        );
+        assert!(out.status.success(), "{out:?}");
+        assert!(!String::from_utf8_lossy(&out.stdout).contains("201 lines"));
+        let list = run(dir.path(), &["tee", "list", "--json"], None);
+        let report: serde_json::Value = serde_json::from_slice(&list.stdout).unwrap();
+        let files = report["files"].as_array().unwrap();
+        if text.is_empty() {
+            assert!(out.stdout.is_empty());
+            assert!(
+                files.is_empty(),
+                "empty output must not be archived: {report}"
+            );
+            continue;
+        }
+        assert!(
+            files.iter().any(|file| {
+                let recovered = run(
+                    dir.path(),
+                    &["tee", "read", file["name"].as_str().unwrap()],
+                    None,
+                );
+                recovered.status.success() && recovered.stdout == text.as_bytes()
+            }),
+            "no exact tee recovery for {text:?}: {report}"
+        );
     }
 }

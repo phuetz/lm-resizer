@@ -240,7 +240,11 @@ impl SourceCompressor {
                     {
                         let ccr_key = compute_key(input.as_bytes());
                         if let Some(s) = store {
-                            s.put(&ccr_key, input);
+                            if s.try_put(&ccr_key, input).is_err()
+                                || s.get(&ccr_key).as_deref() != Some(input)
+                            {
+                                return Self::storage_failure_passthrough(input);
+                            }
                         }
                         return SourceCompressionResult {
                             original: input.to_string(),
@@ -284,7 +288,9 @@ impl SourceCompressor {
         let compressed = restored.unwrap_or(structural.compressed);
         let ccr_key = compute_key(input.as_bytes());
         if let Some(s) = store {
-            s.put(&ccr_key, input);
+            if s.try_put(&ccr_key, input).is_err() || s.get(&ccr_key).as_deref() != Some(input) {
+                return Some(Self::storage_failure_passthrough(input));
+            }
         }
         Some(SourceCompressionResult {
             original: input.to_string(),
@@ -387,7 +393,9 @@ impl SourceCompressor {
         let ccr_key = if output.len() < input.len() {
             let key = compute_key(input.as_bytes());
             if let Some(s) = store {
-                s.put(&key, input);
+                if s.try_put(&key, input).is_err() || s.get(&key).as_deref() != Some(input) {
+                    return Self::storage_failure_passthrough(input);
+                }
             }
             Some(key)
         } else {
@@ -407,6 +415,23 @@ impl SourceCompressor {
             ccr_key,
             is_approximate: true,
             engine_used: "advice-guided",
+        }
+    }
+
+    fn storage_failure_passthrough(input: &str) -> SourceCompressionResult {
+        tracing::warn!("CCR storage failed; source offload discarded");
+        SourceCompressionResult {
+            original: input.to_string(),
+            compressed: input.to_string(),
+            removed_comment_lines: 0,
+            removed_blank_lines: 0,
+            omitted_body_lines: 0,
+            omitted_import_lines: 0,
+            omitted_functions: 0,
+            language: None,
+            ccr_key: None,
+            is_approximate: false,
+            engine_used: "storage-failure",
         }
     }
 
@@ -2389,6 +2414,7 @@ pub fn compute_hash(data: &[u8]) -> u64 {
     for b in data {
         h = h.wrapping_add(*b as u64);
     }
+
     h
 }
 pub fn verify_hash(data: &[u8], expected: u64) -> bool {
@@ -2402,6 +2428,24 @@ pub fn verify_hash(data: &[u8], expected: u64) -> bool {
         assert_eq!(store.get(&key), Some(input.to_string()));
         assert!(result.is_approximate);
         assert!(result.compressed.contains(&format!("hash={}", key)));
+    }
+
+    #[test]
+    fn failed_storage_preserves_source() {
+        struct Reject;
+        impl CcrStore for Reject {
+            fn put(&self, _: &str, _: &str) {}
+            fn get(&self, _: &str) -> Option<String> {
+                None
+            }
+            fn len(&self) -> usize {
+                0
+            }
+        }
+        let input = "pub fn test() {\n    let x = 1;\n    let y = 2;\n    let z = 3;\n    println!(\"{}\", x+y+z);\n}\n";
+        let result = SourceCompressor::embedded_only().compress_with_store(input, Some(&Reject));
+        assert_eq!(result.compressed, input);
+        assert!(result.ccr_key.is_none());
     }
 
     #[test]

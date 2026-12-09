@@ -79,8 +79,9 @@ fn grep_via_bash_resume_et_preserve_toutes_les_lignes_dans_tee() {
         report["original_bytes"].as_u64().unwrap(),
         raw.stdout.len() as u64
     );
-    assert!(output.contains("1601 matches"));
-    assert!(output.contains("+1591"));
+    assert!(output.contains("1601 matching lines"));
+    assert!(output.contains("fonction_0199"), "{output}");
+    assert!(output.contains("+1401 lines omitted"), "{output}");
     let key = report["tee_hint"]
         .as_str()
         .unwrap()

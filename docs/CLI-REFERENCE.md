@@ -76,7 +76,7 @@ Toutes les commandes de premier niveau, puis les sous-commandes de `tee`.
 | `serve` | Run a small HTTP API |
 | `wrap` | Start the local proxy, then launch an agent through it |
 | `tee list` | List raw output recovery files |
-| `tee read` | Print one raw output recovery file by filename or path |
+| `tee read` | Print a raw output archive or select lines by range or regex |
 | `tee purge` | Delete raw output recovery files |
 
 Détail des commandes qui n'ont pas d'autre page de documentation :
@@ -115,6 +115,7 @@ approximation de jetons**, pas une tokenisation. Les petits fichiers déjà limi
 | `--api-key <jeton>` | `serve`, `wrap` | Jeton porteur optionnel envoyé au fournisseur amont. Sa valeur n'est jamais affichée par `--help`, même lue depuis `LM_RESIZER_API_KEY`. Donné sur la ligne de commande, il est lisible par tous les comptes locaux (`ps`, `/proc`) : un avertissement est écrit ; préférer `LM_RESIZER_API_KEY` ou `--api-key-file`. `wrap` ne le transmet jamais en argument au proxy qu'il lance, seulement par l'environnement du processus fils. |
 | `--api-key-file <chemin>` | `serve`, `wrap` | Fichier dont la première ligne est le jeton amont. Sous Unix, tout droit du groupe ou des autres entraîne un refus (`mode & 0o077 != 0`) avec la consigne `chmod 600`. Le mode 0600 est conseillé ; 0400 et 0700 passent aussi ce contrôle. L'emporte sur `--api-key`. |
 | `--allow-non-loopback` | `serve`, `wrap` | Autorise une adresse `--bind` hors boucle locale. Sans lui, `serve` et `wrap` refusent (le proxy n'authentifie pas ses clients : quiconque l'atteint dépense la clé amont). Par défaut le proxy refuse aussi toute requête dont l'en-tête `Host` n'est pas local (anti rebinding DNS) et ne suit aucune redirection de l'amont. Avec ou sans ce drapeau, il refuse (403) toute requête qu'un navigateur envoie pour une page d'une autre origine (`Origin` étranger ou `null`, `Sec-Fetch-Site: cross-site|same-site`), montée WebSocket comprise. |
+| `--response-stats <on\|off>` | `serve`, `wrap` | Ajoute (`on`, défaut) ou omet (`off`) l'objet `lm_resizer` dans les réponses JSON réussies du proxy. Les corps d'erreur ne sont jamais modifiés et l'en-tête `x-lm-resizer-compression` est toujours émis. Valeur par défaut lue dans `LM_RESIZER_RESPONSE_STATS`. |
 | `--exit-code <n>` | `tool-output`, `pipe` | Code de sortie de la commande d'origine (défaut : 0), recopié dans `exit_code` du rapport `--json` ; le processus sort avec ce code, avec ou sans `--json` (`tool-output` sortait 0 avant la 0.2.6). Sous Unix seul l'octet bas d'un code de sortie survit : un code non nul hors de 1 à 255 sort avec son octet bas s'il n'est pas nul, 1 sinon (`256` → 1, `-1` → 255), jamais 0 ; le rapport `--json` garde le code donné. Même règle pour `exec`. |
 | `--event <nom>` | `hook` | Nom de l'événement du hook (par exemple `PostToolUse`), recopié dans le rapport `--json`. Défaut : `unknown`. |
 | `--ext <liste>` | `batch` | Liste blanche d'extensions séparées par des virgules (`log,json,diff,txt`). |
@@ -138,7 +139,7 @@ approximation de jetons**, pas une tokenisation. Les petits fichiers déjà limi
 | `--token-budget <n>` | `compress` | Budget de jetons, pour les données structurées seulement (voir `compress --help`). |
 | `-r`, `--recursive` | `batch`, `discover`, `eval`, `learn` | Parcourt les dossiers récursivement. |
 | `--raw-on-failure` | `exec`, `tool-output` | Sur un code non nul, rend le brut et saute le filtre (`filter` = `raw_on_failure`) : pas de suffixe `:diagnostic-guard`, pas d'étape, pas de message sur stderr. |
-| `--stream` | `exec` | Affiche la sortie de l'enfant en direct, puis le résultat filtré après sa sortie. |
+| `--stream` | `exec` | Affiche les flux de l'enfant en direct ; combiné à `--json`, les deux flux directs vont sur stderr et seul le rapport JSON est écrit sur stdout. |
 | `--list` | `retrieve` | Liste les sorties récupérables. |
 | `-H`, `--history`, `-p`, `--project`, `--limit <n>` | `stats` | Dernières exécutions avec comptes et durées ; restreint au dossier courant ; nombre de lignes de `--history` (défaut 20). |
 | `--review` | `audit-filters` | Rapport Markdown prêt pour relecture. |
@@ -194,6 +195,9 @@ Ces options existent sur plusieurs commandes ; le script de contrôle exige que 
 | `--client` | `init-native-hooks`, `hook`, `install-hooks`, `uninstall-hooks` | Agent visé : `codex`, `claude`, `gemini`, `copilot`, `cursor` ou `all` (défaut `all`). `uninstall-hooks --client all` retire les configurations natives des cinq clients. Pour `install` et `uninstall` (serveur MCP) : `claude`, `codex`, `cursor`, `vscode` ou `all`, avec `--scope project|global` (Codex toujours global) ; `uninstall --scope all` retire les deux portées. `uninstall-hooks` reconnaît un fichier généré pour le binaire courant ou pour le chemin de binaire écrit dans le fichier. `install-hooks` n'accepte que `codex`, `claude` et `all` ; pour `gemini`, `copilot` et `cursor`, utiliser `init-native-hooks`. |
 | `--project-dir` | `install-hooks`, `uninstall-hooks`, `install`, `uninstall` | Dossier du projet (où lire ou écrire `AGENTS.md` / `CLAUDE.md` ou la configuration). |
 | `--force` | `install-hooks` | Écrase les fichiers générés existants. |
+| `--lines A:B` ou `--lignes A:B` | `tee read` | Plage inclusive en commençant à 1. |
+| `--pattern REGEX` ou `--motif REGEX` | `tee read` | Expression régulière appliquée à chaque ligne. Accepte un motif commençant par un tiret, par exemple `--pattern '-->'`. |
+| `--context N` ou `--contexte N` | `tee read` | Option de `--pattern`. Ajoute jusqu’à N lignes de chaque côté des correspondances. |
 
 ## Garde de diagnostic
 
@@ -209,9 +213,8 @@ n'entraîne pas l'autre ; les deux peuvent pourtant être présents ensemble.
   `:diagnostic-guard`. Le chemin de capture par défaut d'`exec` préfixe en plus
   un nom non natif par `native:` (rejoué : `native:toml:make:diagnostic-guard`,
   étapes vides, stderr vide). `exec --stream` et `tool-output` ne préfixent
-  pas `native:`. `hook` hors `PreToolUse` / `BeforeTool` applique le même filtre : rejoué,
-  `hook --event PostToolUse` enregistre `toml:make:diagnostic-guard`. `pipe` et
-  `discover` appellent aussi ce filtre. `exec` et `tool-output` ne sont donc
+  pas `native:`. `hook --event PostToolUse` ne comptabilise aucune économie :
+  la sortie a déjà été reçue. `pipe` et `discover` appellent aussi ce filtre. `exec` et `tool-output` ne sont donc
   pas les seules commandes à le faire. `PreToolUse` réécrit la commande, il ne
   pose pas ce suffixe.
 - **Le suffixe n'est pas posé sur tous les chemins.** `exec --raw-on-failure`
@@ -243,6 +246,57 @@ n'entraîne pas l'autre ; les deux peuvent pourtant être présents ensemble.
   présente, stderr vide. Pour tout autre filtre, ce chemin rend ce que le
   filtre a produit, sans étape générique.
 
+**Flux, omissions et captures binaires d'`exec`.** Avec `--stream` seul,
+stdout et stderr de l'enfant restent sur leurs canaux respectifs. Avec
+`--stream --json`, les deux arrivent en direct sur stderr ; stdout contient
+un unique objet JSON, dont `streams` distingue les tailles de chaque canal.
+Le code de sortie reste celui de l'enfant.
+
+Une vue qui omet des lignes, notamment les corps ou bandes de `git log` et
+les filtres TOML, indique `[tee:<id>] lm-resizer tee read <id>` après écriture
+réussie de l'archive. Si le rappel efface le gain, le texte complet est rendu.
+Si aucune archive n'est disponible (dont `LM_RESIZER_TEE=0`), `exec` rend le
+texte complet au lieu d'une vue altérée, et `tee_hint` vaut `null` en JSON.
+En `--stream` seul, les octets ont déjà été transmis en direct : le brut n'est
+pas réémis à la fin.
+
+Une capture tamponnée franchement binaire d'au moins 512 octets dont le rendu
+échappé dépasse 1 024 octets reçoit, si l'archive existe, une vue UTF-8 d'au
+plus 1 024 octets, toujours : taille exacte, aperçu hexadécimal des 48 premiers
+octets et commande `tee read`. Le critère est au moins 10 % d'octets invalides
+ou de contrôles, y compris NUL (hors tabulation, fin de ligne et échappement).
+Un NUL isolé ne suffit donc pas à masquer un journal : une capture
+majoritairement textuelle, sous ce seuil, n'est pas concernée et garde ses
+lignes d'échec. Les enregistrements textuels non vides séparés et terminés par
+NUL restent complets même si les séparateurs dépassent 10 %, par exemple une
+liste `find -print0` de noms courts. L'UTF-16 valide avec BOM et les identités
+Git séparées par NUL (`git log -z`, `--format=%H%x00%s`) ne sont pas classés
+binaires et restent lisibles.
+
+Le texte que des octets binaires contiennent par hasard (`×`, `error`, une
+ligne qui commence par `E `, un mot hexadécimal après un NUL) ne lève jamais
+ce plafond. Si la commande échoue (code non nul), la vue commence par
+`[FAIL] Command failed (exit code: N)` et recopie, **dans les mêmes 1 024
+octets**, au plus 4 lignes d'échec lisibles, sous
+`[readable failure lines: <n> of <total>; exact bytes in tee]`. Une ligne est
+lisible si elle est en UTF-8 valide, compte au moins 95 % de caractères
+imprimables une fois les codes couleur retirés, mesure de 8 à 200 octets une
+fois nettoyée (contrôles remplacés par des espaces, blancs extérieurs retirés)
+et porte un signal d'échec (`error`, `failed`, `fichier.c:42`…). Les lignes
+qui ne tiennent pas restent dans l'archive ; une commande réussie n'en recopie
+aucune.
+
+Sont exclus de cette vue : les sorties de lanceurs de tests, qui gardent leur
+garantie de transmission intégrale même si elles contiennent des NUL ;
+`--stream`, dont les octets sont déjà transmis en direct ; `--raw-on-failure`
+sur un échec, qui rend le brut ; les modes d'inspection (`err`, `test`,
+`summary`). Sans archive, le rendu échappé complet est conservé et sa bannière
+précise que les octets n'ont pas été archivés.
+
+Les vues d'inspection `err`, `test` et `summary` rendent elles aussi le texte
+complet lorsqu'elles ont écarté du contenu mais que l'archive est indisponible,
+notamment avec `LM_RESIZER_TEE=0`.
+
 `compress` ne refuse pas la réduction : il **réinjecte** les lignes d'échec
 omises à la suite du texte, dans leur ordre d'origine, sous le marqueur
 `[lm-resizer: N lignes d'échec omises par la compression, réinjectées ci-dessous]`
@@ -263,10 +317,16 @@ fait que le décrire.
 | `LM_RESIZER_UPSTREAM` | URL de base du fournisseur compatible OpenAI, valeur par défaut de `--upstream` pour `serve` et `wrap`. |
 | `LM_RESIZER_API_KEY` | Valeur par défaut de `--api-key` (jamais affichée). |
 | `LM_RESIZER_API_KEY_FILE` | Valeur par défaut de `--api-key-file`. |
+| `LM_RESIZER_RESPONSE_STATS` | Valeur par défaut de `--response-stats` pour `serve` et `wrap` (`on` ou `off`). |
+| `LM_RESIZER_DEFAULT_MODEL` | Modèle de repli utilisé uniquement pour choisir l'estimateur de jetons lorsqu'une requête `/v1/messages` omet `model` (défaut : `claude-sonnet-5-5`). Jamais écrit dans la requête transmise. |
 | `LM_RESIZER_PROVIDER` | Valeur par défaut de `--provider` pour `serve` et `wrap` seulement : `openai`, `anthropic`, `bedrock` ou `vertex`. Une autre valeur est refusée quand ces commandes lisent leurs arguments (`unsupported provider 'bogus'. Use openai, anthropic, bedrock, or vertex`, code 1). Ce n'est pas un refus au démarrage de toute commande : `stats` et `doctor` avec `bogus` sortent 0, stderr vide. |
 | `LM_RESIZER_CODE_EXPLORER_BIN` | Binaire Code Explorer utilisé par `compress --advice-from-code-explorer` (d'après son `--help`) ; à défaut, `code-explorer` dans le `PATH`. |
 | `LM_RESIZER_TEE` | `0` coupe l'archive du brut de `exec` (`[raw: …]`, `tee_hint`) ; le hash CCR de `compress` reste émis. |
 | `LM_RESIZER_STORE`, `LM_RESIZER_STATE_DIR` | Chemin du store CCR et dossier d'état ; voir [PROXY-MCP](PROXY-MCP.md). |
+
+Sur Unix, si le chemin d’état contient des octets invalides en UTF-8, `lm-resizer config`
+affiche un chemin lisible dans `state_directory` et les octets exacts du chemin dans
+le tableau JSON `state_directory_bytes`.
 
 ## Ce qui n'a pas été rejoué de bout en bout
 
@@ -292,6 +352,8 @@ In stats reports, `entries` and `empty` describe only the CCR store, identified 
 ## Local HTTP proxy
 
 Start `lm-resizer serve --bind 127.0.0.1:8787` for a local preview, or use `lm-resizer wrap <agent> -- <arguments>` to start the proxy and launch an agent through it. Configure an upstream explicitly to forward provider requests; without one the provider routes return a preview. The proxy has no client authentication.
+
+Provider authentication comes from the proxy configuration, not from incoming client credentials. The HTTP proxy forwards `anthropic-version`, `anthropic-beta`, `openai-organization`, `openai-project`, `openai-beta` and `x-request-id`; it supplies the default Anthropic version if none was sent. Responses retain `Retry-After`, request identifiers and provider rate-limit headers on JSON, raw and streaming paths. Connection and framing headers are not forwarded; content encoding is retained only for unmodified raw or streaming bodies.
 
 `GET /health` checks readiness; `POST /compress` compresses text, `GET /retrieve/<hash>` returns a CCR entry, and `GET /stats` reports counters. Provider routes include `POST /v1/chat/completions`, `POST /v1/responses` and `POST /v1/messages`. `/dashboard` is optional. See [API.md](API.md) for the request format.
 

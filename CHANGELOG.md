@@ -1,241 +1,221 @@
 # Changelog
 
-## [0.2.7] - préparation du 2026-11-02
+## [0.2.8] - 2026-12-09
 
-La 0.2.6 est publiée (tag `v0.2.6`, 12 octobre). Cette version change le rendu des lanceurs de tests, qui sortent bruts même en échec, ajoute une vue JSON compacte et réversible, et garde exact le texte d'un fichier lu par `git show <rév>:<chemin>`, `head` ou `tail`.
+Field-test fixes of 2026-11-23 (state directory, release tooling and tests),
+the publication-readiness corrections, and the recognition of execution
+wrappers with the related statistics fixes below.
 
-### Préparation de publication (2 novembre)
-- Les contrats de flux courts sont identiques sur les plateformes : corps brut, statut et provenance JSON conservés, archive exacte, aucune duplication du flux vivant. Les assertions historiques contradictoires sont remplacées par ces invariants ; les tests de statistiques restent inchangés.
-- Le registre de filtres approuvés peut être créé puis réécrit sous Windows. L'aide présente un exemple propre à la plateforme avant la liste des commandes.
-- Une ligne isolée `Terminated` est conservée par les vues de diagnostic ; une phrase ordinaire contenant ce mot ne devient pas une erreur.
-- Démonstration synthétique reproductible, contrôle du texte, des archives et de l'OCR. Les anciens JWT d'exemple sont remplacés par des formes synthétiques sans identité ; les empreintes des rapports de similarité portent un champ `sha256` explicite. Aucun résultat mesuré n'est modifié par ce changement de représentation.
-- Retrait des illustrations montrant une compression automatique des tests et des chiffres non rejouables. README recentré sur une mesure fournie et ses limites.
-- Publication encore conditionnée aux validations de plateforme, aux artefacts signés et à l'historique neuf ; voir `docs/PUBLICATION.md`.
+### State directory
+- The default state directory is `~/.local/state/lm-resizer` on Linux and macOS
+  (`%LOCALAPPDATA%\lm-resizer` on Windows and `$XDG_STATE_HOME/lm-resizer` are
+  unchanged). The old default, `~/lm-resizer`, is the folder `git clone` creates
+  from HOME: state was written into the clone, and the documented
+  `rm -rf ~/lm-resizer` removed the clone. An existing `~/lm-resizer` that holds
+  earlier state and is neither a Git checkout nor a source tree stays in use.
+- Empty `LM_RESIZER_STATE_DIR`, `LM_RESIZER_STORE`, `LOCALAPPDATA`,
+  `XDG_STATE_HOME` and `HOME` count as unset, and a relative `XDG_STATE_HOME` is
+  ignored. An empty `LM_RESIZER_STATE_DIR` used to put the state in the current
+  directory, even for `stats`.
 
-### Statistiques d’activité cohérentes (1er novembre)
-- CLI, MCP `lm_resizer_stats` et HTTP `/stats` exposent le même rapport : `entries` et `empty` restent propres au CCR (`entries_scope: "ccr_store"`), et `has_activity` indique l’activité enregistrée, même sans entrée CCR. Le filtre `--project` conserve sa portée sur les seules commandes. Le contrat CCR existant est conservé.
+### Release tooling and tests
+- `check-release.sh`, `package-release.sh`, `smoke-proxy-preview.sh`,
+  `build-wasm.sh` and `check-cli-reference.sh` read binaries from Cargo's target
+  directory (`CARGO_TARGET_DIR` included) instead of a hard-coded `target/`, which
+  let a stale binary be checked or packaged.
+- The source-export privacy scan skips Python caches at any depth, so a second
+  `check-release.sh` run on the same export no longer fails.
+- The ripgrep test is skipped with a `[SKIP]` message when `rg` is not on `PATH`
+  (common on Windows) instead of failing `cargo test --workspace`.
+- `check-release.sh` now runs
+  `cargo clippy --workspace --all-targets --locked -- -D warnings`; the gate no
+  longer stays green while a clippy error remains in the tree.
 
-### Sorties de tests brutes, succès comme échec (15 octobre) — changement visible
-- **Un lanceur de tests en échec ne rend plus de résumé.** En 0.2.6, un `cargo test`, pytest, `go test`, jest, vitest ou `dotnet test` en échec rendait une vue réduite (`FAILURES (n)`, blocs d'échec, bilan) ; en 0.2.7 il rend sa sortie entière, comme un lanceur réussi depuis la 0.2.6. Le résumé reste disponible sur demande : `lm-resizer summary|test|err -- <commande>`.
-- Tous les lanceurs reconnus par `test_views::runner` gardent leur corps intégral (`lossless:test-output`), sur `exec`, `tool-output`, `pipe` et MCP, avant les filtres natifs ou configurés. Les anciens résumés automatiques Cargo, pytest, Go, JavaScript et dotnet sont retirés. Ni le statut ni le texte ne prouvent la provenance des lignes ; les champs `[FAIL]` et les codes de sortie gardent leur contrat.
-- Les corrections intermédiaires de `FAILURES (n)`, du bilan doublé, de la relance perdue et des lignes inconnues sont remplacées par cette règle plus stricte. Une entrée vide ou un sujet ressemblant au protocole du lanceur reste visible. Le crochet n’enveloppe plus les tests ; le résumé reste accessible sur demande (`summary`, `test`, `err`).
-- Régression réelle : `tests/test_runner_raw.rs`, 23 commits, 20 variantes Git/Cargo ; deux cas `%s` en échec rougissent sur `ffe09c0` et passent après correction. Les enveloppes et interfaces restent couvertes par `tests/test_runner_success.rs`. L’exemple FR/EN du README est rejoué par `tests/readme_example.rs` et montre maintenant une capture de tests intacte.
-- Coût mesuré : 61 captures, médiane **0 %**, moyenne **20,81 %**, 61/61 bruts et codes conservés, 34/61 vues égales à la référence. Les seuils actuels **0,00 % / 23,09 %** ne sont pas atteints et le banc échoue. Avant : 4,87 % / 27,61 % ; valeurs annoncées à `6bdc633` : 30,43 % / 35,14 %. [Mesures détaillées](bench/native/test-output-raw-20261015.md).
+### Dependencies
+- `rusqlite` moves to 0.43 (`libsqlite3-sys` 0.40), which fixes
+  RUSTSEC-2026-0459. `cargo update` refreshes the rest of the lock: rustls,
+  rustls-webpki, webpki-roots, url, tokio, anyhow, rustix and crossbeam-epoch
+  among others. `cargo audit` reports no vulnerability; the two unmaintained
+  transitive crates (`number_prefix`, `paste`) have no fixed upgrade.
+- `serde_json` moves to 1.0.157, which fixes RUSTSEC-2026-0649,
+  RUSTSEC-2026-0650 and RUSTSEC-2026-0659. All three were reported on
+  2026-12-06; 0649 and 0650 were published on 2026-12-07, and 0659 on
+  2026-12-08.
+  `serde`, `serde_core` and `serde_derive` move to 1.0.230 and
+  `pin-project-lite` to 0.2.19, replacing versions yanked from crates.io.
+- The minimum Rust version for `lm-resizer-core` and `lm-resizer-wasm` rises
+  from 1.86 to **1.89**. The RUSTSEC-2026-0459 fix forces it: `rusqlite` 0.43
+  requires 1.89, `libsqlite3-sys` 0.40 and `encoding_rs` 0.8.44 require 1.88.
+  The workspace `rust-version`, the CI `minimum-rust` matrix, both crate
+  READMEs and the documentation are aligned; the CLI keeps its 1.91 minimum.
 
-### Sorties JSON
-- **Vue JSON compacte et réversible, `lossless:json-columns`.** Un document JSON, ou au moins trois lignes NDJSON, devient des lignes indentées. Un tableau d'objets y est une table : `# columns` (ordre des clés), valeurs communes (`# every row`) et majoritaires (`# default`) factorisées, écarts en `clé=valeur`, `~` pour une clé absente ; objets de même forme en table à clés (`*`), objets imbriqués aplatis (`# objects`, `a.b`), longue base d'URL ou de chemin factorisée (`# prefix`), élément hors table gardé tel quel (`= valeur`). L'en-tête dit que la vue est compacte et donne la commande `lm-resizer tee read <id>` de l'original ; sans archive, la sortie redevient le brut. `encode` décode sa propre vue et la compare à la valeur (ordre des clés compris), sinon pas de vue. Le moins coûteux en jetons de `json-columns`, `json-table` et `json-compact` l'emporte, seulement s'il est plus court. Banc de la veille du 19/10 (`bench/headroom-2026-10-19/`, non inclus dans cet export public) : 47 477 → 29 709 jetons (−37,42 %, 38/38 marqueurs), contre 38 951 (−17,96 %) avant.
-- **Routage.** Une vue native qui rend le brut tel quel (`rg --json`) et un producteur connu sans vue native pour un document JSON (`cargo metadata`, `docker inspect`) passent par ces codecs.
-- **`json-table` ne cache plus une clé dupliquée ni un nombre réécrit.** `serde_json` relit `-0` en `0` et `1E3` en `1e+3`, même avec `arbitrary_precision`, et garde la dernière de deux clés égales : `json-table` et `json-columns` refusent alors ce document, et `json-compact` (retrait des blancs) garde le texte.
-- **Le texte d'un fichier reste exact, JSON compris.** Une commande qui rend le texte d'un fichier le garde octet pour octet : `cat`, `head`, `tail`, `bat`, `less`, `more`, `nl`, `tac`, `sed -n`, `git show <rév>:<chemin>`, `git cat-file`. Relecture du 19/10 : `git show RÉV:fichier.json`, `head` et `tail` rendaient une vue compacte ou du JSON minifié au lieu du fichier (`head` et `tail` minifiaient déjà en 0.2.6).
+### Publication metadata
+- Version 0.2.8 is aligned across the Cargo manifests, the npm package, the
+  plugin metadata, both installers and the release documentation.
+- crates.io metadata is prepared: `documentation` for the CLI crate, a
+  versioned `lm-resizer-core` path dependency, and `publish = false` for the
+  WASM crate (distributed through npm). The workspace author is set.
 
-### Banc
-- **Banc de la veille du 19/10 rejoué avec le binaire 0.2.7** (`bench/headroom-2026-10-19/`, non inclus dans cet export public ; 10 cas figés, 47 477 jetons `o200k_base`, 38 marqueurs ; résultats `resultats/apres-b8b8b63/`) : LM Resizer 29 709 jetons (−37,42 %, 38/38), Headroom 0.41.0 en mode agent 32 685 (−31,16 %, 38/38), Headroom en mode historique sans ML 21 545 (−54,62 %, **36/38** : `logs-incident` passe de 12 626 à 184 jetons et perd `14:43 UTC` et `B-615`). Toute l'avance de LM Resizer vient des deux cas JSON (`json-jobs` 12 735 → 1 340, `json-search` 8 105 → 1 912), dont `tee read` rend l'original à l'octet. Aucun gain sur cinq cas (journaux, échec vitest, CSV, texte, `git log`) ; `build-failure` coûte 12 jetons de plus (en-tête `[FAIL]`) ; le mode historique de Headroom fait mieux sur `real-structural-search` (1 130 contre 1 318). Sept cas sur dix sont synthétiques. Une venv Headroom neuve, construite depuis `python-lock.txt`, redonne les mêmes chiffres cas par cas.
-- **61 captures rejouées avec le binaire 0.2.7** (`bench/real/rejouer.sh --sans-headroom`, non inclus dans cet export public, 19/10) : médiane **0 %**, moyenne **20,81 %** (20,806264519834684 %), 34/61 vues égales à la référence, 61/61 bruts récupérés et codes conservés, comme le 15/10. Cette mesure reste sous la moyenne minimale actuelle de 23,09 % (seuils 0,00 % / 23,09 %) et le script sort en code 1.
-- `tests/readme_example.rs` rejoue l'exemple de « See it work » et chaque ligne de son tableau, en anglais et en français : le tableau publié avec la 0.2.6 (`cargo_ok` 24, `cargo_fail` 80, `pytest_ok` 17 jetons) ne correspondait plus au binaire et rien ne le détectait.
+Publication, signing and platform limitations: [release notes](docs/RELEASE-NOTES-0.2.8.md).
 
-### Sécurité (audit du 21 octobre 2026)
-- **Le proxy refuse les pages web d'une autre origine** (C1, moyenne) : le garde `require_local_host` ne lisait que `Host` ; une page de n'importe quel site qui visait `http://127.0.0.1:8787` envoyait `Host: 127.0.0.1:8787` et faisait partir un POST `text/plain` ou multipart (sans pré-vol) chez le fournisseur avec la clé du proxy, sur toute route `/v1/*`, ainsi qu'une montée WebSocket relue. Désormais 403 pour tout `Origin` autre que l'origine boucle locale du proxy (`null` compris) et pour `Sec-Fetch-Site: cross-site|same-site`, sur toutes les routes. Les agents, SDK et curl n'envoient pas `Origin`. Effet de bord : un lien vers `/dashboard` suivi depuis une autre page reçoit aussi 403 (`Sec-Fetch-Site: cross-site`) ; l'adresse tapée ou un favori passent. Tests : `tests/proxy_security.rs`.
-- **Les installeurs vérifient une signature du mainteneur** (C2, moyenne) : `install.sh` et `install.ps1` se fiaient à la seule somme `.sha256`, servie par la même release que l'archive ; qui remplaçait l'une remplaçait l'autre (schéma de la CLI OVHcloud du 19/10), et le binaire substitué était exécuté (`--version`) puis installé. Chaque archive porte maintenant une signature `.sig` (RSA-3072, PKCS#1 v1.5 sur SHA-256) faite hors de GitHub par `scripts/sign-release.sh` ; les deux installeurs la vérifient avec la clé publique écrite en eux (`scripts/set-release-key.sh`), avant d'extraire ou d'exécuter quoi que ce soit, et refusent tout tant qu'aucune clé n'y est écrite. `install.sh` demande `openssl`. Procédure et réglages GitHub (tags `v*` protégés, releases immuables) : `docs/RELEASE.md`. Banc : `scripts/test-install-verification.sh` (ex-`test-install-sha-format.sh`), rejoué par `tests/install_verification.rs`.
-- **Les remises nommées ouvrent la base avec les contrôles de la 0.2.6** (C3, faible) : `share`, `shared-get` et `shared-list` ouvraient `ccr.sqlite3` par `Connection::open` ; un lien posé à sa place était suivi (remise plantée rendue, base visée passée en WAL), `share` rouvrait la base par son chemin après le contrôle (course gagnée pendant la compression), et un dossier d'état neuf était créé selon le umask, la base en 0644. Mêmes contrôles qu'`open_store` (`check_private_store`), ouverture SQLite `NOFOLLOW`, puis vérification que le fichier ouvert est celui qui a passé les contrôles, avant toute écriture. Tests : `tests/state_files_nofollow.rs`.
-- **`learn --write` n'écrit plus de commandes de l'historique dans le projet** (C4, faible) : `recommendations.json` recopiait `by_command` (deux premiers mots de chaque commande, tous projets confondus ; un `env DB_URL=postgres://u:secret@…` y apparaissait) dans un fichier 0644. Il ne garde que les agrégats lus par le Markdown ; les deux fichiers sont écrits en 0600 sans suivre de lien. Test : `tests/learn_private_history.rs`.
-- **Le texte d'une commande ne supprime plus le rappel `[tee:<id>]`** (C5, faible) : une ligne gardée par la vue et contenant `lm-resizer tee read ` empêchait d'ajouter le vrai pointeur ; l'agent ne voyait que le pointeur forgé. Test : `tests/forged_tee_trailer.rs`.
+### Execution wrappers and statistics
+- Recognize POSIX/Linux execution wrappers (`env`, `nice`, `ionice`, `timeout`,
+  `stdbuf`, `nohup`, `setsid`, `chrt`, `taskset`) and chained combinations via a
+  single conservative unwrapper shared by filter routing, test-runner detection,
+  interactive/live-output guards, `rewrite`, `rewrite-shell`, the `PreToolUse`
+  hook and statistics aggregation. `rewrite`, `rewrite-shell` and the hook
+  decline unknown options or unreadable forms such as `env -S`. An explicit
+  `exec` cannot identify the inner command in these cases, but may still apply
+  a lossless codec to an entire structured output, such as JSON compaction.
+  Output-adding wrappers (`time`, `strace`, `ltrace`,
+  `valgrind`, `perf`, `script`) are explicitly excluded so their output remains
+  verbatim. Wrapper diagnostic lines (such as `timeout -v` expiry messages) and
+  exit codes (e.g. `124`) are preserved by a wrapper-line guard.
+- **Conservative behavior on `setsid`, wrapped `git log`, and wrapped test
+  runners**:
+  - `setsid` without `-w`/`--wait` (including `setsid -c`, `setsid -f`, or
+    chained behind `nice`) is left untouched by `rewrite`, `rewrite-shell` and
+    `PreToolUse` hooks so detached non-TTY execution does not turn a child
+    failure into exit code `0`; `setsid -w`/`--wait` waits for the child and is
+    rewritten normally.
+  - Wrapped `git log` commands are intentionally not compacted (unwrapping
+    routes with `executed = false` to preserve the closed allowlist of
+    `git_log_compact_allowed`).
+  - Wrapped test runners (e.g. `nice -n 10 python3 -m pytest`,
+    `env A=1 nice -n 10 timeout 600 cargo test`) are now routed to
+    `lossless:test-output` and named by their inner command in `by_command`,
+    while their output remains verbatim/unreduced (0 bytes saved, as for
+    unwrapped test runners).
+- **Statistics `by_command` key change**: `stats --json` (`summarize_history`)
+  recomputes `by_command` on read from the full command line stored in
+  `exec-history.jsonl`, so wrapped commands—including older `exec-history.jsonl`
+  entries written by previous versions—are reclassified under the inner command
+  when it can be identified (e.g. `find src`, `cargo test`, `python3 -m` instead
+  of `nice -n` or `env FOO=1`). Previously exported stats/snapshots keep their old
+  keys, while `exec-history.jsonl` continues to record the full command line.
+  Entries without `command_argv`, including older entries and new non-Git
+  entries, are split on whitespace, so arguments containing spaces can be
+  grouped incorrectly: `env QA=two words nice -n 10 git status` can become
+  `words nice` rather than `git status`. New Git entries whose subcommand is
+  identified retain argument boundaries.
 
-### Sécurité (audit du 25 octobre 2026)
-- **Proxy.** Les corps HTTP amont sont lus avec une borne, avant comme après décompression (S-03). `Origin` est restreint : pour un proxy lié à `127.0.0.1`, une page servie par `http://localhost` est une autre origine. Un chemin de requête ne peut plus sortir du préfixe amont configuré (S-06). Tests : `tests/proxy_security.rs`.
-- **Fichiers de configuration.** Une configuration TOML modifiée garde ses commentaires et ses valeurs multilignes ; les configurations privées sont écrites de façon atomique (S-04). `trust-filters` crée un état privé et refuse les liens symboliques. Les configurations MCP et le registre de confiance refusent un lien symbolique, resserrent les droits des fichiers et restent ancrés au répertoire contrôlé. Tests : `tests/audit_config.rs`, `tests/uninstall_everything.rs`.
-- **Tokeniseurs HuggingFace en option** (S-02). La compilation par défaut n'inclut plus `tokenizers` ni `hf-hub`, ni les avis de maintenance qui les accompagnent ; ils reviennent avec `--features hf-tokenizer`. Un téléchargement depuis le Hub exige un dépôt, un commit et un SHA-256 (`from_pretrained_verified`) : un téléchargement non épinglé est refusé.
-- **ABI native et WASM** (S-05). Une panique native est contenue. Une allocation de longueur nulle ou excessive est refusée sans arrêter le processus. Une allocation JS échouée est libérée, et un texte UTF-8 invalide rend une chaîne d'erreur. Signatures publiées dans `docs/ABI.md`.
-- **Installeurs sans clé.** Une copie d'`install.sh` ou d'`install.ps1` sans clé de signature écrite le dit explicitement (`RELEASE_KEY_NOT_CONFIGURED`) au lieu d'échouer sans explication.
+### Fixes and compatibility notes
+- Explicit `exec` without a terminal adds `-w` to recognized `setsid` wrappers
+  when capture creates a process group. A forked child is awaited and its exit
+  status is returned.
+- Successful `tee read` calls contribute to the `tee` source in retrieval
+  statistics, using the archive ID and the number of bytes delivered by a
+  full read, a line range, or a regex selection with context.
+- Execution statistics report signed byte and token savings, including in
+  `by_filter` and `by_command`, so larger views show measurable expansion.
+- `stats` groups Git commands by subcommand after skipping global options
+  such as `--no-pager`, `-C`, `-c`, and `--git-dir`. New Git history entries
+  preserve argument boundaries, including paths and values with spaces.
+- Recognized test runners preserve complete traces through
+  `lossless:test-output`, including diagnostics about Git identity.
+- `exec` prints a `[tee:…]` hint on stderr when it compacts JSON, keeping the
+  hint out of the JSON on stdout. Verbatim captures remain available through
+  `tee list` and `exec --json` without a visible recovery hint.
+- `tee list` shows captures newest first by modification time, with file
+  names breaking ties.
+- `rewrite` guards against self-wrapping by reporting `supported: false`
+  for `lm-resizer` invocations.
 
-### Corrections (25 au 30 octobre 2026)
-- **Proxy OpenAI.** Les routes Chat Completions et Responses compressent de façon réversible (CCR) : une prose répétitive se récupère sur les deux. Les politiques et la compression de prose y sont branchées (P-02). Les prompts de l'API Responses et les arguments d'outils (`arguments`) ne sont jamais compressés, y compris dans le repli générique.
-- **Recherches et diagnostics.**
-  - Un horodatage ISO n'est plus pris pour un résultat de recherche ; les recherches groupées sont compressées avec un rappel de récupération (R-04).
-  - Les sorties de `rg -n` et `grep -n`, leurs lignes de contexte et leurs séparateurs ne sont plus des diagnostics. Une vraie erreur de compilateur survit dans la même sortie.
-  - Une recherche mixte ne réinjecte que le vrai diagnostic. `exec rg` garde les diagnostics dans un long résultat. Les petites recherches gardent leur groupement.
-  - L'avis `binary file matches` de grep n'est plus un échec ; une vraie exception l'est toujours.
-- **Comptes de jetons.**
-  - Le coût BPE est borné : un long texte sans coupure passe par une estimation déclarée comme telle (R-02).
-  - Dans le proxy, une sortie d'outil d'une seule ligne de plus de 4 096 octets garde des comptes exacts et reste compressée.
-  - Dans `stats`, l'historique estimé est séparé des mesures exactes et des sorties non mesurées. `stats` expose désormais le gain net signé, augmentations comprises.
-  - Le JSON de `smart --ast` donne des jetons exacts et n'a plus besoin de la base (P-05).
-- **Images.** Un PNG corrompu est refusé sans dimensions inventées (R-03).
-- **Arguments.** `compress` et `trust-filters` acceptent le chemin en argument positionnel comme en option nommée (U-03).
-- **Installation et désinstallation.**
-  - `uninstall --scope project` ne touche plus la configuration Codex globale, et une configuration Codex vide est conservée.
-  - Une installation groupée (`--client all`) respecte la portée MCP demandée.
-  - Un fichier MCP qui existait avant l'installation est conservé après le retrait de notre serveur.
-  - `uninstall-hooks` retire seulement les fichiers de consignes créés pour les crochets.
-  - Les consignes générées pour les crochets n'enveloppent plus les lanceurs de tests.
-- **Vues `err`, `test` et `summary`.**
-  - Chaque omission est marquée `[+N lines omitted]`, et le verdict d'un test en échec donne le code de sortie du processus.
-  - Une vue qui ne retient aucune ligne rend la sortie complète.
-  - Une vue qui omet des lignes se termine par `[tee:<id>] lm-resizer tee read <id>`, même sous le seuil de 30 %. Si cette ligne coûte plus que les lignes omises, la sortie complète est rendue à la place.
-  - Une capture non UTF-8 affiche son rappel de récupération.
-- **Récupération.**
-  - `tee list` trie les archives de la plus récente à la plus ancienne et affiche leur date.
-  - Un identifiant tee introuvable renvoie à `tee list`, et `compress` d'un fichier binaire explique les autres options.
-  - Une clé CCR introuvable donne sa cause probable (expiration au bout de 30 minutes par défaut) et l'action utile : relancer l'appel qui l'a imprimée.
-- **Banc.** Les seuils de la 0.2.7 (0,00 % / 23,09 %) sont adoptés : le rejeu des 61 captures reste sous la moyenne minimale et le dit. Le contrôle des captures publiques vérifie aussi une archive source sans métadonnées Git (R-01).
-- **Documentation.**
-  - Les exemples sont alignés sur la sortie intégrale des tests (P-03), ainsi que la politique des tests et les exemples du crochet.
-  - Les brouillons et les entrées de produits non publiés sont retirés (P-04).
-  - Sont précisés : les intégrations, la portée des installations, les premiers usages, la désinstallation, le dossier d'état personnalisé, la compression HTTP, la récupération et le tutoriel `git log`.
+## [0.2.7] - 2026-11-16 (prepared 2026-11-06)
 
-### Préparation de la publication (31 octobre 2026)
-- **Arbre public.** `bench/real/` et `bench/headroom-2026-10-19/` ne sont pas publiés ; les contrôles hors ligne de la release sont dans `bench/public-checks/`. Les documents qui citent ces bancs le signalent, et `docs/RELEASE-NOTES-0.2.7.md` ne renvoie plus à des chemins absents du tag.
-- **Captures non UTF-8 dans `err`, `test` et `summary`.**
-  - La bannière `[non-UTF-8 capture: …]` comptait comme une ligne de diagnostic : un échec sans diagnostic était réduit à cette bannière, à la première ligne et au rappel. L'omission pouvait aussi coûter plus que la sortie d'origine.
-  - Une sortie UTF-8 valide qui commençait par les mots de la bannière recevait un rappel `[tee:]`.
-  - Le caractère non UTF-8 est maintenant lu dans les octets capturés. La bannière reste visible juste après `[FAIL]`, mais ne décide plus des lignes gardées. Tests : `tests/first_hour_recovery.rs`.
-- **Désinstallation.** Le README (anglais et français) donne la règle réelle du dossier d'état : `LM_RESIZER_STATE_DIR`, sinon le sous-dossier `lm-resizer` de `LOCALAPPDATA`, `XDG_STATE_HOME`, `HOME` ou `USERPROFILE`, tel qu'affiché par `lm-resizer config`. Il signale aussi `LM_RESIZER_STORE`. Les deux README ont de nouveau la même liste de nombres, liens et blocs.
-- **Garde de similarité.** `should_compress_json_string` lit une liste nommée de clés au lieu d'un `matches!`. Le retrait de `arguments`, le 29/10, lui avait donné par hasard la forme exacte de deux petites fonctions du code de référence de l'audit, sans aucune chaîne commune avec elles. Le comportement est inchangé et maintenant testé clé par clé.
+### Output and recovery
+- Recognized test runners return their complete output on success and failure
+  (`lossless:test-output`) across CLI, pipe, captured-output and MCP interfaces.
+  Explicit `summary`, `test` and `err` views remain available on request.
+- Compact JSON tables validate their decoded data before use. Duplicate keys and
+  number spellings that cannot round-trip use a text-preserving fallback.
+  File-reading commands retain their exact text, including JSON files.
+- Short failures keep their raw body. `--raw-on-failure` adds no status header;
+  JSON metadata and the process exit code carry the failure status. Separate
+  streams describe their ordering, and live output is not printed twice.
+- Consecutive journalctl short-format records are grouped only when host, unit,
+  PID and message match; first/last timestamps and diagnostics stay visible.
+- Explicit views mark omissions and expose recovery. Non-UTF-8 bytes remain
+  recoverable. Missing tee and expired CCR references explain the next action;
+  `tee list` sorts archives by descending UTC modification time.
+- Execution, MCP and HTTP statistics share activity semantics. Exact token counts
+  are separated from declared estimates; net savings include output growth.
 
-### Distribution
-- La dépendance `lm-resizer-core` de la crate `lm-resizer` porte aussi sa version (`version = "0.2.7"` à côté de `path`) : sans elle, `cargo package -p lm-resizer` refusait le manifeste (« all dependencies must have a version requirement specified when packaging »). `cargo package -p lm-resizer-core -p lm-resizer --no-verify` passe ; aucune des deux crates n'est publiée sur crates.io.
-- Notes de version : [`docs/RELEASE-NOTES-0.2.7.md`](docs/RELEASE-NOTES-0.2.7.md).
+### Security and configuration
+- The local HTTP proxy rejects foreign browser origins and upstream redirects,
+  bounds response reads and confines upstream paths to the configured prefix.
+  User prompts and tool arguments are preserved during proxy transformations.
+- Configuration, trust registries, histories, CCR and shared stores reject unsafe
+  symbolic links. Private configuration writes are atomic and preserve TOML
+  comments and multiline values. Learning reports omit historical command text.
+- Installers require an archive signature verified with the embedded maintainer
+  key before extraction or execution, in addition to SHA-256 and version checks.
+  An absent key produces `RELEASE_KEY_NOT_CONFIGURED`.
+- HuggingFace tokenizers are optional. Hub downloads require a pinned repository,
+  commit and SHA-256; default builds omit that dependency surface.
+- Native and WASM entry points check lengths and allocation failures. Image
+  parsing rejects corrupt PNG and truncated JPEG/GIF data.
 
-## [0.2.6] - préparation du 2026-10-08
+### Installation and portability
+- Project-scoped MCP installation/removal preserves global configuration and
+  pre-existing files. Hook removal preserves edited native files and removes
+  only generated instruction files that are empty after cleanup.
+- Hooks leave recognized tests and interactive or long-running commands alone.
+  Permission rules must cover the rewritten command when a hook is enabled.
+- Windows trust registries can be rewritten; the UTF-8 recovery test uses a
+  native PowerShell producer when a Unix shell is unavailable.
+- CLI source installation requires Rust 1.91; core and WASM require 1.86.
+  The repository pins Rust 1.95.0. Offline Python verification and packaging
+  scripts are development tools, not runtime dependencies.
+- Release checks replay the Windows byte contract, including short and long raw
+  failures. Public documentation distinguishes candidate validation from signed
+  installation. Prepared installer commands remain in the release checklist
+  until signed artifacts are published.
+- Cargo package metadata and package contents are explicit. Public documentation
+  withdraws the obsolete comparison and links to bundled, reproducible examples.
 
-La 0.2.5 est publiée. Cette version corrige deux failles de sécurité relevées par un audit, ajoute le résumé syntaxique local de `smart`, corrige les vues `git log` et pytest, retire les chemins du constructeur du binaire et documente le rejeu du banc en une commande.
+Publication, signing and platform limitations: [release notes](docs/RELEASE-NOTES-0.2.7.md)
+and [publication gates (FR)](docs/PUBLICATION.md).
 
-### Capture des commandes
-- Sous Linux, un fichier exécutable sans format reconnu est refusé avec le code 126 (« cannot execute »), sans repli vers un shell, dans `exec`, `--raw-on-failure` et `--stream` ; la mort de l'enfant à celle de `lm-resizer` reste garantie.
-- `--stream` et `--raw-on-failure` capturent stdout et stderr séparément. Avant filtrage, le texte place stdout puis une frontière `[stderr]` puis stderr ; certaines vues, dont celles de tests et de recherche, retirent cette frontière. Quand les deux flux sont présents, une annotation finale rappelle que l’ordre affiché n’est pas chronologique. Le champ JSON `streams` donne leurs nombres d’octets ; son champ `layout` décrit le texte avant filtrage, pas nécessairement la vue finale. Le tee ne reçoit aucune balise synthétique ; chaque bloc y garde exactement ses octets, concaténés dans l'ordre de drainage sans garantir l'ordre d'émission entre flux. Sans ces options, `exec` draine un tube commun et le tee garde l'ordre d'écriture.
-- **Correction d'une ancienne promesse.** Avant cette préparation, le README disait que `exec` « draine un tube commun stdout/stderr » et présentait l'original comme « exact », sans excepter `--stream` ni `--raw-on-failure` : cela laissait entendre que la chronologie entre flux était conservée partout. Le produit ne la tenait pas dans ces modes (la base `f4d6a8e` archivait stdout, puis `[stderr]`, puis stderr, et son test `exec_streams` l'exigeait), de sorte que l'ancienne documentation et l'ancien produit se contredisaient. Le contrat désormais écrit, dans le README (FR et EN), les FAQ et ici, est : octets et ordre de chaque flux exacts partout ; ordre entre flux garanti seulement dans le mode par défaut, non garanti dans les modes à flux séparés. Un rapport antérieur concluait que la chronologie « n'a jamais été un contrat » : c'est vrai du comportement et des tests, pas du texte du README.
-- Sous Unix, un producteur lancé sans terminal reçoit son propre groupe de processus, que l'interruption de lm-resizer atteint en entier. Dès qu'un terminal de contrôle existe (stdin terminal, ou `/dev/tty` accessible même si stdin est un tube), il reste dans le groupe de premier plan comme en 0.2.5 : `sudo`, `ssh`, `gpg` ou une invite de mot de passe lisent le terminal au lieu d'être arrêtés par SIGTTIN, et l'interruption relayée ne vise que l'enfant immédiat.
+## [0.2.6] - 2026-10-12
 
-### Sécurité
-- **Fichier d'état trop ouvert : resserré, plus refusé ; base CCR contrôlée comme les journaux** (décision du 10 octobre ; contre-audit Grok n° 2, FAIBLE). Un historique, un journal du crochet ou une base CCR à soi, ordinaire, à un seul lien, dont seul le mode est trop ouvert (0664 laissé par une version antérieure), est resserré à 0600 sur le descripteur déjà contrôlé puis utilisé ; il était refusé, et l'historique n'était plus écrit. Le refus reste pour un lien symbolique, un lien dur, un autre propriétaire ou un fichier non ordinaire. La base CCR passe désormais ces contrôles (avant : `exists()` suivait le lien, une base en 0644 le restait, et un lien dur vers une base vide devenait une base SQLite), et ses `-wal` et `-shm` déjà présents aussi. L'archive tee garde le refus d'un mode trop ouvert (point 7). Tests : `tests/state_files_nofollow.rs`, quatre rouges sur `b4e2a0c`.
-- **Les journaux d'état et la base CCR ne suivent plus un lien symbolique** (contre-audit Grok du 9 octobre, FAIBLE) : dans un dossier d'état ouvert en écriture, `exec-history.jsonl` remplacé par un lien vers un fichier 0666 recevait la ligne de commande (`echo sk-live-SECRET`), `hook-audit.jsonl` aussi, et `ccr.sqlite3` devenait une base SQLite à travers le lien. Les journaux s'ouvrent désormais avec `O_NOFOLLOW` et ne sont écrits que si le fichier est ordinaire, à un seul lien, à l'utilisateur et privé (mêmes contrôles que l'archive tee) ; `exec` nomme l'historique refusé. La base CCR s'ouvre avec `SQLITE_OPEN_NOFOLLOW`. Un historique laissé trop ouvert par une version antérieure est resserré (voir plus haut). Test : [`tests/state_files_nofollow.rs`](tests/state_files_nofollow.rs), trois rouges sur `64847fe`.
-- **Une archive tee existante est comparée octet par octet** (revue indépendante B3 du 9 octobre) : une archive 0600 de même longueur mais de contenu faux était annoncée comme l'original, et `tee read` rendait le contenu faux. Son contenu est désormais relu et réécrit s'il diffère. Un lien dur à la place de l'archive (réserve de la même revue : la sortie partait dans le fichier extérieur) est refusé, comme une FIFO ou un dossier, avec un refus nommé au lieu de « état non inscriptible » (contre-audit Grok). Tests : [`tests/tee_archive_safety.rs`](tests/tee_archive_safety.rs), trois rouges sur `4a419af`.
-- **L'archive tee ne suit plus un lien symbolique** (audit du 9 octobre, FAIBLE) : un lien posé à la place de `tee/<empreinte>.log` dans un dossier tee ouvert en écriture recevait la sortie brute, secret compris, et un fichier existant en 0666 gardait son mode. L'archive est créée par `O_CREAT|O_EXCL|O_NOFOLLOW` en 0600 ; un fichier existant n'est gardé que s'il est ordinaire, à l'utilisateur courant et fermé au groupe et aux autres (contrôle sur le descripteur ouvert), sinon rien n'est écrit et un avertissement le nomme. Test : [`tests/tee_archive_safety.rs`](tests/tee_archive_safety.rs). Les journaux d'état et la base CCR ont reçu les mêmes contrôles le 10 octobre (voir plus haut).
-- **`hook --client` sans tenir compte de la casse** (contre-audit Grok du 9 octobre) : `--client Cursor` ou `CURSOR` renvoyait le format Claude, qu'une réponse hors schéma fait bloquer par Cursor. Test : `hook_client_name_is_case_insensitive`, rouge sur `bc5c77e`.
-- **Le crochet Cursor ne répond plus `permission: allow`** (audit du 9 octobre, ÉLEVÉE), que la documentation de Cursor définit comme « proceed » : il répond `ask`, seule valeur du schéma qui ne donne pas de feu vert et qui l'emporte sur l'`allow` d'un autre crochet. La documentation dit `ask` « non appliqué pour preToolUse aujourd'hui » et ne dit pas si `updated_input` l'est alors ; non vérifié dans Cursor (détail dans `SECURITY.md`).
-- **`rewrite-shell` pouvait exécuter du shell injecté.** Il citait les arguments entre guillemets doubles sans échapper la barre oblique inverse, qu'il tenait même pour sûre : `head -n 1 '\" ;touch X;#'` donnait une ligne dont `sh -c` créait `X`. Les arguments reconstruits sont cités en apostrophes POSIX ; une commande simplement enveloppée par `exec` garde ses octets d'origine ; un lecteur POSIX strict refuse (et laisse la ligne telle quelle) citation non fermée, opérateur ou nouvelle ligne non cités, commentaire, et toute chaîne qui ne se redécoupe pas à l'identique. Le hook utilise le même lecteur et cite le chemin du programme quand le shell le réinterpréterait. Tests jugés par `sh -c` avec des programmes de substitution, dont le cas de l'audit et un corpus de chaînes piégées.
-- **La clé d'API n'est plus dans la ligne de commande du proxy.** `wrap` relançait `serve --api-key <clé>` même quand la clé ne venait que de `LM_RESIZER_API_KEY` : `/proc/<pid>/cmdline` est lisible par tous les comptes locaux. Le proxy reçoit désormais la clé par son environnement ; `--api-key-file` (ou `LM_RESIZER_API_KEY_FILE`) la lit dans un fichier refusé sous Unix si un droit est accordé au groupe ou aux autres (`mode & 0o077 != 0`) ; 0600 est conseillé, mais 0400 et 0700 passent aussi ce contrôle ; `--api-key` reste accepté mais avertit que sa valeur est visible.
-- Le proxy ne suit plus aucune redirection de l'amont (`x-api-key` était renvoyé à l'hôte choisi par un 302), refuse toute requête dont `Host` n'est pas local (rebinding DNS) et refuse une écoute hors boucle locale sans `--allow-non-loopback`.
-- `sanitize-provider-fixture` masque aussi `x-api-key`, `x-goog-api-key` et les noms composés (`*_api_key`, `*secret*`, `*password*`, `*token`), sans toucher aux compteurs `max_tokens`, `input_tokens`.
-- Sous Unix, la création du dossier d’état demande le mode 0700 et celle de ses fichiers (archives tee, historique des commandes, base CCR) le mode 0600 ; un umask restrictif peut retirer des droits du propriétaire. Depuis le 10 octobre, un historique, un journal de crochet ou une base CCR déjà présents, à soi et ordinaires mais trop ouverts, sont resserrés à 0600 ; une archive tee trop ouverte est refusée et garde son mode (voir plus haut). Pour les fichiers déjà présents : `chmod -R go-rwx ~/lm-resizer` une fois.
-- Non traité : le proxy n'authentifie pas ses clients (tout compte local qui atteint le port dépense la clé amont), l'installateur ne vérifie qu'une somme SHA-256 servie avec l'archive (pas de signature), la réécriture du hook fait échapper la commande aux règles `deny` écrites pour la forme d'origine (`Bash(cargo test)` ne correspond plus à `lm-resizer exec -- cargo test`) : ajoutez une règle `Bash(*exec -- cargo test*)`, voir [`SECURITY.md`](SECURITY.md). Corrigé dans cette version : le hook Claude ne renvoie plus `permissionDecision: allow` (l'invite d'approbation revient) ; seul Codex le reçoit.
+- Successful test runners return their entire output; 0.2.7 extends this rule
+  to failed runs. Explicit diagnostic views preserve the producer's exit code.
+- Raw archives reject symbolic links, hard links and special files. Existing
+  private archives are compared byte for byte before reuse. State files with
+  overly broad permissions are tightened on the checked descriptor.
+- Agent hooks preserve argument vectors, normalize client names and avoid
+  interactive commands. Installation is idempotent and custom files are kept.
+- `smart --ast` summarizes source structure locally. Search, compiler and test
+  diagnostics retain locations and values; Git history handling preserves commits.
+- Release builds remap builder paths. The public CLI reference and Windows
+  recovery instructions accompany binary archives.
+- Invalid executables on macOS are rejected without a fallback to a shell.
+- The Windows installer waits for version checks and retries cleanup of locked
+  files, reporting any path it cannot remove.
 
-### Hooks, `exec` et rappel de l'original
-- **Le hook Claude ne renvoie plus `permissionDecision: allow`.** Claude Code exécutait la commande réécrite sans demander l'accord ; seul Codex, qui l'exige, reçoit encore ce champ (essai sur Claude Code 2.1.294 : l'invite d'approbation revient). Corollaire documenté dans `SECURITY.md`, le README et `docs/CLAUDE_CODEX.md` : une règle `deny` écrite pour la forme d'origine (`Bash(cargo test)`) ne correspond plus à `lm-resizer exec -- cargo test`, d'où la parade `Bash(*exec -- cargo test*)`.
-- **`tool-output --exit-code N` sort avec N** (audit du 9 octobre, FAIBLE), comme `exec` et `pipe`, avec ou sans `--json` : le texte disait `[FAIL] Command failed (exit code: 7)` et le processus sortait 0, un script qui ne lit que `$?` croyait la commande réussie. Test : [`tests/tool_output_exit.rs`](tests/tool_output_exit.rs).
-- **Un code de sortie hors plage ne devient jamais un succès** (réserve de la revue indépendante du 9 octobre) : sous Unix seul l'octet bas survit, `tool-output --exit-code 256` (et 512, -256, aussi par `pipe`) affichait `[FAIL]` et sortait 0. Un code non nul sort avec son octet bas s'il n'est pas nul, 1 sinon ; le rapport JSON garde le code donné. Test : `an_exit_code_out_of_range_never_becomes_a_success`, rouge sur `0644d7b`.
-- **`kill -9` d'`exec` ne laisse plus l'enfant vivant** sous Linux (audit du 9 octobre, MOYENNE) : l'enfant reçoit SIGKILL à la mort de `lm-resizer` (`PR_SET_PDEATHSIG`, feature `process` de `rustix`, déjà dépendance). Test : [`tests/exec_parent_death.rs`](tests/exec_parent_death.rs), `exec`, `--raw-on-failure` et `--stream` (avant : `sleep 30` survivait dans les trois). Limites : les petits-enfants (`sh -c 'sleep 40'` laisse `sleep`), macOS et Windows ne sont pas couverts.
-- **Bilan de `uninstall-hooks` exact** (revue DeepSeek du 10 octobre) : il annonçait « Removed 0 lm-resizer hook blocks » avant de retirer les fichiers de crochets natifs. Il compte désormais les blocs d'instructions, les scripts et les fichiers natifs retirés (« Removed 0 instruction blocks, 0 helper files and 1 native hook file »). Test : `uninstall_hooks_summary_counts_native_hook_files`, rouge sur `21bd1f3`.
-- **Désinstaller depuis un autre chemin, ou toutes portées** (contre-audit Grok du 9 octobre, MOYENNE) : un crochet installé par un binaire et désinstallé par une copie à un autre chemin restait (`Removed 0 lm-resizer hook blocks`), sa commande pointant vers le premier chemin. Un fichier de crochets est désormais reconnu s'il est identique au contenu généré pour le binaire courant ou pour le chemin de binaire qu'il contient ; un fichier modifié à la main reste. `uninstall --scope all` retire les entrées MCP des deux portées (une installation globale désinstallée en `--scope project` laissait `~/.mcp.json` et `~/.cursor/mcp.json`). Tests : `tests/uninstall_everything.rs`, deux rouges sur `5609c85`.
-- **Désinstallation complète** (audit du 9 octobre, MOYENNE) : `uninstall-hooks --client all` retire aussi les crochets Gemini, Copilot et Cursor (il laissait `.cursor/hooks.json`, le crochet qui répondait `allow`) ; `init-native-hooks --client all` garde sa portée Codex + Claude. Nouvelle commande `uninstall --client <client> --scope <portée>` : elle retire la seule entrée `lm-resizer` des configurations MCP écrites par `install` (`.mcp.json`, `.cursor/mcp.json`, `.vscode/mcp.json`, table `[mcp_servers.lm_resizer]` de `~/.codex/config.toml`), garde les autres serveurs et conserve les fichiers JSON devenus vides. Test : [`tests/uninstall_everything.rs`](tests/uninstall_everything.rs).
-- **Une commande en tableau de chaînes reste un tableau** (audit du 9 octobre, MOYENNE) : `["git","log","--format=%h %s","*"]` était recollée en `git log --format=%h %s *`, que le shell lisait comme sept arguments (`*` développé, format coupé). Le crochet rend `["<lm-resizer>","exec","--","git","log","--format=%h %s","*"]`, et la ligne lue pour l'analyse cite chaque argument ; un tableau contenant autre chose que du texte n’est pas toujours refusé : le repli peut en extraire une commande et remplacer le tableau par une chaîne. Ainsi, `["cargo test", 1]` peut être réécrit à partir de `cargo test`, sans le nombre. Aucun client actuel connu n'envoie de tableau (Claude, Cursor et Codex documentent une chaîne).
-- **Les veilles se lisent comme les lanceurs** (contre-audit Grok n° 2 du 10 octobre, ÉLEVÉE) : `tsc -w`, `jest -w`, `npx vitest`, `npm exec --yes vitest`, `pnpm dlx vitest`, `uv run vitest`, `python3 -m pytest -f`, `uv run pytest -f`, `pytest -fv` et leurs formes `bash -c|-lc` étaient enveloppés et restaient muets jusqu'à la fin, alors que `tsc --watch`, `vitest` et `pytest -f` partaient directement. La détection de la sortie en direct passe désormais par la même lecture que la reconnaissance des lanceurs (`test_views::after_wrappers`, nom normalisé), lit `pytest -f` groupé et `-w` pour les programmes où il veut dire « watch » ; une enveloppe illisible part directement. `npm run vitest`, `yarn vitest` et `pnpm vitest` ne sont plus enveloppés non plus (veille par défaut). Test : `native_hook_never_wraps_a_watcher_whatever_the_wrapper` (14 formes de veille sous 17 enveloppes, `python -m` pour pytest seulement, et les lignes exactes du contre-audit), 120 combinaisons enveloppées sur `ba2356f`.
-- **Règle prudente du crochet** (revue indépendante B2 et contre-audit Grok du 9 octobre) : `docker compose exec -T app sh` restait enveloppé (`-T` retire le pseudo-terminal, pas l'entrée) et l'invite restait invisible ; `git credential fill`, `git lfs pull`, `npm run server`, `bun run server`, `make run-server`, `php -S` et `docker run` aussi. Désormais : (1) seule une commande qu'une vue réduit vraiment est réécrite, jamais un filtre `lossless:*` ni `git-passthrough` (scripts, sortie de tests demandée, identités, sous-commandes Git sans vue) ; (2) liste noire même avec une vue : tout `docker|podman run|create|start|exec|attach`, `compose run|exec|attach` sans exception, `kubectl exec|run|debug`, Terraform sans `-input=false` (**`terraform plan` seul n'est plus enveloppé ; `-input=false` garde la vue**), `pytest --pdb|--trace`, `pip uninstall` sans `-y`, `docker … prune` sans `-f`. Ne sont plus enveloppés non plus, faute de réduction : `npm test`, `npm run build`, `make test`, `cat`, `tail -n`, `docker compose up -d`. Test : `native_hook_wraps_only_finite_commands_that_a_view_reduces`, 32 formes enveloppées sur `6c15e59`.
-- **Le hook n'enveloppe plus une commande qui peut demander un mot de passe ou ne pas se terminer** (audit du 9 octobre, ÉLEVÉE) : `git push|pull|fetch|clone` (et `ls-remote`, `submodule`, `send-email`), `cargo run`, `go run`, `docker run -it`, `docker compose run|exec`, `npm init|login|publish`, `next dev`, `make run|serve|dev`, `mvn spring-boot:run`, `gradle bootRun`, `terraform apply` sans `-auto-approve`, `aws sso login`, `gh auth login`, `sudo`, `scp`… sont laissés tels quels, aussi dans la ligne de `bash -lc '…'` : `exec` gardait la sortie jusqu'à la fin, un `Password:` n'apparaissait jamais. 43 des 64 formes du test étaient enveloppées avant ; liste complète et limites dans `docs/KNOWN-MISSES.fr.md`.
-- Les commandes qui ne se terminent pas (`tail -f`, `journalctl -f`, `docker logs -f`, `kubectl logs -f`, `npm run dev`, `npm start`, `docker compose up`) et `cat` sans fichier ne sont plus réécrites par le hook : leur sortie n'arrivait qu'à la fin du processus. Une commande absente garde le code 127 (126 si non exécutable) au lieu de 1 ([`tests/exec_launch_status.rs`](tests/exec_launch_status.rs)).
-- La dernière ligne non vide d'une sortie longue n'est plus supprimée de la vue : `exec -- sh scripts/check-release.sh` (2958 lignes, code 0) perdait « release check passed » sans aucun `[tee:]`.
-- Tout `[tee:<id>]` affiché dit comment relire l'original : `[tee:<id>] lm-resizer tee read <id>` (+12 jetons quand il s'affiche, voir le banc ci-dessous).
-- Le refus d'un fichier de crochets existant précise que `--force` écrase le fichier entier ; `install.sh` renvoie à la section « Install from source ».
-- Un échec AVA garde son assertion, la valeur obtenue et la ligne fautive (le bloc `✘ [fail]` reste jusqu'au bilan) ; une vue raccourcie finit par un retour à la ligne ; depuis une archive sans `.git`, le contrôle des captures publiques demande de cloner au lieu d'afficher une trace.
+## [0.2.5] - 2026-10-08
 
-### Vue `cargo test`
-- `FAILURES (n)` compte les tests en échec : sur une vraie sortie à deux échecs, la vue annonçait `FAILURES (5)` (des paragraphes), imprimait deux fois la ligne `test result:` et perdait `error: test failed, to rerun pass …`. Un échec est un bloc `---- nom stdout ----` (message, valeurs et position intacts), chaque bilan de suite est imprimé une fois et la relance est conservée. Sur la capture du README, le message d'assertion, placé avant la ligne `failures:`, était aussi perdu. L'exemple du README est la sortie réelle de la commande indiquée, rejouée par [`tests/readme_example.rs`](tests/readme_example.rs).
-- **Un `cargo test` en échec garde toute ligne hors grammaire connue** (contre-audit Grok du 9 octobre, MOYENNE) : la vue ne gardait que les blocs `---- … stdout ----` et le bilan ; un CVE, un `Permission denied`, un `warning:` ou un `error:` écrits hors des blocs disparaissaient. Elle ne retire plus que la grammaire connue sans information (lignes vides, `running N tests`, `test … ok|ignored|FAILED`, lignes d'état de cargo, listes `failures:`, séparateur `[stderr]`) et place les autres lignes en tête, dans l'ordre. Banc identique (aucune des trois captures cargo n'a de ligne inconnue hors bloc). Les vues pytest et jest en échec perdent encore ces lignes : limite écrite dans `docs/KNOWN-MISSES.fr.md` avec la commande qui la reproduit. Test : `a_failed_cargo_test_keeps_every_line_outside_the_known_grammar`, rouge sur `874219b`.
+- Included the 0.2.4 changes, which were not released separately.
 
-### Vues pytest
-- Chaque échec n'est listé qu'une fois : le bloc de `FAILURES` et la ligne de synthèse `FAILED chemin::test - raison` produisaient deux entrées (6 pour 3 échecs).
-- `python -m pytest`, `python3 -m pytest`, `uv run pytest` et `uv run python -m pytest` utilisent la vue pytest ; ils étaient rendus bruts.
+## [0.2.4] - never released separately; included in 0.2.5
 
-### Lanceurs de tests réussis : brut (règle validée le 9 octobre)
-- **Un lanceur de tests qui se termine par le code 0 sort brut** (`lossless:test-success`), par `exec`, `tool-output`, `pipe` et l'outil MCP : `cargo test|nextest`, pytest, `go test`, jest, vitest, `dotnet test`, Maven et Gradle avec une tâche de tests, rspec, minitest, `ctest`, `phpunit`, `npm|pnpm|yarn test`, `make test`…, après les enveloppes du routage et derrière `sh -c`. Audit Grok du 9 octobre (ÉLEVÉE) : un `cargo test` factice réussi qui écrivait `Permission denied`, une ligne CVE et `insecure` ne montrait que `1 passed, 0 failed (0.01s)`. Contre-revue de `de2ff41` : un vrai test réussi qui écrit `git log --format=%s` par `stdout().write_all`, sans drapeau, perdait les 22 sujets. Un code non nul garde la vue du lanceur ; ce qu'elle perd est mesuré dans [`docs/KNOWN-MISSES.fr.md`](docs/KNOWN-MISSES.fr.md). Test : [`tests/test_runner_success.rs`](tests/test_runner_success.rs) (13 formes réussies et un vrai `cargo test` qui relaie `git log` avec un message vide ; sur `de2ff41`, 7 formes sur 13 perdaient les lignes ajoutées, `cargo test` sous trois formes, pytest sous deux, `go test` et `gradle test`, les 6 autres les gardaient sans garantie, et le vrai `cargo test` ne montrait que `1 passed, 0 failed, 2 suites`). L'exemple du README passe `--exit-code 101`, le code d'un `cargo test` en échec. Banc inchangé : ses dix captures de lanceurs de tests (`cargo test`, pytest, `npm test`, jest, vitest) se terminent toutes par un code non nul.
-- **Une seule reconnaissance des lanceurs de tests** (revue indépendante B1 et contre-audit Grok du 9 octobre) : la porte « code 0 = brut » et les routes de réduction reconnaissaient les lanceurs chacune à sa façon (`test_views`, `command_views`, `lossless_filters`, `route_command_filter`). À code 0, `npm exec --yes jest`, `npx --no-install jest`, `npx -p jest jest`, `npx.cmd jest`, `cargo.cmd test`, `cargo.EXE test`, `pytest.cmd -q`, `python3.11|3.12 -m pytest`, `pnpm dlx jest`, `npm run jest`, `npm --silent test` et `npm --prefix app test` perdaient encore les avertissements. `test_views::runner` est désormais la seule reconnaissance : noms normalisés (`.exe`, `.cmd`, `.bat`, `.com`, `.ps1`), enveloppes lues avec leurs options, sous-commande lue après les options globales, famille Python par motif (`python3.12`, `pypy3`, `py -3.12`). Une option inconnue rend la commande illisible : pas de vue de tests. Les vues d'échec des formes directes ne changent pas (banc identique) ; les formes avec lanceur prennent la vue de leur famille (`npx jest`, `npm exec jest`, `yarn jest` : `native:js-test` au lieu de `lossless:npm-test`, `js_test_runner` ou `native:packages`), et `cargo +nightly test`, `cargo t`, `py.test`, `py -3 -m pytest`, `uv run --frozen pytest`, `poetry run pytest` sont maintenant réduits en échec. Retirés, devenus inatteignables : la vue `js_test_runner`, la vue de tests de `lossless_filters`. Tests : `tests/test_runner_success.rs` (47 formes, propriété « réduit en échec ⇒ brut à code 0 », lancements réels par `exec` et appel MCP), rouges sur `3794933`.
+- Aligned Cargo, npm, WASM, plugin and installer versions.
+- Corrected source-install prerequisites and platform-specific shell examples.
+- Added CCR retrieval to native and JavaScript interfaces and bounded stores.
+- Preserved stdin, empty shell arguments, UTF-8 diagnostics and failure status.
+- Added explicit token accounting and documented state-directory cleanup.
 
-### Distribution
-- Le binaire Linux ne contient plus de chemin du constructeur : le C compilé par les dépendances (tree-sitter) inscrivait des chemins sous le dossier personnel du constructeur, que `--remap-path-prefix` n'atteint pas. Les mêmes préfixes sont passés au compilateur C, et `scripts/check-binary-paths.cjs` contrôle le binaire et l'archive dans `check-release.sh`. Windows n'est pas couvert par ce contrôle.
-- Le nom de l'outil de comparaison n'apparaît plus hors de `bench/` : README, CHANGELOG et notices emploient une désignation neutre, comme « filtre de référence épinglé » ou « outil de comparaison épinglé ». Son attribution complète est dans [`bench/NOTICES.md`](bench/NOTICES.md).
+## [0.2.3]
 
-### `smart --ast`
-- `lm-resizer smart <fichier> --ast` résume localement (sans modèle ni réseau) la structure de fichiers Rust, Python, JavaScript et TypeScript ; Rust est analysé par `syn`, les trois autres langages par tree-sitter : imports, types, signatures et numéro de ligne réel de chaque déclaration, corps omis. Une source invalide ou une extension inconnue donne un repli annoncé en tête (`[smart AST: repli …]`) et la sortie historique de `smart`. Sans `--ast`, la sortie de `smart` reste identique octet pour octet à celle de la 0.2.5 (fixtures `tests/fixtures/smart/`).
-- Mesures sur trois fichiers réels du dépôt, en octets : 82,29 %, 93,47 % et 89,08 % de réduction (`bench/real/smart-ast-measurements.json` (non inclus dans cet export public)). Les jetons du JSON `--ast` restent une estimation octets ÷ 4 (`token_count_method: "approximate"`), contrairement au reste du produit.
-- Correction relevée à la relecture : les attributs Rust `#[…]` n'apparaissent plus comme documentation de la déclaration (ils étaient rendus en `// [derive(…)]`), les commentaires s'y lisent au-dessus des attributs ; `#` n'ouvre un commentaire qu'en Python, un champ privé JavaScript `#secret` n'est plus pris pour un commentaire.
-- Poids : le binaire release grossit d'environ 12 % (+3,9 Mo mesurés à la relecture) ; dépendances nouvelles tree-sitter (MIT) et streaming-iterator, ajoutées à [`THIRD-PARTY-NOTICES`](THIRD-PARTY-NOTICES).
-
-### `git log`
-- La vue montrait le premier commit seulement et comptait le reste dans « [+N lines omitted] » : `git log`, `git log -n 3`, `--pretty=short|fuller` et `--decorate` (mesuré avec `--stat` sur un dépôt réel : 1 commit sur 40 et 1 fichier sur 316 visibles, soit 99 % de « réduction » en masquant le reste). Pour les appels autorisés par la règle ci-dessous, une sortie au format par défaut avec des en-têtes `commit <hash>` est maintenant rendue commit par commit : en-tête, `Merge:`, auteur, date, titre, trois lignes de corps au plus (le reste est compté), pieds `Signed-off-by` et `Co-authored-by` retirés . Cette première correction raccourcissait aussi `--stat` (40/40 commits et 316/316 fichiers visibles, 9 à 58 % en jetons `o200k_base` sur quatre dépôts) ; depuis la liste blanche ci-dessous, `--stat` sort brut. Le brut reste dans tee.
-- **Règle de `git log`** : la vue compacte n'est permise qu'en appel direct simple, lu dans l'`argv` : `git [-C dossier]… log` lancé par `exec` (ou `lm-resizer git log`), suivi seulement de `--decorate`, `--all`, `-n N`, `-N`, `--oneline`, `--graph`, de révisions, de plages et de `-- chemins`, sans clé `format.*`/`log.*` dans `git config`. Elle est refusée si la suite des hashes `commit <hash>` de la vue diffère de celle du brut, si la sortie n'a pas le format par défaut (`--oneline` et `--graph` restent donc bruts), contient un NUL ou une ligne `diff --`. Pour toute autre forme, le corps de la sortie reste brut : autre option (`--format`, `--pretty`, `--stat`, `-p`, `--author`…), autre option globale (`--no-pager`, `-c`…), alias, `pipe`, `tool-output`, programme devant `git` (`env`, `timeout`, `xargs`, shell, `awk`, `python3 -c`…), script lancé par son chemin, commande assemblée par variables. Cette règle de réduction automatique se fonde sur la commande. En cas de code non nul, un en-tête `[FAIL]` peut être ajouté au corps brut ; un rappel tee peut aussi suivre la sortie. Le résumé demandé explicitement par `summary` peut encore reconnaître par leur contenu des lignes d’historique avec graphe et `--oneline` et en retirer le milieu. Le codec de patch ne s'applique plus à `git log -p` (brut). La contre-revue du 9 octobre (tête `4645df3`) montrait qu'un script direct produisant `--format=%s` gardait 2 sujets sur 22, et `--format='%s %H'` 2 hashes sur 23 : ces formes sont maintenant brutes. Limites dans [`docs/KNOWN-MISSES.md`](docs/KNOWN-MISSES.md).
-- **Lanceurs de tests : brut quand l'argv demande la sortie des tests.** Contre-revue de `f396bd5` : un vrai `cargo test -- --nocapture` dont le test réussi imprimait `git log --format='%s %H'` ne gardait que `1 passed, 0 failed`, 23 commits perdus. Décision du 9 octobre, lue dans l'argv seul : `cargo test|nextest` avec `--nocapture`, `--no-capture`, `--show-output`, `--success-output` ; pytest avec `-s` (aussi groupé), `--capture=no|tee-sys`, `-p no:capture`, `-r` avec P ou A, `--log-cli-level`, `-o log_cli=true` ; `go test` avec `-v`, `-test.v`, `-json` ; jest/vitest avec `--silent=false`, `--no-silent`, `--disableConsoleIntercept`, `--printConsoleTrace` ; `dotnet test` en verbosité normal/detailed/diagnostic ; derrière `npx`, `bunx`, `npm|pnpm|yarn|bundle exec`, `uv run`, `python -m` et `sh -c`. Les lanceurs sans capture (`rspec`, minitest, `mvn` en phase de test, `playwright test`, `gradle --info|--debug`) sont toujours bruts : leurs filtres intégrés gardaient 0 sujet sur 22. Nouveau nom public du champ `filter` : `lossless:test-output`. La garde de contenu reconnaît aussi un hash indenté, suivi d'un NUL ou placé après le sujet. Banc inchangé (aucune capture ne porte ces drapeaux ni ces lanceurs). Résidus mesurés hors de la règle (test en échec sans drapeau : pytest `Captured stdout call` et `console.log` de jest 0/22) dans [`docs/KNOWN-MISSES.md`](docs/KNOWN-MISSES.md).
-- **Programmes sans vue native : brut, sauf JSON et journaux structurés.** Le résumé générique, qui ne gardait que les lignes de diagnostic d'un programme inconnu, ne s'applique plus de lui-même dans `exec`, `pipe` et `tool-output` (il reste disponible par `lm-resizer summary -- <commande>`). Pour un tel programme, seuls un document JSON entier (`lossless:json-table`, `lossless:json-compact`) et au moins vingt lignes de journal à niveau (`lossless:log-runs`) gardent un codec où chaque ligne distincte reste visible ; plis de chemins (`lossless:path-fold`, `lossless:match-fold`), `summary:diff-metadata` et `code-outline:rust` ne sont plus appliqués. Les lanceurs de recettes (`make`/`gmake`, `npm`/`pnpm`/`yarn`/`bun` `run`/`test`/`start`/`stop`/`restart`, `cargo run`, `go run`, `uv`/`poetry`/`pipenv run`, `just`, `task`) sont rendus bruts, sauf harnais nommé dans l'`argv` (`npm run vitest`, `uv run pytest`) ; le filtre TOML intégré `make` n'est donc plus atteint. Champ `filter` du JSON d'`exec` : `generic:summary` disparaît, `lossless:generic` (programme inconnu) et `lossless:script-runner` (lanceur) apparaissent.
-- Test : [`tests/git_log_views.rs`](tests/git_log_views.rs) construit un dépôt de sept commits (corps vide, corps long avec pied, message vide, fusion, auteur accentué) et exige, pour 13 formes de `git log`, le hash court et le sujet de chaque commit dans la vue (ou le brut) et le brut relisible par `tee read`. Avant la correction, 9 formes sur 13 échouaient. Il rejoue aussi les 23 commits de la contre-revue du 9 octobre (formats `%s`, `%s %H`, hash indenté, hash suivi d'un NUL, hash préfixé ; script direct, `env`, `timeout`, commande assemblée par variables ; codes 0, 7 et 23 ; recettes `make` et `npm`) et exige le corps brut octet pour octet, hors en-tête `[FAIL]` éventuel ; remis sur l'ancienne logique, ce test échoue sur 63 cas. Un vrai harnais Cargo dont le test imprime `git log` (`--nocapture`, `--show-output`, `--release`, `sh -c` ; quatre formats) et les transcriptions de dix lanceurs absents de la machine, par `tool-output` et `exec`, exigent le brut : sur le code de `f396bd5`, 47 cas échouent.
-
-### Banc
-- `bench/real/rejouer.sh` (non inclus dans cet export public) rejoue les 61 captures en une étape : Python isolé avec tiktoken, oracle construit depuis l'archive épinglée, binaire du checkout, dossier de rejeu neuf, synthèse (médiane, moyenne, bruts récupérés, codes du producteur). Le README ne renvoie plus au seul script Python du banc, qui exige ses arguments.
-- Le verdict du script contrôle maintenant les 61 captures et des seuils (médiane ≥ 4,87 %, moyenne ≥ 27,60 %, 61 bruts récupérés, 61 codes conservés ; la position de la médiane par rapport à celle de l'oracle est affichée, plus exigée ; ceux de la 0.2.5, 25,18 % et 34,68 %, supposaient des vues `git log` qui cachaient tous les commits sauf le premier) : un résultat d'une seule capture était auparavant déclaré « tenu ». Les caches de `uv`, `pip` et `tiktoken` restent sous `target/rejeu`.
-- Banc rejoué avec ce script sur le code de cette préparation (corpus de 61 captures, `o200k_base`) : médiane **4,87 %** (0.2.5 : 25,18 %), moyenne **27,61 %** (0.2.5 : 34,68 %), brut récupéré 61/61, code du producteur conservé 61/61, vues strictement égales à l'oracle 34/61 (0.2.5 : 41/61). Étapes, dans l'ordre : Huit captures changent d'abord (mesure sur `f4d6a8e` : moyenne 28,97 %, 38/61). `visible-pytest` et `fresh-pytest` : la vue pytest ne liste plus deux fois le même échec, alors que l'oracle le fait. Les six captures `git log` : avant la correction ci-dessus la même préparation donnait une médiane de 30,43 % et une moyenne de 35,14 % parce que cinq captures de plusieurs commits comptaient 91 à 97 % d'économie en ne montrant que le premier commit ; elles en comptent maintenant 0 à 38 % (`ripgrep-log` 97,18 → 38,41 %, `fastapi-log` 95,51 → 21,32 %, `compare-log` 97,18 → 36,85 %, `TypeScript-log` 93,59 → 0 % et `visible-git-authors` 91,08 → 0 %, brut rendu) et `fresh-git-log` (un seul commit) diffère de l'oracle d'un jeton. Sur ces cinq captures l'oracle rend 65 à 81 jetons, un seul commit : sa moyenne (32,61 %) dépasse désormais celle de LM Resizer, sa médiane (15,81 %) reste inférieure. Les 53 autres vues sont identiques à celles de la 0.2.5. Après les corrections de la reprise (vue `cargo test`, rappel `[tee:<id>] lm-resizer tee read <id>`, dernière ligne gardée) vingt captures changent par rapport à la tête `f4d6a8e` : la moyenne passe de 28,97 à **30,25 %** (puis **29,96 %** avec le retour à la ligne final, +1 jeton sur sept captures `git status`/`git diff`/`pytest`, dont `fresh-git-status` qui cesse d'être identique à l'oracle), la médiane reste à 21,32 %, les vues égales à l'oracle de 38 à 37 (36 ensuite) (`visible-cargo` ne l'est plus : la vue ne double plus le bilan et garde la relance). Le rappel est plus long de 12 jetons quand il s'affiche ; sous 30 % d'économie il disparaît de la vue (`TypeScript-status` 16 → 6 jetons, `fresh-ls` 20 → 9, `fresh-pytest` 62 → 51), et `fresh-jest` passe de 35 à 47. Vues `cargo test` : `ripgrep-test` 244 → 210, `fresh-cargo-test` 159 → 143, `visible-cargo` 205 → 198. Dernier changement, la règle de `git log` ci-dessus : médiane 21,32 → 4,87 % (elle valait une capture `git log`, `fastapi-log`, et retombe sur l'écart suivant du classement) et moyenne 29,96 → 28,39 % ; seules `ripgrep-log` (1804 → 2908 jetons), `fastapi-log` (1402 → 1782) et `compare-log` (1920 → 3015) changent, passées par `pipe` et désormais rendues brutes. Puis la règle des programmes sans vue native : `npm test` lance un script choisi par l'utilisateur et sort brut (la vue `packages` supprimait les lignes vides, dont celle d'un commit sans message en `--format=%s`) ; seules `TypeScript-test` (14 → 28 jetons sur 31) et `visible-jest` (607 → 624 sur 627) changent, la moyenne passe de 28,39 à **27,61 %**, la médiane reste à **4,87 %**, les vues égales à l'oracle de 36 à **34/61** ; 61/61 bruts récupérés et codes du producteur conservés (rejeu du 9 octobre, trois répétitions, `--sans-headroom`). La médiane de LM Resizer est sous celle de l'oracle (15,81 %) comme sa moyenne sous la sienne (32,61 %).
-
-## [0.2.5] - publication prévue le 2026-10-08
-
-La version 0.2.4 n'a jamais été étiquetée ni publiée : son contenu (section suivante) est livré avec 0.2.5, qui est la première version publiée depuis 0.2.3.
-
-### Vues génériques et statistiques
-- `lm-resizer err|test|summary -- <commande>` garde, pour n'importe quel producteur, les diagnostics ou les bilans de tests avec le contexte voisin, conserve le code de sortie et archive la sortie complète (`tee read`). `exec` et `tool-output` résument aussi les commandes sans filtre dédié ; l'outil MCP `lm_resizer_tool_output` marque un statut non nul `isError: true` ([`docs/CLI-REFERENCE.md`](docs/CLI-REFERENCE.md)).
-- `gain` compte toutes les commandes passées par `exec`/`tool-output` (jetons mesurés `o200k_base`, `--json`, `--history`, `--project`).
-- Mesure rejouée sur le corpus de 61 captures : médiane **25,18 %** (outil de comparaison épinglé, voir `bench/` : 15,81 %), moyenne **34,68 %** (outil de comparaison : 32,61 %), brut et code du producteur conservés 61/61, vues strictement égales à l'outil de comparaison 41/61 après correction du découpage du banc. Les bilans de test en échec n'ajoutent plus d'en-tête redondant ; les assertions pytest, les messages TypeScript et les blocs d'échec Cargo restent entiers. Les sorties vers un tube fermé se terminent silencieusement avec le code 141 sous Unix. Détail : [`bench/native/windows-release/delivery.md`](bench/native/windows-release/delivery.md).
-
-### Hooks et agents
-- `install-hooks` et `init` sont idempotents : un contenu identique réussit sans réécriture, un contenu divergent est refusé sans `--force`. `uninstall-hooks` retire aussi les helpers générés et ne retire une configuration native que si elle est encore exactement le JSON généré. Réserve : les helpers sont supprimés sans comparer leur contenu ([`tests/hooks_idempotence.rs`](tests/hooks_idempotence.rs)).
-- `rewrite-shell` partage le refus du hook PreToolUse : redirection, tube, substitution, here-doc et commande interactive restent la ligne d'origine ; `&&`, `||` et `;` sont toujours réécrits segment par segment.
-
-### Documentation
-- README FR/EN réécrits (accroche, installation en tête, comparaison sourcée avec un filtre de référence épinglé et Headroom 0.39.1, commande de rejeu), référence CLI complète ([`docs/CLI-REFERENCE.md`](docs/CLI-REFERENCE.md)) et contrôles de cohérence ([`scripts/check-cli-reference.sh`](scripts/check-cli-reference.sh), [`scripts/check-readme-parity.cjs`](scripts/check-readme-parity.cjs), [`tests/cli_doc_alignment.rs`](tests/cli_doc_alignment.rs)).
-- Précisions : `cargo install` refuse si `~/.local/bin/lm-resizer` existe déjà ; message exact de `exec` pour une commande absente ; les médianes sont celles du corpus de 61 captures, pas une promesse sur des dépôts arbitraires ; `install --client all` écrit toujours la configuration Codex de l'utilisateur.
-
-### Distribution
-- Les archives de release incluent désormais `docs/CLI-REFERENCE.md`, `docs/AGENT_HOOKS.md` et `docs/WINDOWS.md`, liés depuis le README ([`scripts/package-release.sh`](scripts/package-release.sh), [`scripts/package-release.ps1`](scripts/package-release.ps1)). Les liens vers `docs/RELEASE.md` et `bench/` restent des liens du dépôt, absents de l'archive.
-- La garde de release télécharge désormais l'archive source de l'outil de comparaison épinglé sur un clone neuf et refuse un SHA-256 différent ; l'absence de réseau produit une erreur explicite.
-
-### Limites connues
-- `exec` conserve son état dans `~/lm-resizer` (archives de rappel, base CCR, historique) : ne clonez pas le dépôt directement dans votre dossier personnel.
-- Les médianes du README sont celles du corpus de 61 captures, pas une promesse sur des dépôts arbitraires.
-
-## [0.2.4] - jamais publiée, incluse dans 0.2.5
-
-### Installation et distribution
-- Versions Cargo, npm, WASM, plugin et installateurs alignées ; contrôle centralisé dans [`scripts/check-release-version.cjs`](scripts/check-release-version.cjs).
-- Recette source corrigée après le test Debian : rustup officiel, clone explicite, prérequis C/C++ et parcours PowerShell. Rust minimal **1.91 pour le CLI** (core/wasm : 1.86 ; toolchain épinglée : 1.95.0) ([`Cargo.toml`](Cargo.toml), [`rust-toolchain.toml`](rust-toolchain.toml)) ; le Rust système trop ancien doit être remplacé par la toolchain indiquée.
-- Archives allégées depuis v0.2.3, comprenant la documentation liée depuis les README et les skills utilisateur ([`scripts/package-release.sh`](scripts/package-release.sh), [`scripts/package-release.ps1`](scripts/package-release.ps1)).
-- Installation POSIX : fichiers SHA-256 sans saut de ligne final et avec CRLF acceptés ; fichier vide, archive altérée, nom incorrect et mauvaise version restent rejetés ([`install.sh`](install.sh), `scripts/test-install-sha-format.sh` (non inclus dans cet export public), [`scripts/test-install-binary.sh`](scripts/test-install-binary.sh)).
-- Les builds de paquetage natif et WASM remplacent les chemins personnels du constructeur par des préfixes neutres, y compris pour les dépendances Rust ([`scripts/build-release-artifact.cjs`](scripts/build-release-artifact.cjs), [`scripts/test-release-paths.cjs`](scripts/test-release-paths.cjs)).
-- La garde de release teste désormais tout le workspace ; les métadonnées de preuve reflètent cette commande ([`scripts/check-release.sh`](scripts/check-release.sh), [`scripts/check-release.ps1`](scripts/check-release.ps1), [`scripts/release-evidence.sh`](scripts/release-evidence.sh)).
-
-### Récupération et diagnostics
-- La première clé CCR du CLI conserve l'entrée UTF-8 exacte avant transformation (`60d5cc6`, absent de v0.2.3) ; récupération avant expiration, **30 minutes** par défaut ([`tests/cli_retrieval.rs`](tests/cli_retrieval.rs), [`DEFAULT_TTL = 1800 s`](crates/lm-resizer-core/src/ccr/mod.rs)). Les scripts shell générés deviennent exécutables et `discover` rejette un chemin explicitement demandé mais absent.
-- Récupération CCR ajoutée à l'ABI C et au wrapper JavaScript WASM ; magasins partagés entre appels, limités à **1000 entrées**. Le magasin natif expire ; le magasin WASM n'applique pas de TTL ([`docs/ABI.md`](docs/ABI.md), [`packages/wasm/README.md`](packages/wasm/README.md), [`DEFAULT_CAPACITY`](crates/lm-resizer-core/src/ccr/mod.rs)). L'éviction ne supprime plus une clé fraîchement réinsérée.
-- Le store des transmissions partagées utilise WAL et `synchronous=FULL` ; clés invalides et doublons ont des diagnostics explicites ([`src/shared_context.rs`](src/shared_context.rs)).
-- Erreurs Python conservées par la porte diagnostique ; un compte d'échecs finissant par zéro reste un échec ; horodatage TRX non ASCII rejeté sans panique ; fichier d'advice illisible ou invalide nommé dans l'erreur ([`diagnostic_gate.rs`](crates/lm-resizer-core/src/transforms/diagnostic_gate.rs), [`output.rs`](crates/lm-resizer-core/src/output.rs), [`parity_filters.rs`](src/parity_filters.rs), [`advice_cli.rs`](src/advice_cli.rs)).
-
-### CLI et documentation
-- `exec` transmet stdin au processus enfant. Arguments vides de la réécriture shell conservés. Filtres : fichiers Git commençant par `use`, chemins TypeScript avec parenthèses, contexte de recherche et noms datés, assertion Pytest fautive conservés ; progression Curl retirée ([`src/main.rs`](src/main.rs), [`src/command_filters.rs`](src/command_filters.rs), [`tests/exec_stdin.rs`](tests/exec_stdin.rs)).
-- `rewrite-shell` ne réécrit plus une commande dont la sortie est redirigée (`>`, `>>`, `2>`, `&>`), tubée (`|`, `| tee`, `|&`), captée par `$(...)` ou des backticks, fournie par un here-doc, ou interactive. Recoller le suffixe sur `lm-resizer exec` écrivait la vue réduite dans le fichier. Le refus est celui du hook PreToolUse ; `&&`, `||` et `;` restent réécrits segment par segment ([`src/main.rs`](src/main.rs), [`docs/CLAUDE_CODEX.md`](docs/CLAUDE_CODEX.md)).
-- Démarrage CLI Windows : thread joint avec une pile explicite de **8 Mio**, couvrant le débordement de pile du parseur de développement ([`main`](src/main.rs), [`tests/cli_stack.rs`](tests/cli_stack.rs)).
-- Statistiques CLI mesurées avec `tiktoken-rs/o200k_base`, séparées des estimations historiques octets/4 ; aucune promesse de coût fournisseur ([`docs/TOKEN-STATISTICS.md`](docs/TOKEN-STATISTICS.md)).
-- Skill Grok corrigé pour `--version` et les outils MCP. Banc décrit honnêtement : **22 fixtures, 3 captures réelles, 19 synthétiques, 66 mesures** ; résultats historiques, pas une nouvelle mesure de cette release ([`bench/cases.json`](bench/cases.json), [`bench/src/main.rs`](bench/src/main.rs), [`bench/resultats.json`](bench/resultats.json), [`bench/RAPPORT.md`](bench/RAPPORT.md)). Aucun gain hors de ce corpus n'est affirmé.
-- Documentation des limites CCR, UTF-8, codes de sortie et configuration corrigée ; comparaisons non sourcées retirées. Les preuves et sommes de contrôle locales sont régénérées, sans être versionnées.
-
-### Non retenu
-- Purge automatique tee : tests instables et suppression silencieuse des journaux ; à reprendre pour une version ultérieure.
-- Modification du filtre Git log : test déjà passant sans correctif et suppression de lignes valides ; à reprendre pour une version ultérieure.
-
-## [0.2.3] - publiée avant cette préparation
-
-### Added
-- Installateurs binaires en une commande pour Linux, macOS et Windows, avec vérification SHA-256 des archives de release.
-- Test CI de l'installation Linux sur un runner neuf sans Rust et préparation d'une release avec archives.
+- Added binary installers and SHA-256 verification for Linux, macOS and Windows.
+  Signature enforcement was added in 0.2.7.
 
 ## [0.2.2] - 2026-09-16
 
-### Added
-- Skill Grok « lm-resizer » (`skills/grok/lm-resizer/`) : déclenchement contextuel quand une tâche bénéficie d'une compression locale (`compress -i`), sans envelopper chaque commande.
-- Installateur idempotent `scripts/install-grok-skill.sh` (`--target grok|codex`, `--dest DIR`, `--force` avec sauvegarde horodatée) : préserve les fichiers personnalisés, répare un fichier manquant, refuse les arguments inconnus (exit 2) ; tests `scripts/test-install-grok-skill.sh`.
-- Auteur des skills et de l'installateur : Grok 4.6 (revue croisée Claude Opus 5, corrections appliquées).
+- Added an optional agent skill and an idempotent skill installer with backup
+  and custom-file preservation.
 
-## [0.2.1] - antérieur
-- Voir l'historique git.
+## [0.2.1]
+
+- Earlier development version.

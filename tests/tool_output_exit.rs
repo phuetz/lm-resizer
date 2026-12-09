@@ -52,7 +52,7 @@ fn tool_output_exits_with_the_given_code() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Revue indépendante du 9 octobre : sous Unix seul l'octet bas d'un code de sortie survit, donc
+/// Contrat Unix du code de sortie : sous Unix seul l'octet bas d'un code de sortie survit, donc
 /// `--exit-code 256` sortait 0, un succès. Un code non nul ne devient jamais 0 : son octet bas s'il
 /// n'est pas nul, 1 sinon. Même règle pour `pipe`.
 #[cfg(unix)]

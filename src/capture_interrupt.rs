@@ -18,6 +18,30 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_PARTIAL_TEE: AtomicU64 = AtomicU64::new(0);
 
+pub(crate) fn is_tee_archive_name(name: &str) -> bool {
+    let Some(stem) = name.strip_suffix(".log") else {
+        return false;
+    };
+    let is_hex = |text: &str, width| {
+        text.len() == width
+            && text
+                .bytes()
+                .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    };
+    let Some(partial) = stem.strip_prefix("partial-") else {
+        return is_hex(stem, 64);
+    };
+    let mut parts = partial.splitn(3, '-');
+    matches!(
+        (parts.next(), parts.next(), parts.next()),
+        (Some(pid), Some(epoch), Some(serial))
+            if !pid.is_empty()
+                && pid.bytes().all(|byte| byte.is_ascii_digit())
+                && is_hex(epoch, 32)
+                && is_hex(serial, 16)
+    )
+}
+
 /// A tee file written and flushed incrementally during capture.
 ///
 /// Failure to create or update state must never prevent the producer from
@@ -103,6 +127,18 @@ impl DurableTee {
                 crate::warn_state_unwritable(&path);
             }
         }
+        // A complete silent command has no bytes to recover. Remove the
+        // incremental file instead of publishing the SHA-256 of an empty log.
+        // An incomplete capture is different: preserve its partial evidence.
+        if self.complete && raw.is_empty() {
+            if let Err(error) = std::fs::remove_file(&path) {
+                eprintln!(
+                    "lm-resizer: impossible de supprimer l'archive vide {} : {error}",
+                    path.display()
+                );
+            }
+            return None;
+        }
         if !self.complete {
             return path
                 .file_stem()
@@ -124,10 +160,14 @@ impl DurableTee {
     }
 }
 
+pub fn should_create_process_group() -> bool {
+    platform::should_create_process_group()
+}
+
 /// Configure a producer before spawn so its descendants share a process
 /// group that can be interrupted without signalling unrelated processes.
-pub fn configure_process_group(command: &mut Command) -> bool {
-    platform::configure_process_group(command)
+pub fn configure_process_group(command: &mut Command) {
+    platform::configure_process_group(command);
 }
 
 /// Install the relay before spawning the producer, closing the race where an
@@ -190,21 +230,21 @@ mod platform {
         _lock: MutexGuard<'static, ()>,
     }
 
-    pub fn configure_process_group(command: &mut Command) -> bool {
+    pub fn should_create_process_group() -> bool {
         // A new group would be behind the controlling terminal: reading
         // inherited stdin, or /dev/tty as sudo, ssh and password prompts do
         // even when stdin is a pipe, would stop the producer with SIGTTIN.
         // Keep Unix terminal and job-control behavior in the caller's
         // foreground group whenever a controlling terminal exists. Opening
         // /dev/tty fails without one and cannot acquire one.
-        if std::io::stdin().is_terminal() || std::fs::File::open("/dev/tty").is_ok() {
-            return false;
-        }
+        !std::io::stdin().is_terminal() && std::fs::File::open("/dev/tty").is_err()
+    }
+
+    pub fn configure_process_group(command: &mut Command) {
         // Let Rust set the process group before command_capture's strict
         // execv callback. Neither execvp nor Apple's posix_spawnp is safe
         // here: both can interpret invalid images through /bin/sh.
         command.process_group(0);
-        true
     }
 
     pub fn install(grouped: bool) -> io::Result<Guard> {
@@ -312,9 +352,12 @@ mod platform {
         relay: Option<JoinHandle<()>>,
     }
 
-    pub fn configure_process_group(command: &mut Command) -> bool {
-        command.creation_flags(CREATE_NEW_PROCESS_GROUP);
+    pub fn should_create_process_group() -> bool {
         true
+    }
+
+    pub fn configure_process_group(command: &mut Command) {
+        command.creation_flags(CREATE_NEW_PROCESS_GROUP);
     }
 
     pub fn install(_grouped: bool) -> io::Result<Guard> {
@@ -392,9 +435,10 @@ mod platform {
     use std::process::Command;
 
     pub struct Guard;
-    pub fn configure_process_group(_command: &mut Command) -> bool {
+    pub fn should_create_process_group() -> bool {
         false
     }
+    pub fn configure_process_group(_command: &mut Command) {}
     pub fn install(_grouped: bool) -> io::Result<Guard> {
         Ok(Guard)
     }

@@ -47,3 +47,37 @@ fn powershell_scripts_avoid_partial_name_assembly_load() {
         "install.ps1 doit charger ZipFile via Add-Type -AssemblyName"
     );
 }
+
+#[test]
+fn cargo_lock_does_not_contain_yanked_der_package() {
+    let lock = fs::read_to_string("Cargo.lock").expect("failed to read Cargo.lock");
+    assert!(
+        !lock.contains("\nname = \"der\"\n"),
+        "Cargo.lock must not pull yanked crate `der`"
+    );
+}
+
+#[test]
+fn check_release_scripts_exercise_public_bench_smoke_checks() {
+    let sh_content =
+        fs::read_to_string("scripts/check-release.sh").expect("failed to read check-release.sh");
+    assert!(
+        sh_content.contains("bench/public-checks/bench-long-lines.py"),
+        "scripts/check-release.sh must exercise bench-long-lines.py"
+    );
+    assert!(
+        sh_content.contains("bench/public-checks/bench-live-listing.py"),
+        "scripts/check-release.sh must exercise bench-live-listing.py"
+    );
+
+    let ps1_content =
+        fs::read_to_string("scripts/check-release.ps1").expect("failed to read check-release.ps1");
+    assert!(
+        ps1_content.contains("bench/public-checks/bench-long-lines.py"),
+        "scripts/check-release.ps1 must exercise bench-long-lines.py"
+    );
+    assert!(
+        ps1_content.contains("bench/public-checks/bench-live-listing.py"),
+        "scripts/check-release.ps1 must exercise bench-live-listing.py"
+    );
+}

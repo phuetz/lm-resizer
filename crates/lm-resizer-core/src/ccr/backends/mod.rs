@@ -150,7 +150,6 @@ pub fn from_config(config: &CcrBackendConfig) -> Result<Box<dyn CcrStore>, CcrBa
             tracing::info!(
                 target = "ccr.backend",
                 backend = "redis",
-                url = %url,
                 ttl_seconds = *ttl_seconds,
                 "ccr_backend_initialized"
             );
@@ -161,5 +160,80 @@ pub fn from_config(config: &CcrBackendConfig) -> Result<Box<dyn CcrStore>, CcrBa
             backend: "redis",
             feature: "redis",
         }),
+    }
+}
+
+#[cfg(all(test, feature = "redis", not(target_arch = "wasm32")))]
+mod redis_logging_tests {
+    use super::*;
+    use std::io::{BufRead, BufReader, Write};
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Clone)]
+    struct Capture(Arc<Mutex<Vec<u8>>>);
+    impl Write for Capture {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(data);
+            Ok(data.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn redis_initialization_does_not_log_credentials() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            socket
+                .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+                .unwrap();
+            let mut reader = BufReader::new(socket.try_clone().unwrap());
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap_or(0) == 0 {
+                    break;
+                }
+                if !line.starts_with('*') {
+                    break;
+                }
+                let n: usize = line[1..].trim().parse().unwrap();
+                let mut args = Vec::new();
+                for _ in 0..n {
+                    line.clear();
+                    reader.read_line(&mut line).unwrap();
+                    line.clear();
+                    reader.read_line(&mut line).unwrap();
+                    args.push(line.trim().to_owned());
+                }
+                if args[0].eq_ignore_ascii_case("PING") {
+                    socket.write_all(b"+PONG\r\n").unwrap();
+                } else {
+                    socket.write_all(b"+OK\r\n").unwrap();
+                }
+            }
+        });
+        let bytes = Arc::new(Mutex::new(Vec::new()));
+        let writer = Capture(Arc::clone(&bytes));
+        let subscriber = tracing_subscriber::fmt()
+            .without_time()
+            .with_ansi(false)
+            .with_writer(move || writer.clone())
+            .finish();
+        tracing::subscriber::with_default(subscriber, || {
+            let config = CcrBackendConfig::Redis {
+                url: format!("redis://synthetic-user:synthetic-password@127.0.0.1:{port}/"),
+                ttl_seconds: 60,
+                key_prefix: None,
+            };
+            drop(from_config(&config).unwrap());
+        });
+        server.join().unwrap();
+        let output = String::from_utf8(bytes.lock().unwrap().clone()).unwrap();
+        assert!(output.contains("ccr_backend_initialized"));
+        assert!(!output.contains("synthetic-user"));
+        assert!(!output.contains("synthetic-password"));
     }
 }

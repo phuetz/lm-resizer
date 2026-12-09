@@ -2,7 +2,7 @@
 set -eu
 
 root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-binary="$root/target/release/lm-resizer"
+binary="$("$root/scripts/cargo-target-dir.sh")/release/lm-resizer"
 if [ ! -x "$binary" ]; then
   printf >&2 '%s\n' "missing release binary: $binary"
   exit 1

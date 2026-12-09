@@ -2,7 +2,7 @@
 
 LM Resizer est un CLI Rust local qui réduit les sorties de commande bruyantes avant leur entrée dans le contexte d'un agent IA. Il lance les commandes, construit des vues compactes des formats reconnus et conserve les octets originaux pour les relire. Il propose aussi des outils MCP et un proxy HTTP. Le CLI fonctionne sans compte ni modèle de langage. Sur la démonstration JSON synthétique fournie, il réduit 36751 octets à 2700 et 12735 jetons à 1340 (`o200k_base`, comptage exact), avec récupération identique à l’octet. Ces mesures décrivent uniquement cette fixture ; elles se reproduisent avec `python3 scripts/demo.py` (voir plus bas).
 
-**Version candidate 0.2.7, non publiée.** L'installation précompilée ci-dessous devient utilisable après configuration de la clé de signature et publication des artefacts signés par le mainteneur. L'objectif d'une première installation est inférieur à cinq minutes avec un binaire précompilé ; cette durée n'a pas été vérifiée sur une machine vierge. La compilation exige les prérequis indiqués plus bas et peut prendre davantage de temps. La suite Linux complète avec sockets locales ainsi que le build, les tests ciblés et l’installation depuis les sources sous Windows ont réussi. L’installation précompilée signée et la validation macOS restent à faire.
+**Version candidate 0.2.8, non publiée.** L'installation précompilée sera disponible après configuration de la clé de signature et publication des artefacts signés par le mainteneur. L'objectif d'une première installation est inférieur à cinq minutes avec un binaire précompilé ; cette durée n'a pas été vérifiée sur une machine vierge. La compilation exige les prérequis indiqués plus bas et peut prendre davantage de temps. La validation antérieure de la candidate 0.2.7 a exercé la suite Linux avec sockets locales ainsi que le build, les tests et l’installation depuis les sources sous Windows. Le contrôle complet de release sous Linux (`scripts/check-release.sh`) a réussi le 21 novembre 2026 sur l’arbre final de la candidate 0.2.7, avec la suite Rust du workspace (sockets locales) et la source de comparaison épinglée. La revue Windows a relevé le prérequis ripgrep manquant ; voir [le détail de validation de la 0.2.7](docs/RELEASE-NOTES-0.2.7.md#validation-and-limitations). Les contrôles de la 0.2.8 sont listés dans les [notes de version 0.2.8](docs/RELEASE-NOTES-0.2.8.md#validation-and-limitations). L’installation précompilée signée et la validation macOS restent à faire.
 
 [English](README.md) · [Référence CLI](docs/CLI-REFERENCE.md) · [Conditions de publication](docs/PUBLICATION.md)
 
@@ -10,23 +10,14 @@ LM Resizer est un CLI Rust local qui réduit les sorties de commande bruyantes a
 
 Avant publication de la release signée, les URL de téléchargement versionnées sont indisponibles. Pour cette candidate, suivre la section **Compiler depuis les sources** dans un checkout existant.
 
-Binaire précompilé pour Linux et macOS (après publication) :
-
-~~~sh
-curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.sh -o install.sh && sh install.sh
-export PATH="$HOME/.local/bin:$PATH"
-lm-resizer --version
-~~~
-
-Windows PowerShell :
-
-~~~powershell
-irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.7/install.ps1 | iex
-~~~
-
-L'installeur vérifie la signature de l'archive avec la clé du mainteneur écrite dans l'installeur (`openssl` est nécessaire sous Linux et macOS), puis sa somme SHA-256 et la version du binaire, avant de poser `lm-resizer` dans `~/.local/bin` par défaut. La somme seule, servie par la même release que l'archive, ne verrait pas une archive remplacée. Plateformes préparées : Linux x86_64, macOS x86_64/arm64 et Windows x86_64.
-
-Sur Linux et macOS, l'installeur affiche la ligne à ajouter quand `~/.local/bin` n'est pas dans le `PATH` ; pour la rendre permanente sous Bash, lancez `echo 'export PATH="$HOME/.local/bin:$PATH"' >> ~/.bashrc` (`~/.zshrc` pour zsh) puis ouvrez un nouveau terminal. L'installeur Windows met à jour le `PATH` utilisateur. `LM_RESIZER_INSTALL_DIR` permet de choisir un autre répertoire. Pour désinstaller un binaire précompilé, retirez-le de ce répertoire. [Windows : repli TLS, PowerShell 5.1 et récupération exacte](docs/WINDOWS.md).
+Suivre [Compiler depuis les sources](#install-from-source) avec les prérequis ci-dessous.
+Les téléchargements signés ne sont pas disponibles pour cette candidate. La
+[procédure de release](docs/RELEASE.md#prepared-installation-text-after-publication)
+contient le texte d'installation prêt pour la publication. La dernière release
+binaire publiée est [v0.2.6](https://github.com/phuetz/lm-resizer/releases/tag/v0.2.6)
+(12 octobre 2026, sommes SHA-256 sans signature) ; ses étapes d'installation sont
+dans le README de ce tag. Ce README décrit la version suivante, non publiée.
+[Windows : repli TLS, PowerShell 5.1 et récupération exacte (FR)](docs/WINDOWS.md).
 
 ## Reproduire un exemple mesuré
 
@@ -68,7 +59,7 @@ v1.0.148 v1.0.148 v1.0.148 8b291c4c5620476d6834c69fbfb24d13a24d4596 8b291c4c5620
 v1.0.147 v1.0.147 v1.0.147 62d6e8d6158ccc1608fb57d9a8a73cc8d15f5b2a 62d6e8d6158ccc1608fb57d9a8a73cc8d15f5b2a MDM6UmVmMzU4OTQ1MTE6cmVmcy90YWdzL3YxLjAuMTQ3
 ~~~
 
-Le JSON compte **1585** jetons d'origine et **967** dans la vue, en-tête compris. La vue porte les mêmes données, pas les mêmes octets : `lm-resizer tee read e66f04e5ad57` rend l'original octet pour octet (`lm-resizer tee read e66f04e5ad57 | cmp - fixtures/json-real/github-tags.json` n'affiche rien).
+Le JSON compte **1585** jetons d'origine et **967** dans la vue, en-tête compris. La vue porte les mêmes données, pas les mêmes octets : `lm-resizer tee read e66f04e5ad57` rend l'original octet pour octet (`lm-resizer tee read e66f04e5ad57 | cmp - fixtures/json-real/github-tags.json` n'affiche rien sous Bash avec `cmp` installé). Pour une capture binaire Windows sans `cmp`, voir [la récupération Windows](docs/WINDOWS.md#commandes-et-octets).
 
 Les lanceurs de tests sont le cas inverse. Depuis la 0.2.7, ils sortent bruts, succès comme échec, car un test peut imprimer n'importe quoi (un `git log` relayé, un avertissement de sécurité) qu'un résumé cacherait. Captures fournies, rejouées avec le binaire 0.2.7 et `o200k_base` :
 
@@ -94,11 +85,29 @@ lm-resizer tee list
 
 Sous Windows, la première commande est `lm-resizer exec -- cmd.exe /d /c echo hello`. Les programmes enveloppés doivent être installés. Un programme absent retourne **127**. `exec` lance une commande ; `tool-output --command` décrit une sortie déjà capturée et ne lance pas cette commande.
 
+<a id="recover-the-exact-output"></a>
+
 ## Récupérer la sortie exacte
 
-Prenez un identifiant dans la sortie, dans le champ JSON `tee_hint` ou dans `tee list`, puis lancez `lm-resizer tee read <id>`. Un rappel JSON ressemble à `[raw: 5891b5b522d5]` ; les archives portent l'extension `.log`. `lm-resizer --version` affiche `lm-resizer 0.2.7`.
+Prenez un identifiant dans la sortie, dans le champ JSON `tee_hint` ou dans `tee list`, puis lancez `lm-resizer tee read <id>`. Un rappel JSON ressemble à `[raw: 5891b5b522d5]` ; les archives portent l'extension `.log`. `lm-resizer --version` affiche `lm-resizer 0.2.8`.
+
+~~~bash
+lm-resizer tee read <id> --lines 120:140
+lm-resizer tee read <id> --pattern '^error:' --context 2
+lm-resizer tee read <id> --pattern '-->'
+~~~
+
+`--lines` (`--lignes`) sélectionne une plage inclusive, numérotée à partir de la ligne 1. `--pattern` (`--motif`) applique une expression régulière Rust au contenu de chaque ligne, avant le saut de ligne. Utilisez un seul sélecteur par lecture. Avec `--pattern`, `--context` (`--contexte`) ajoute jusqu’à N lignes de part et d’autre d’une correspondance. Les chevauchements apparaissent une seule fois, dans l’ordre de l’archive. Les deux sélecteurs préservent les octets sélectionnés et leurs fins de ligne.
+
+Le code de sortie est **0** en cas de succès, **1** si la lecture échoue, si la plage dépasse l’archive ou si le motif ne trouve aucune ligne, et **2** si les arguments sont invalides.
 
 La capture par défaut utilise un tube commun. Les modes à flux séparés (`--stream`, `--raw-on-failure`) conservent les octets et l'ordre de chaque flux, sans garantir la chronologie entre eux. Pour un échec court, le corps affiché reste brut et le code de sortie du processus reste inchangé. Le JSON décrit la provenance dans `streams` ; le mode flux ne répète pas la sortie déjà affichée. L'archive ne contient que les octets du producteur.
+
+`exec` archive la sortie jusqu’à EOF, sans plafond de 10 Mio. En modes à flux séparés, les blocs sont archivés dans l’ordre de leur drainage : un bloc peut tomber au milieu d’une longue ligne de l’autre flux. La vue peut ajouter une frontière `[stderr]` et une annotation sur cet ordre ; ces ajouts ne font pas partie du tee. Le champ `streams.layout` décrit le texte avant filtrage, pas forcément la vue finale.
+
+Pour une capture non UTF-8 archivée, `exec`, `err`, `test`, `summary` et `observe` affichent le rappel `[tee:<id>]`, car les octets invalides sont échappés dans le texte affiché ; l’identifiant figure aussi dans `tee_hint` et `tee list`. Une vue explicite qui omet des lignes affiche aussi le rappel ; les autres vues l’affichent lorsque le gain le permet.
+
+`tee list` trie les archives par date de modification UTC décroissante. Une archive étant identifiée par son contenu, sa date n’est pas forcément celle de la dernière commande.
 
 CCR signifie Compress-Cache-Retrieve : un stockage de contenu séparé, adressé par clés, avec une durée de vie par défaut de **30 minutes**. Les archives tee ont leur propre politique de rétention ; voir la [récupération](docs/CLI-REFERENCE.md).
 
@@ -106,11 +115,15 @@ CCR signifie Compress-Cache-Retrieve : un stockage de contenu séparé, adressé
 
 Commencez par le CLI. MCP expose des outils à un client compatible ; `install-hooks` écrit des consignes d'agent ; `init-native-hooks` installe des crochets automatiques facultatifs. Voir les [intégrations agents](docs/CLAUDE_CODEX.md) et la [sécurité](SECURITY.md), notamment les règles de permission des commandes enveloppées. Ces intégrations écrivent une configuration uniquement sur demande.
 
+`install --client all --scope project` configure les clients du projet et laisse la configuration globale de Codex intacte. Gemini CLI utilise `init --client gemini --project-dir .`. Les crochets peuvent réécrire une commande : une règle de permission visant la commande d’origine doit aussi couvrir sa forme `lm-resizer exec -- …`. Les lignes avec tubes, redirections ou `&&` restent brutes ; voir les [permissions et limites des crochets](docs/CLAUDE_CODEX.md). Le [guide de release](docs/RELEASE.md) et les [autres hooks](docs/AGENT_HOOKS.md) détaillent ces usages.
+
 Les lanceurs de tests reconnus rendent leur corps complet en succès comme en échec. Les vues explicites `err`, `test` et `summary` peuvent omettre des lignes ; relisez l'archive lorsqu'une preuve complète est nécessaire. La reconnaissance des diagnostics est heuristique et ne peut reconnaître tous les messages d'échec possibles. Une sortie courte ou irrégulière peut rester intacte. `bytes_saved` et `tokens_saved` sont signés : les augmentations restent visibles.
 
 Au-delà de **2 Mio**, ou pour une séquence sans coupure de plus de **64 Kio**, le comptage peut utiliser une estimation déclarée au lieu du BPE. Le tokenizer de référence ne mesure pas celui d'un autre fournisseur ni sa facture. Les transformations du proxy HTTP, les téléchargements facultatifs de modèles et les filtres configurables demandent une revue adaptée à votre usage. [Limites connues](docs/KNOWN-MISSES.md) · [Définition des métriques](docs/TOKEN-STATISTICS.md).
 
 Les résultats des anciens bancs restent dans le dépôt comme preuves datées. Certains corpus originaux sont exclus de l'arbre public ; ils ne constituent pas une promesse actuelle de performance reproductible.
+
+<a id="install-from-source"></a>
 
 ## Compiler depuis les sources
 
@@ -128,14 +141,16 @@ sudo apt-get install -y --no-install-recommends ca-certificates curl git gcc g++
 - **macOS** : installez les outils de ligne de commande Xcode (`xcode-select --install`) ; ils fournissent Git, Clang/Clang++, les en-têtes et le SDK. Terminez la boîte de dialogue d'installation avant de poursuivre.
 - **Windows x86_64** : installez [Git for Windows](https://git-scm.com/downloads/win) et [Visual Studio Build Tools](https://visualstudio.microsoft.com/downloads/#build-tools-for-visual-studio-2022) avec **Développement Desktop en C++**, les outils **MSVC C++ x64/x86** et le **SDK Windows**. Si ces composants sont déjà présents, conservez-les. Exécutez le bloc source dans Developer PowerShell avec l’environnement MSVC x64 et SDK Windows chargé. Une erreur de lien `kernel32.lib` indique un chemin de bibliothèque du SDK Windows manquant ; vérifiez `LIB` ainsi que le compilateur sur `PATH`.
 
-La compilation et l’installation depuis les sources sont vérifiées sous Linux x86_64 et Windows x86_64 avec Rust 1.95.0. Les autres plateformes restent à vérifier.
+Des compilations et installations antérieures de la candidate sont vérifiées sous Linux x86_64 et Windows x86_64 avec Rust 1.95.0. Ce parcours est distinct de l’installation signée ; voir le détail de validation ci-dessus. Les autres plateformes restent à vérifier.
 
-Téléchargez les sources du tag public (Bash ou PowerShell). `lm-resizer` garde son état dans `~/lm-resizer` : clonez depuis un autre dossier (par exemple `mkdir -p ~/src && cd ~/src` sous Bash, ou `New-Item -ItemType Directory -Force "$HOME\src" | Set-Location` sous PowerShell) plutôt que depuis votre dossier personnel :
-
-~~~sh
-git clone --branch v0.2.7 https://github.com/phuetz/lm-resizer.git
-cd lm-resizer
-~~~
+Pour cette candidate non publiée, utiliser un checkout existant. Les commandes
+ci-dessous se lancent à sa racine. Les instructions de téléchargement des sources
+tagguées sont préparées dans la
+[procédure de release](docs/RELEASE.md#prepared-installation-text-after-publication)
+pour après publication. Un checkout peut se placer n'importe où, `~/lm-resizer`
+compris : le dossier d'état par défaut est désormais `~/.local/state/lm-resizer`
+(les versions antérieures utilisaient `~/lm-resizer`, le dossier que crée
+`git clone` lancé depuis HOME).
 
 Les blocs Rust ci-dessous s'exécutent depuis la racine de ce checkout. Si vous êtes déjà dans un checkout, ne le clonez pas une deuxième fois.
 
@@ -198,19 +213,22 @@ lm-resizer uninstall-hooks --client all --project-dir .
 lm-resizer uninstall --client all --scope all --project-dir .
 ~~~
 
-   `--scope all` couvre les configurations du projet et les globales (`project` ou `global` seules fonctionnent aussi). Cette commande retire seulement l'entrée `lm-resizer` de `.mcp.json` et `.cursor/mcp.json` (clé `mcpServers`), de `.vscode/mcp.json` (clé `servers`) et la table `[mcp_servers.lm_resizer]` de `~/.codex/config.toml` (Codex utilise la portée globale) ; les autres serveurs, les fichiers JSON et `~/.codex/config.toml` restent même vides, leur origine étant inconnue. `--scope project` ne modifie pas la configuration globale Codex.
+   `--scope all` couvre les configurations du projet et les globales (`project` ou `global` seules fonctionnent aussi). Cette commande retire seulement l'entrée `lm-resizer` du `.mcp.json` du projet, du registre utilisateur Claude `~/.claude.json` (ou `$CLAUDE_CONFIG_DIR/.claude.json`) et de `.cursor/mcp.json` (clé `mcpServers`), de `.vscode/mcp.json` (clé `servers`) et la table `[mcp_servers.lm_resizer]` de `~/.codex/config.toml` (Codex utilise la portée globale) ; les autres serveurs, les fichiers JSON et `~/.codex/config.toml` restent même vides, leur origine étant inconnue. `--scope project` ne modifie pas la configuration globale Codex.
 
-3. Les données enregistrées. Les archives de sortie brute, l'historique des commandes et la base CCR sont dans le dossier d'état, affiché comme `state_directory` par `lm-resizer config`. C'est `LM_RESIZER_STATE_DIR` si cette variable est définie ; sinon, c'est un sous-dossier `lm-resizer` de la première variable définie parmi `LOCALAPPDATA`, `XDG_STATE_HOME`, `HOME` et `USERPROFILE` : `~/lm-resizer` sous Linux et macOS sans `XDG_STATE_HOME`, `$XDG_STATE_HOME/lm-resizer` avec, `%LOCALAPPDATA%\lm-resizer` sous Windows. Supprimez les archives, vérifiez le dossier, puis retirez-le :
+3. Les données enregistrées. Lancez `lm-resizer config` pour connaître le dossier `state_directory`. Il suit cet ordre de priorité : `LM_RESIZER_STATE_DIR`, `%LOCALAPPDATA%\lm-resizer` sous Windows, `$XDG_STATE_HOME/lm-resizer` si `XDG_STATE_HOME` est absolu, puis `~/.local/state/lm-resizer`. Une variable vide compte comme absente. Les versions antérieures utilisaient `~/lm-resizer`. Ce dossier reste utilisé s’il contient un état reconnu et se trouve hors d’un dépôt Git ou d’un arbre source.
 
-~~~bash
-lm-resizer tee purge --all
-lm-resizer config
-rm -rf "$HOME/lm-resizer"
-~~~
+   Fermez les processus LM Resizer en cours et examinez le dossier affiché. Supprimez individuellement les fichiers que vous reconnaissez comme des données de LM Resizer :
 
-La dernière ligne ne retire que le dossier par défaut. Si `lm-resizer config` affiche un autre `state_directory`, supprimez exactement ce chemin, jamais son parent (`XDG_STATE_HOME` ou `LOCALAPPDATA` contiennent les données d'autres programmes). Si `LM_RESIZER_STORE` est défini, la base CCR est ce fichier : supprimez-le aussi.
+   - `ccr.sqlite3` et ses fichiers SQLite associés, `ccr.sqlite3-wal`, `ccr.sqlite3-shm` et `ccr.sqlite3-journal`. Si `LM_RESIZER_STORE` est défini, vérifiez aussi ce chemin et ses fichiers associés.
+   - `exec-history.jsonl`, `hook-audit.jsonl`, `proxy-history.jsonl`, `retrieval-feedback.jsonl` et `trusted-filters.json`.
+   - Dans `tee/`, les archives de sortie brute que vous reconnaissez. Une archive achevée porte un nom de 64 caractères hexadécimaux minuscules suivis de `.log`. Une capture interrompue se nomme `partial-<pid>-<epoch>-<serial>.log`, avec 32 caractères hexadécimaux pour l’horodatage et 16 pour le numéro de série.
+
+   Sous Windows, indiquez chaque fichier confirmé à `Remove-Item -LiteralPath`. Sous Unix, indiquez chaque fichier confirmé à `rm --`. Laissez en place les fichiers étrangers au produit, les liens symboliques et les dossiers qui contiennent encore des fichiers.
 
 4. Le binaire : `cargo uninstall` comme indiqué dans « Compiler depuis les sources », ou supprimez `~/.local/bin/lm-resizer`.
+
+   Pour un binaire Windows copié manuellement, retirez le `lm-resizer.exe`
+   installé avec `Remove-Item -LiteralPath 'C:\your-install-directory\lm-resizer.exe'`.
 
 ## Quand ne pas l'utiliser
 

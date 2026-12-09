@@ -1,0 +1,54 @@
+[
+  {
+    "file": "workspace-release.raw.log.gz",
+    "bytes": 27600,
+    "sha256": "d6448f84e8496b25223056d1322fb265edd6b433ed146eb56a0f71b2cd5f217d",
+    "raw_bytes": 139639,
+    "raw_sha256": "734ca2c5e118ba6c6e45bae4e4355c8e2e103e35886be9bbe84456804bc6bebe",
+    "original_raw_sha256": "17657dfb31fb313c0dc940ff5b9a8e7d7cb68d0fcea30366bef08084a9887d9e"
+  },
+  {
+    "file": "workspace-debug.raw.log.gz",
+    "bytes": 29285,
+    "sha256": "ca2a06d7ac214463f68fb54c212eabde1e8be675d82456a32b2b18296d4406c9",
+    "raw_bytes": 145450,
+    "raw_sha256": "2d960b450956b2455ddaa065f3f6c11d39a7d116d3f93d037fb5fc21b53e15a7",
+    "original_raw_sha256": "1f9281359affc880b531e59fd8a226d59667b2703f7808a55895f35d0994ab82"
+  },
+  {
+    "file": "python-unit.raw.log.gz",
+    "bytes": 917,
+    "sha256": "ec59c2d6f0dba3a22fd2303e7763dbf7d3dcfe0ad4b58860ebfc75c2a64d40ce",
+    "raw_bytes": 4556,
+    "raw_sha256": "f904f5801b477c8a0dfe6b00a8dcfc16ad0a1f23b38ee83c0a83986d077a3fad",
+    "original_raw_sha256": "63eea85baf07b666e50184e08380d86d683a2481b1b352be7057d25d2598a997"
+  },
+  {
+    "file": "red-runtime.raw.log.gz",
+    "bytes": 2550,
+    "sha256": "038e9b8803c0dd63d32ba85b17d8072cd132f4e95dc023f7e89f3d3a29ae69be",
+    "raw_bytes": 8151,
+    "raw_sha256": "3d8a4dd0143a60dbe87213d10beace4e9ad4ecd2255ee561595cda95b5cd33d7",
+    "original_raw_sha256": "2bd9a89b9a7fbd97136e65f0d4cd6941116c40aec19e41a4ceeb5a1806d5405d"
+  },
+  {
+    "file": "guard-rejects-unlisted.raw.log.gz",
+    "bytes": 487,
+    "sha256": "0b147413a1b7401c3a6f2c0b1c4f14686ef1c1db197b2c928f91f801e7b228a3",
+    "raw_bytes": 839,
+    "raw_sha256": "4c9125486f15d4b740befef42245a68774c7ac8df8fa484ab9cab457d7d65970",
+    "original_raw_sha256": "4c9125486f15d4b740befef42245a68774c7ac8df8fa484ab9cab457d7d65970"
+  },
+  {
+    "file": "rust-results.csv.gz",
+    "bytes": 47649,
+    "sha256": "b2547a39af5afae768730de7dcea522896f7ecfc5d689fec72b726d870dedc7b",
+    "raw_bytes": 266391,
+    "raw_sha256": "d73810dc17ad24fb32e1839aa67c83493c739b832775a24d7250acbb5ef42835"
+  },
+  {
+    "file": "validation.json",
+    "bytes": 30438,
+    "sha256": "a217b402daca8679aa4b156966d691815dc69ab0eb1878106a3adc04b47f4855"
+  }
+]

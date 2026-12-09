@@ -36,7 +36,7 @@ To wrap an existing MCP server, prepend `lm-resizer mcp-proxy --` to the upstrea
 ```
 
 Optional CLI flag (verified with `lm-resizer mcp-proxy --help`):
-- `--store <PATH>`: custom path to the CCR SQLite database, shared with `retrieve`. Without it the proxy uses `$LM_RESIZER_STORE` when set, else `<state directory>/ccr.sqlite3`, where the state directory is `$LM_RESIZER_STATE_DIR`, else `lm-resizer/` under the first of `$LOCALAPPDATA`, `$XDG_STATE_HOME`, `$HOME`, `$USERPROFILE` (for example `$HOME/lm-resizer/ccr.sqlite3`). It is not `~/.cache/lm-resizer/history.sqlite3`.
+- `--store <PATH>`: custom path to the CCR SQLite database, shared with `retrieve`. Without it the proxy uses `$LM_RESIZER_STORE` when set, else `<state directory>/ccr.sqlite3`, where the state directory is `$LM_RESIZER_STATE_DIR`, else `%LOCALAPPDATA%\lm-resizer`, else `$XDG_STATE_HOME/lm-resizer` (absolute only), else `~/.local/state/lm-resizer` (for example `$HOME/.local/state/lm-resizer/ccr.sqlite3`; earlier versions used `~/lm-resizer`, which stays in use when it already holds their state). Empty variables count as unset. It is not `~/.cache/lm-resizer/history.sqlite3`.
 
 There is no `--store-path` and no `--no-ccr` option: the proxy has no switch that disables CCR persistence. Anything written after `mcp-proxy` that is not `--store <PATH>` or `--help` is taken as the upstream command, so `mcp-proxy --no-ccr -- server` tries to launch a program called `--no-ccr`.
 

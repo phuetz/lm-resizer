@@ -5,7 +5,7 @@ root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 target="wasm32-unknown-unknown"
 rustup target add "$target"
 node "$root/scripts/build-release-artifact.cjs" wasm
-artifact="$root/target/$target/release/lm_resizer_wasm.wasm"
+artifact="$("$root/scripts/cargo-target-dir.sh")/$target/release/lm_resizer_wasm.wasm"
 if [ ! -f "$artifact" ]; then
   printf >&2 '%s\n' "WASM artifact not found: $artifact"
   exit 1

@@ -138,13 +138,8 @@ fn non_utf8_bytes_survive_tee_in_captured_and_streamed_execution() {
             .output()
             .unwrap();
         assert_eq!(out.status.code(), Some(9));
-        // Streaming stdout contains the original bytes followed by the JSON report.
-        let start = if stream {
-            out.stdout.iter().position(|b| *b == b'{').unwrap()
-        } else {
-            0
-        };
-        let report: Value = serde_json::from_slice(&out.stdout[start..]).unwrap();
+        // In both modes stdout contains exactly one JSON report.
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
         let view = report["output"].as_str().unwrap();
         assert!(view.contains("non-UTF-8 capture"));
         assert!(view.contains("caf\\xE9_budget.txt"));
@@ -153,8 +148,11 @@ fn non_utf8_bytes_survive_tee_in_captured_and_streamed_execution() {
             assert!(view.contains("[stderr]\nerr\\xFF\n"));
             assert_eq!(report["streams"]["stdout_bytes"], 16);
             assert_eq!(report["streams"]["stderr_bytes"], 5);
-            assert_eq!(&out.stdout[..start], b"caf\xe9_budget.txt\n");
-            assert_eq!(out.stderr, b"err\xff\n");
+            assert!(is_interleaving(
+                &out.stderr,
+                b"caf\xe9_budget.txt\n",
+                b"err\xff\n"
+            ));
         } else {
             assert!(report["streams"].is_null());
         }
@@ -164,10 +162,13 @@ fn non_utf8_bytes_survive_tee_in_captured_and_streamed_execution() {
             .unwrap()
             .strip_suffix(']')
             .unwrap();
-        // Pilot decision (2026-11-01): keep the target's non-growth contract.
-        // Small exec views keep the decoding notice and JSON key, without a paid trailer.
+        // Non-UTF-8 captures escape invalid bytes as \xNN: the displayed text is
+        // not the original byte sequence, so exec keeps the visible [tee:<id>] line.
         assert!(view.contains("exact bytes in tee]"));
-        assert!(!view.contains("[tee:"));
+        assert!(
+            view.contains(&format!("[tee:{hash}] lm-resizer tee read {hash}")),
+            "missing tee id in non-UTF-8 view: {view}"
+        );
         let recovered = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
             .env("LM_RESIZER_STATE_DIR", state.path())
             .args(["tee", "read", hash])
@@ -236,4 +237,232 @@ fn find_non_utf8_filename_is_recoverable_without_replacement() {
         .unwrap();
     assert!(recovered.status.success());
     assert_eq!(recovered.stdout, b"./caf\xe9_budget.txt\n");
+}
+
+#[test]
+fn exec_plain_non_utf8_prints_tee_read_command_and_recovers_exact_bytes() {
+    let state = tempfile::tempdir().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
+        .env("LM_RESIZER_STATE_DIR", state.path())
+        .args(["exec", "--", "sh", "-c", "printf '\\000\\377MARQUEUR'"])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.contains("\\xFFMARQUEUR"), "{stdout}");
+    let line = stdout
+        .lines()
+        .find(|row| row.starts_with("[tee:") && row.contains("lm-resizer tee read "))
+        .unwrap_or_else(|| panic!("missing [tee:<id>] recovery line in:\n{stdout}"));
+    let id = line
+        .strip_prefix("[tee:")
+        .and_then(|rest| rest.split_once(']'))
+        .map(|(id, _)| id)
+        .unwrap();
+    let recovered = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
+        .env("LM_RESIZER_STATE_DIR", state.path())
+        .args(["tee", "read", id])
+        .output()
+        .unwrap();
+    assert!(recovered.status.success(), "{recovered:?}");
+    assert_eq!(recovered.stdout, b"\x00\xffMARQUEUR");
+}
+
+#[test]
+fn contract_stream_json_is_strict_and_live_on_stderr() {
+    use std::io::{BufRead, BufReader, Write};
+    use std::process::Stdio;
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    for code in [0, 7] {
+        let state = tempfile::tempdir().unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
+            .env("LM_RESIZER_STATE_DIR", state.path())
+            .args(["exec", "--stream", "--json", "--", "sh", "-c"])
+            .arg(format!(
+                "printf 'ETUDE_STDOUT\\n'; printf 'ETUDE_STDERR\\n' >&2; read reply; exit {code}"
+            ))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stderr = child.stderr.take().unwrap();
+        let (sender, receiver) = mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            let mut all = Vec::new();
+            for line in BufReader::new(stderr).split(b'\n') {
+                let mut line = line.unwrap();
+                line.push(b'\n');
+                let _ = sender.send(line.clone());
+                all.extend_from_slice(&line);
+            }
+            all
+        });
+        let mut live = Vec::new();
+        while live.len() < 2 {
+            match receiver.recv_timeout(Duration::from_secs(3)) {
+                Ok(line) if line.starts_with(b"ETUDE_") => live.push(line),
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        child.stdin.take().unwrap().write_all(b"go\n").unwrap();
+        let out = child.wait_with_output().unwrap();
+        let stderr = reader.join().unwrap();
+        assert_eq!(out.status.code(), Some(code));
+        assert_eq!(
+            live.len(),
+            2,
+            "both child streams must arrive before exit: {stderr:?}"
+        );
+        assert!(live.contains(&b"ETUDE_STDOUT\n".to_vec()));
+        assert!(live.contains(&b"ETUDE_STDERR\n".to_vec()));
+        let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(report["exit_code"], code);
+        assert_eq!(report["streams"]["stdout_bytes"], 13);
+        assert_eq!(report["streams"]["stderr_bytes"], 13);
+    }
+}
+
+#[test]
+fn contract_binary_archive_has_bounded_safe_view_and_exact_recovery() {
+    let state = tempfile::tempdir().unwrap();
+    let original: Vec<u8> = (0..400).flat_map(|_| 0u8..=255).collect();
+    for json in [false, true] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_lm-resizer"));
+        command
+            .env("LM_RESIZER_STATE_DIR", state.path())
+            .arg("exec");
+        if json {
+            command.arg("--json");
+        }
+        let out = command
+            .args([
+                "--",
+                "python3",
+                "-c",
+                "import sys; sys.stdout.buffer.write(bytes(range(256))*400)",
+            ])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        let view = if json {
+            let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+            assert_eq!(report["original_bytes"], 102400);
+            assert_eq!(report["tee_hint"], "[raw: 27783e87963a]");
+            report["output"].as_str().unwrap().to_string()
+        } else {
+            String::from_utf8(out.stdout).unwrap()
+        };
+        assert!(view.len() <= 1024, "view has {} bytes", view.len());
+        assert!(view.contains("102400"), "{view}");
+        assert!(view.contains("[tee:27783e87963a]"), "{view}");
+        assert!(
+            view.chars().all(|c| c == '\n' || !c.is_control()),
+            "{view:?}"
+        );
+    }
+    let recovered = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
+        .env("LM_RESIZER_STATE_DIR", state.path())
+        .args(["tee", "read", "27783e87963a"])
+        .output()
+        .unwrap();
+    assert!(recovered.status.success());
+    assert_eq!(recovered.stdout, original);
+}
+
+#[test]
+fn contract_binary_boundaries_preserve_text_and_unarchived_bytes() {
+    let state = tempfile::tempdir().unwrap();
+    let run = |program: &str, disable_tee: bool| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_lm-resizer"));
+        cmd.env("LM_RESIZER_STATE_DIR", state.path())
+            .args(["exec", "--json"]);
+        if disable_tee {
+            cmd.env("LM_RESIZER_TEE", "0");
+        }
+        let out = cmd.args(["--", "python3", "-c", program]).output().unwrap();
+        assert!(out.status.success(), "{out:?}");
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    for encoding in ["utf-16-le", "utf-16-be"] {
+        let program = format!("import sys; sys.stdout.buffer.write(('\\ufeff' + 'Diagnostic été ok\\n'*100).encode('{encoding}'))");
+        let report = run(&program, false);
+        let view = report["output"].as_str().unwrap();
+        assert!(view.contains("Diagnostic été ok"), "{view}");
+        assert!(!view.contains("binary capture"), "{view}");
+    }
+    let mixed = run(
+        "import sys; sys.stdout.buffer.write(b'A'*1500+b'\\xff'+b' DIAGNOSTIC')",
+        false,
+    );
+    let view = mixed["output"].as_str().unwrap();
+    assert!(view.contains("non-UTF-8 capture") && view.contains("\\xFF DIAGNOSTIC"));
+    assert!(!view.contains("binary capture"));
+
+    let below = run(
+        "import sys; sys.stdout.buffer.write(b'A'*1801+b'\\xff'*199)",
+        false,
+    );
+    assert!(!below["output"].as_str().unwrap().contains("binary capture"));
+    let at = run(
+        "import sys; sys.stdout.buffer.write(b'A'*1800+b'\\xff'*200)",
+        false,
+    );
+    assert!(at["output"].as_str().unwrap().contains("binary capture"));
+    let short = run("import sys; sys.stdout.buffer.write(b'\\0'*511)", false);
+    assert!(!short["output"].as_str().unwrap().contains("binary capture"));
+    let with_nuls = run("import sys; sys.stdout.buffer.write(b'\\0'*512)", false);
+    assert!(with_nuls["output"]
+        .as_str()
+        .unwrap()
+        .contains("binary capture"));
+
+    let unarchived = run(
+        "import sys; sys.stdout.buffer.write(bytes(range(256))*400)",
+        true,
+    );
+    assert!(unarchived["tee_hint"].is_null());
+    let view = unarchived["output"].as_str().unwrap();
+    assert!(!view.contains("[tee:"));
+    let mut expected =
+        String::from("[non-UTF-8 capture: invalid bytes shown as \\xNN; no exact archive]\n");
+    for _ in 0..400 {
+        for byte in 0u8..=255 {
+            if byte < 128 {
+                expected.push(char::from(byte));
+            } else {
+                expected.push_str(&format!("\\x{byte:02X}"));
+            }
+        }
+    }
+    assert_eq!(view, expected);
+}
+
+#[test]
+fn contract_stream_without_archive_never_repeats_raw_output() {
+    for (script, expected) in [
+        ("printf 'STREAM_EXACT\\n'", b"STREAM_EXACT\n".as_slice()),
+        (
+            "printf '\\000\\377MARQUEUR'",
+            b"\x00\xffMARQUEUR".as_slice(),
+        ),
+    ] {
+        let state = tempfile::tempdir().unwrap();
+        let out = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
+            .env("LM_RESIZER_STATE_DIR", state.path())
+            .env("LM_RESIZER_TEE", "0")
+            .args(["exec", "--stream", "--", "sh", "-c", script])
+            .output()
+            .unwrap();
+        assert!(out.status.success());
+        assert_eq!(out.stdout, expected);
+        assert!(
+            out.stderr.is_empty(),
+            "the live output was repeated: {:?}",
+            out.stderr
+        );
+    }
 }

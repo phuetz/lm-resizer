@@ -209,7 +209,7 @@ fn uninstall_all_keeps_a_hand_edited_cursor_hook() {
     assert!(project.join(".cursor/hooks.json").exists());
 }
 
-/// Contre-audit Grok du 9 octobre : un crochet installé par un binaire et désinstallé par une
+/// Régression de désinstallation : un crochet installé par un binaire et désinstallé par une
 /// copie à un autre chemin restait en place (`Removed 0`), avec sa commande vers le premier chemin.
 /// Le fichier est reconnu s'il est identique au contenu généré pour le chemin qu'il contient.
 #[cfg(unix)]
@@ -268,8 +268,8 @@ fn uninstall_from_another_binary_path_removes_the_generated_hooks() {
     assert!(left.is_empty(), "crochets restants : {left:?}");
 }
 
-/// Même contre-audit : installer en portée globale puis désinstaller en portée projet laissait
-/// `~/.mcp.json` et `~/.cursor/mcp.json`. `--scope all` retire les deux portées.
+/// Régression de portée : installer en portée globale puis désinstaller en portée projet laissait
+/// Le registre Claude utilisateur et `~/.cursor/mcp.json`. `--scope all` retire les deux portées.
 #[test]
 fn uninstall_with_scope_all_removes_project_and_global_entries() {
     let home = tempfile::tempdir().unwrap();
@@ -322,11 +322,10 @@ fn uninstall_with_scope_all_removes_project_and_global_entries() {
         left,
         vec![
             ".cursor/mcp.json",
-            ".mcp.json",
             ".vscode/mcp.json",
+            "~/.claude/.claude.json",
             "~/.codex/config.toml",
-            "~/.cursor/mcp.json",
-            "~/.mcp.json"
+            "~/.cursor/mcp.json"
         ]
     );
     assert_eq!(
@@ -334,17 +333,16 @@ fn uninstall_with_scope_all_removes_project_and_global_entries() {
         ""
     );
     for path in [
-        project.join(".mcp.json"),
         project.join(".cursor/mcp.json"),
         project.join(".vscode/mcp.json"),
-        home.join(".mcp.json"),
+        home.join(".claude/.claude.json"),
         home.join(".cursor/mcp.json"),
     ] {
         assert_empty_json_config(&path);
     }
 }
 
-/// Revue DeepSeek du 10 octobre : `uninstall-hooks` annonçait « Removed 0 lm-resizer hook
+/// Régression du bilan : `uninstall-hooks` annonçait « Removed 0 lm-resizer hook
 /// blocks » alors qu'il retirait ensuite les fichiers de crochets natifs. Le bilan compte chaque
 /// sorte de fichier.
 #[test]
@@ -556,9 +554,10 @@ fn cycle_all_project_ne_touche_pas_codex_global() {
         }
         assert_eq!(
             files(project.path()),
-            vec![".cursor/mcp.json", ".mcp.json", ".vscode/mcp.json"]
+            vec![".cursor/mcp.json", ".vscode/mcp.json"]
         );
-        for path in [".mcp.json", ".cursor/mcp.json", ".vscode/mcp.json"] {
+        assert!(!project.path().join(".mcp.json").exists());
+        for path in [".cursor/mcp.json", ".vscode/mcp.json"] {
             assert_empty_json_config(&project.path().join(path));
         }
     }
@@ -625,4 +624,116 @@ fn uninstall_hooks_removes_only_files_created_for_hooks() {
         !project.path().join("CLAUDE.md").exists(),
         "fichier créé non supprimé"
     );
+}
+
+#[test]
+fn uninstall_removes_only_unchanged_mcp_files_created_by_install() {
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let path = project.path().join(".mcp.json");
+    for action in ["install", "install", "uninstall"] {
+        let out = cli(
+            home.path(),
+            project.path(),
+            &[action, "--client", "claude", "--scope", "project"],
+        );
+        assert!(out.status.success(), "{action}: {out:?}");
+    }
+    assert!(!path.exists(), "configuration created by install remains");
+}
+
+#[test]
+fn uninstall_preserves_replaced_mcp_file_even_with_identical_contents() {
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let path = project.path().join(".mcp.json");
+    let out = cli(
+        home.path(),
+        project.path(),
+        &["install", "--client", "claude", "--scope", "project"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let content = std::fs::read(&path).unwrap();
+    std::fs::rename(&path, project.path().join("saved.json")).unwrap();
+    std::fs::write(&path, content).unwrap();
+    let out = cli(
+        home.path(),
+        project.path(),
+        &["uninstall", "--client", "claude", "--scope", "project"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert!(path.exists(), "replacement created by user was removed");
+}
+
+#[test]
+fn uninstall_preserves_user_content_added_after_install() {
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let path = project.path().join(".mcp.json");
+    let out = cli(
+        home.path(),
+        project.path(),
+        &["install", "--client", "claude", "--scope", "project"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let mut config: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    config["user_setting"] = json!(true);
+    std::fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+    let out = cli(
+        home.path(),
+        project.path(),
+        &["uninstall", "--client", "claude", "--scope", "project"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let left: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(left["user_setting"], true);
+}
+
+#[test]
+fn uninstall_preserves_a_file_that_existed_before_install() {
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let path = project.path().join(".mcp.json");
+    std::fs::write(&path, "{}").unwrap();
+    for action in ["install", "uninstall"] {
+        let out = cli(
+            home.path(),
+            project.path(),
+            &[action, "--client", "claude", "--scope", "project"],
+        );
+        assert!(out.status.success(), "{action}: {out:?}");
+    }
+    assert_empty_json_config(&path);
+}
+
+#[test]
+fn reinstall_after_user_edits_does_not_claim_ownership() {
+    let home = tempfile::tempdir().unwrap();
+    let project = tempfile::tempdir().unwrap();
+    let path = project.path().join(".mcp.json");
+    let out = cli(
+        home.path(),
+        project.path(),
+        &["install", "--client", "claude", "--scope", "project"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    let mut config: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    config["user_setting"] = json!(true);
+    std::fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+    let out = cli(
+        home.path(),
+        project.path(),
+        &["install", "--client", "claude", "--scope", "project"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    config = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    config.as_object_mut().unwrap().remove("user_setting");
+    std::fs::write(&path, serde_json::to_vec(&config).unwrap()).unwrap();
+    let out = cli(
+        home.path(),
+        project.path(),
+        &["uninstall", "--client", "claude", "--scope", "project"],
+    );
+    assert!(out.status.success(), "{out:?}");
+    assert_empty_json_config(&path);
 }

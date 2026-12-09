@@ -208,29 +208,50 @@ pub fn summarize_history(content: &str) -> Value {
     };
     let mut by_filter = BTreeMap::<String, HistoryTotals>::new();
     let mut by_command = BTreeMap::<String, HistoryTotals>::new();
+    let mut invalid_lines = 0usize;
     for line in content.lines().filter(|line| !line.trim().is_empty()) {
         let Ok(record) = serde_json::from_str::<Value>(line) else {
+            invalid_lines += 1;
             continue;
         };
         if !record.is_object() {
+            invalid_lines += 1;
             continue;
         }
         totals.add_record(&record);
         let filter = record["filter"].as_str().unwrap_or("unknown").to_string();
-        let command = record["command"]
-            .as_str()
-            .unwrap_or("unknown")
-            .split_whitespace()
-            .take(2)
-            .collect::<Vec<_>>()
-            .join(" ");
+        let command = command_bucket_key(&record);
         by_filter.entry(filter).or_default().add_record(&record);
         by_command.entry(command).or_default().add_record(&record);
     }
     let mut report = serde_json::to_value(totals).expect("history totals");
+    report["exec_history_invalid_lines"] = json!(invalid_lines);
     report["by_filter"] = json!(buckets_json(by_filter));
     report["by_command"] = json!(buckets_json(by_command));
     report
+}
+
+/// Clé de regroupement `by_command` : deux premiers mots de la commande intérieure
+/// après retrait conservateur des enveloppes d'exécution (`nice`, `timeout`, `env`…).
+fn command_bucket_key(record: &Value) -> String {
+    let tokens = record["command_argv"]
+        .as_array()
+        .and_then(|args| args.iter().map(Value::as_str).collect::<Option<Vec<_>>>())
+        .filter(|args| !args.is_empty())
+        .unwrap_or_else(|| {
+            record["command"]
+                .as_str()
+                .unwrap_or("unknown")
+                .split_whitespace()
+                .collect()
+        });
+    let inner = crate::exec_wrappers::unwrap(&tokens).inner();
+    if let Some(subcommand) =
+        crate::command_views::git_subcommand(inner).and_then(|args| args.first())
+    {
+        return format!("{} {subcommand}", inner[0]);
+    }
+    inner.iter().take(2).copied().collect::<Vec<_>>().join(" ")
 }
 
 /// Project filtering never assigns legacy entries without cwd to a project.
@@ -240,10 +261,17 @@ pub fn select_history(
     project: Option<&str>,
     limit: usize,
 ) -> (Value, Vec<Value>, usize) {
+    let mut invalid_lines = 0usize;
     let records: Vec<Value> = content
         .lines()
-        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-        .filter(Value::is_object)
+        .filter(|line| !line.trim().is_empty())
+        .filter_map(|line| match serde_json::from_str::<Value>(line) {
+            Ok(value) if value.is_object() => Some(value),
+            _ => {
+                invalid_lines += 1;
+                None
+            }
+        })
         .collect();
     let unscoped = records
         .iter()
@@ -253,13 +281,16 @@ pub fn select_history(
         .into_iter()
         .filter(|row| project.is_none_or(|path| row["cwd"].as_str() == Some(path)))
         .collect();
-    let summary = summarize_history(
+    let mut summary = summarize_history(
         &selected
             .iter()
             .map(Value::to_string)
             .collect::<Vec<_>>()
             .join("\n"),
     );
+    // A malformed row has no reliable project identity. Keep its file-wide
+    // count even when the valid rows are filtered to one project.
+    summary["exec_history_invalid_lines"] = json!(invalid_lines);
     selected.reverse();
     selected.sort_by_key(|row| std::cmp::Reverse(row["timestamp_unix"].as_u64().unwrap_or(0)));
     selected.truncate(limit);
@@ -388,5 +419,32 @@ mod tests {
         let report = summarize_history(&record.to_string());
         assert_eq!(report["tokens_saved"], 0);
         assert_eq!(report["unmeasured_commands"], 1);
+    }
+
+    #[test]
+    fn by_command_unwraps_execution_wrappers_conservatively() {
+        let rows = [
+            json!({"command":"nice -n 10 python3 -m pytest -q","filter":"lossless:test-output","original_bytes":100,"compressed_bytes":100,"bytes_saved":0}),
+            json!({"command":"env A=1 nice -n 10 timeout 600 cargo test","filter":"lossless:test-output","original_bytes":200,"compressed_bytes":200,"bytes_saved":0}),
+            json!({"command":"env -S npm install","filter":"lossless:generic","original_bytes":50,"compressed_bytes":50,"bytes_saved":0}),
+            json!({"command":"nice -n 10 time cargo build","filter":"lossless:generic","original_bytes":60,"compressed_bytes":60,"bytes_saved":0}),
+        ];
+        let content = rows
+            .iter()
+            .map(Value::to_string)
+            .collect::<Vec<_>>()
+            .join("\n");
+        let summary = summarize_history(&content);
+        let mut names: Vec<&str> = summary["by_command"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["name"].as_str().unwrap())
+            .collect();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            vec!["cargo test", "env -S", "python3 -m", "time cargo"]
+        );
     }
 }

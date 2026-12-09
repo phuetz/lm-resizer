@@ -204,8 +204,7 @@ pub fn compress_tool_call_result(
 
         // Point 3: Store full original in CCR backend and verify write
         let hash = compute_key(text.as_bytes());
-        store.put(&hash, text);
-        if store.get(&hash).is_none() {
+        if store.try_put(&hash, text).is_err() || store.get(&hash).as_deref() != Some(text) {
             continue;
         }
 
@@ -243,7 +242,7 @@ pub fn compress_tool_call_result(
                 tee_hint: None,
                 output: String::new(),
             };
-            let _ = record_exec_history(&exec_report, Duration::ZERO);
+            let _ = record_exec_history(&exec_report, Duration::ZERO, None);
         }
     }
 
@@ -272,6 +271,13 @@ pub fn write_json_value<W: Write>(out: &mut W, val: &Value) -> io::Result<()> {
 pub fn run_mcp_proxy(command: Vec<String>, store_path: Option<PathBuf>) -> Result<()> {
     if command.is_empty() {
         anyhow::bail!("missing command for mcp-proxy");
+    }
+    if command[0].starts_with('-') && command[0] != "--" {
+        eprintln!(
+            "unknown option '{}' for mcp-proxy; options go before `--`, the upstream command goes after it (try --help)",
+            command[0]
+        );
+        std::process::exit(2);
     }
     let (program, args) = command
         .split_first()
@@ -379,6 +385,9 @@ pub fn run_mcp_proxy(command: Vec<String>, store_path: Option<PathBuf>) -> Resul
         }
     }
 
+    if !status.success() {
+        anyhow::bail!("upstream MCP server failed ({status})");
+    }
     Ok(())
 }
 
@@ -1036,7 +1045,7 @@ mod tests {
         let outcome = process_upstream_line(&resp, &pending, &store, &pipeline);
         assert_eq!(outcome, ProcessOutcome::Unmodified);
 
-        // 1051-byte already-compact / uncompressible response (Astra's measurement)
+        // 1051-byte already-compact / uncompressible response (regression fixture)
         let req2 = json!({
             "jsonrpc": "2.0",
             "id": 101,
@@ -1259,7 +1268,7 @@ mod tests {
         assert_eq!(parsed_call["error"]["code"], -32000);
 
         let status = proxy.wait().expect("proxy must exit without hanging");
-        assert!(status.success());
+        assert!(!status.success());
     }
 
     #[test]

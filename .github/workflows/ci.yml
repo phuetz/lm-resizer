@@ -16,8 +16,10 @@ env:
 # release check: 18 min; minimum Rust: 5 min; binary install: under 1 min).
 jobs:
   minimum-rust:
-    # Documented minimums: 1.86 for the core and wasm libraries, 1.91 for the CLI
+    # Documented minimums: 1.89 for the core and wasm libraries, 1.91 for the CLI
     # (workspace `rust-version`). Each compiler checks only what it must support.
+    # The 1.89 floor is forced by the RUSTSEC-2026-0459 fix: rusqlite 0.43 needs
+    # 1.89, libsqlite3-sys 0.40 and encoding_rs 0.8.44 need 1.88.
     name: Rust minimum (${{ matrix.toolchain }}, ${{ matrix.scope }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -25,7 +27,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - toolchain: 1.86.0
+          - toolchain: 1.89.0
             scope: core and wasm
             packages: -p lm-resizer-core -p lm-resizer-wasm
             python: false

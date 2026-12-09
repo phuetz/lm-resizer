@@ -35,7 +35,7 @@ files (raw-output archives, `exec-history.jsonl`, the CCR database). A restricti
 umask can remove owner permissions. Existing directories keep their old
 mode. Existing history files, state logs and CCR files are tightened to 0600 if group or
 other permissions are their only fault; an archive with those permissions is refused
-and keeps its mode. Run `chmod -R go-rwx ~/lm-resizer` (or your `LM_RESIZER_STATE_DIR`)
+and keeps its mode. Run `chmod -R go-rwx` on the `state_directory` printed by `lm-resizer config`
 once for existing directories and archives. The history stores
 command lines as typed and is not redacted: treat it like a shell history file.
 

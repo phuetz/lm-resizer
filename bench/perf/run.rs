@@ -4,8 +4,9 @@ use clap::Parser;
 use serde::Serialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+#[cfg(unix)]
+use std::collections::BTreeSet;
 use std::{
-    collections::BTreeSet,
     fs,
     path::{Path, PathBuf},
     process::{Command, Output},
@@ -21,8 +22,7 @@ const URL: &str = "https://github.com/microsoft/TypeScript.git";
 struct Args {
     #[arg(long)]
     binary: PathBuf,
-    /// Proof emitted by bench/real/build.py (not included in this public export) for this exact
-    /// Cargo artifact.
+    /// Proof emitted by bench/public-checks/build-perf-proof.py for this exact Cargo artifact.
     #[arg(long)]
     build_proof: PathBuf,
     /// Original release binary for full JSON/stdout/stderr parity.

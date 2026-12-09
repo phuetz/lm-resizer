@@ -1,11 +1,18 @@
 [package]
 name = "lm-resizer-wasm"
-version = "0.2.7"
+version = "0.2.8"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+publish = false
 description = "Minimal WASM ABI for lm-resizer JavaScript hosts."
+authors.workspace = true
+homepage = "https://github.com/phuetz/lm-resizer"
+readme = "README.md"
+keywords = ["wasm", "llm", "compression", "context"]
+categories = ["wasm", "text-processing"]
+include = ["LICENSE", "THIRD-PARTY-NOTICES", "src/", "README.md"]
 
 [lib]
 crate-type = ["cdylib"]
@@ -15,4 +22,4 @@ serde_json = { workspace = true }
 # The real compression pipeline. Core is wasm32-compatible: its native-only
 # deps (rusqlite/rayon/tokenizers/ort) are excluded for wasm32 and the
 # orchestrator falls back to a serial path. See lm-resizer-core/Cargo.toml.
-lm-resizer-core = { path = "../lm-resizer-core" }
+lm-resizer-core = { path = "../lm-resizer-core", version = "0.2.8" }

@@ -114,7 +114,7 @@ fn tee_read(state: &Path, id: &str) -> String {
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
 
-/// Revue indépendante B3 : une archive privée de même longueur mais de contenu faux était annoncée
+/// Régression de contenu : une archive privée de même longueur mais de contenu faux était annoncée
 /// comme l'original (`tee read` rendait `XXXXXXXXXXXXXXXX`). Le contenu est comparé, pas la longueur.
 #[test]
 fn a_private_archive_with_the_right_length_but_wrong_bytes_is_rewritten() {
@@ -154,7 +154,7 @@ fn a_hard_link_in_place_of_the_archive_is_refused() {
     assert!(stderr.contains("refusée"), "{stderr}");
 }
 
-/// Contre-audit Grok : une FIFO ou un dossier à la place de l'archive donnaient le message
+/// Régression des fichiers spéciaux : une FIFO ou un dossier à la place de l'archive donnaient le message
 /// générique « état non inscriptible ». Le refus est nommé.
 #[test]
 fn a_fifo_or_a_directory_in_place_of_the_archive_is_refused_by_name() {
@@ -174,5 +174,110 @@ fn a_fifo_or_a_directory_in_place_of_the_archive_is_refused_by_name() {
         let (report, stderr) = exec_echo(&state);
         assert!(report["tee_hint"].is_null(), "{kind}: {report}");
         assert!(stderr.contains("archive tee refusée"), "{kind}: {stderr}");
+    }
+}
+
+#[test]
+fn contract_terraform_without_archive_keeps_complete_diagnostic() {
+    let dir = tempfile::tempdir().unwrap();
+    let terraform = dir.path().join("terraform");
+    let raw = "Error: Missing required argument\n\non modules/demo/main.tf line 12\n\nThe input \"name\" is required.\n";
+    fs::write(
+        &terraform,
+        format!("#!/bin/sh\ncat <<'FIN'\n{raw}FIN\nexit 1\n"),
+    )
+    .unwrap();
+    fs::set_permissions(&terraform, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        dir.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let blocked = dir.path().join("blocked");
+    fs::write(&blocked, "not a directory").unwrap();
+    for blocked_state in [true, false] {
+        for mode in ["plain", "json", "stream", "stream-json"] {
+            let mut cmd = Command::new(env!("CARGO_BIN_EXE_lm-resizer"));
+            cmd.env("PATH", &path)
+                .env(
+                    "LM_RESIZER_STATE_DIR",
+                    if blocked_state { &blocked } else { dir.path() },
+                )
+                .arg("exec");
+            if !blocked_state {
+                cmd.env("LM_RESIZER_TEE", "0");
+            }
+            if mode == "json" || mode == "stream-json" {
+                cmd.arg("--json");
+            }
+            if mode == "stream" || mode == "stream-json" {
+                cmd.arg("--stream");
+            }
+            let out = cmd
+                .args(["--", "terraform", "plan", "-no-color"])
+                .output()
+                .unwrap();
+            assert_eq!(out.status.code(), Some(1));
+            if mode == "stream" {
+                assert_eq!(out.stdout, raw.as_bytes());
+                assert!(!String::from_utf8_lossy(&out.stderr).contains("Missing required argument"));
+                continue;
+            }
+            let view = if mode == "plain" {
+                String::from_utf8(out.stdout).unwrap()
+            } else {
+                let report: Value = serde_json::from_slice(&out.stdout).unwrap();
+                assert!(report["tee_hint"].is_null());
+                report["output"].as_str().unwrap().to_string()
+            };
+            assert!(
+                view.contains(raw),
+                "{mode}, blocked={blocked_state}: {view}"
+            );
+            assert!(
+                view.contains("[FAIL] Command failed (exit code: 1)"),
+                "{view}"
+            );
+            assert!(!view.contains("[tee:"), "{view}");
+        }
+    }
+}
+
+#[test]
+fn contract_terraform_line_limit_is_recoverable() {
+    let dir = tempfile::tempdir().unwrap();
+    let terraform = dir.path().join("terraform");
+    let raw: String = (0..150)
+        .map(|n| format!("Plan: action {n:03} sur une ressource de demonstration\n"))
+        .collect();
+    fs::write(&terraform, format!("#!/bin/sh\ncat <<'FIN'\n{raw}FIN\n")).unwrap();
+    fs::set_permissions(&terraform, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        dir.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let state = dir.path().join("state");
+    for disabled in [false, true] {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_lm-resizer"));
+        cmd.env("PATH", &path)
+            .env("LM_RESIZER_STATE_DIR", &state)
+            .args(["exec", "--", "terraform", "plan", "-no-color"]);
+        if disabled {
+            cmd.env("LM_RESIZER_TEE", "0");
+        }
+        let out = cmd.output().unwrap();
+        assert!(out.status.success());
+        let view = String::from_utf8(out.stdout).unwrap();
+        if disabled {
+            assert_eq!(view, raw);
+        } else if view != raw {
+            let id = view
+                .split("[tee:")
+                .nth(1)
+                .and_then(|s| s.split(']').next())
+                .expect("line limit requires recovery");
+            assert_eq!(tee_read(&state, id), raw);
+        }
     }
 }

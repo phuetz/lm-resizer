@@ -1,0 +1,21 @@
+{
+  "queries": 3,
+  "queries_avoiding_source_file_open": 1,
+  "false_answers": [],
+  "incomplete_answers": [],
+  "details": [
+    {
+      "query": "Windows release build scripts installation install.ps1 local artifact offline",
+      "result": "Script canonique trouvé ; lectures requises par la mission, aucune ouverture évitée"
+    },
+    {
+      "query": "exec raw tee archive UTF16 command stdout stderr exact recovery windows tests",
+      "result": "Contrats ciblés trouvés, ouverture des modules src/exec et tee évitée"
+    },
+    {
+      "query": "tar archive members split newline check binary paths comparison name",
+      "result": "Deux fonctions fautives localisées ; lecture nécessaire pour corriger"
+    }
+  ],
+  "side_effect": "code-explorer analyze . crée .codeexplorer/ non suivi ; index déplacé sous .flotte avant les tests smart"
+}

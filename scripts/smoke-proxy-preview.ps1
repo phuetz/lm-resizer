@@ -1,7 +1,9 @@
 $ErrorActionPreference = "Stop"
 
 $root = Resolve-Path (Join-Path $PSScriptRoot "..")
-$binary = Join-Path $root "target\release\lm-resizer.exe"
+. (Join-Path $PSScriptRoot "cargo-target-dir.ps1")
+$targetDir = Get-CargoTargetDirectory $root
+$binary = Join-Path $targetDir "release/lm-resizer.exe"
 if (-not (Test-Path $binary)) {
   throw "missing release binary: $binary"
 }

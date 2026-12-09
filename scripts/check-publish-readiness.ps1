@@ -60,11 +60,13 @@ foreach ($line in Get-Content $sumsPath) {
   if ($line -notmatch '^([0-9a-f]{64})  (.+)$') { throw "invalid checksum line: $line" }
   $sums[$Matches[2]] = $Matches[1]
 }
+# Native launchers can pass PowerShell 7 module paths to Windows PowerShell.
+Import-Module (Join-Path $PSHOME "Modules\Microsoft.PowerShell.Utility")
 foreach ($artifact in @($evidence.wasm_tarballs) + @($evidence.binary_archives)) {
   if (-not $artifact.Contains($packageJson.version)) { throw "stale artifact version: $artifact" }
   $file = Join-Path $root "dist\$artifact"
   if (-not (Test-Path $file)) { throw "missing release artifact: $artifact" }
-  $hash = (Get-FileHash $file -Algorithm SHA256).Hash.ToLowerInvariant()
+  $hash = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
   if ($sums[$artifact] -ne $hash) { throw "missing or invalid SHA-256 for $artifact" }
 }
 

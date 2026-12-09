@@ -28,7 +28,7 @@ La PR #17 rend `ExecReport` accessible au module proxy ; la PR #18 lui ajoute `f
 
 ## Origine des travaux
 
-Mistral Vibe : intégration locale des PR #15 à #17. Codex : intégration de #18, correction d'interface et vérification de l'ensemble. Grok : exemple A/B et documentation, relus et testés par Codex. Les PR d'origine restent ouvertes ; leur fusion distante n'a pas été effectuée par cette campagne.
+Intégration locale des PR #15 à #18, correction d'interface, exemple A/B et vérification de l'ensemble. Les PR d'origine restent ouvertes ; leur fusion distante n'a pas été effectuée par cette campagne.
 
 ## Reproduire la mesure
 

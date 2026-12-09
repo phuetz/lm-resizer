@@ -1,0 +1,677 @@
+{
+  "decision": "Destination pending; URLs unchanged. References include exact verification patterns and npm identifiers; review before replacing.",
+  "repository": "https://github.com/phuetz/lm-resizer",
+  "urls": [
+    {
+      "url": "git+https://github.com/phuetz/lm-resizer.git",
+      "occurrences": [
+        {
+          "file": "packages/wasm/package.json",
+          "line": 9
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz",
+      "occurrences": [
+        {
+          "file": ".claude-plugin/marketplace.json",
+          "line": 6
+        },
+        {
+          "file": ".claude-plugin/plugin.json",
+          "line": 8
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/code-explorer",
+      "occurrences": [
+        {
+          "file": "docs/PROXY-MCP.md",
+          "line": 5
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer",
+      "occurrences": [
+        {
+          "file": ".claude-plugin/plugin.json",
+          "line": 11
+        },
+        {
+          "file": "Cargo.toml",
+          "line": 15
+        },
+        {
+          "file": "Cargo.toml",
+          "line": 40
+        },
+        {
+          "file": "crates/lm-resizer-core/Cargo.toml",
+          "line": 10
+        },
+        {
+          "file": "crates/lm-resizer-core/README.md",
+          "line": 4
+        },
+        {
+          "file": "crates/lm-resizer-wasm/Cargo.toml",
+          "line": 11
+        },
+        {
+          "file": "crates/lm-resizer-wasm/README.md",
+          "line": 4
+        },
+        {
+          "file": "docs/index.html",
+          "line": 111
+        },
+        {
+          "file": "docs/index.html",
+          "line": 128
+        },
+        {
+          "file": "docs/index.html",
+          "line": 181
+        },
+        {
+          "file": "docs/index.html",
+          "line": 184
+        },
+        {
+          "file": "docs/index.html",
+          "line": 267
+        },
+        {
+          "file": "fixtures/json-real/cargo-metadata.json",
+          "line": 1
+        },
+        {
+          "file": "fixtures/json-real/cargo-metadata.json",
+          "line": 1
+        },
+        {
+          "file": "fixtures/json-real/cargo-metadata.json",
+          "line": 1
+        },
+        {
+          "file": "packages/wasm/README.md",
+          "line": 70
+        },
+        {
+          "file": "packages/wasm/README.md",
+          "line": 78
+        },
+        {
+          "file": "skills/grok/README.md",
+          "line": 3
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer#readme",
+      "occurrences": [
+        {
+          "file": "crates/lm-resizer-core/README.md",
+          "line": 10
+        },
+        {
+          "file": "packages/wasm/README.md",
+          "line": 12
+        },
+        {
+          "file": "packages/wasm/package.json",
+          "line": 33
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer.git",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE.md",
+          "line": 219
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/main/README.md#install-from-source",
+      "occurrences": [
+        {
+          "file": "docs/index.html",
+          "line": 235
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/v0.2.5/CHANGELOG.md",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE-NOTES-0.2.5.md",
+          "line": 13
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/v0.2.5/Cargo.toml",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE-NOTES-0.2.5.md",
+          "line": 13
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/v0.2.5/crates/lm-resizer-core/src/ccr/mod.rs",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE-NOTES-0.2.5.md",
+          "line": 13
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/v0.2.5/docs/TOKEN-STATISTICS.md",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE-NOTES-0.2.5.md",
+          "line": 13
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/v0.2.5/packages/wasm/README.md",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE-NOTES-0.2.5.md",
+          "line": 13
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/v0.2.6/CHANGELOG.md",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE-NOTES-0.2.6.md",
+          "line": 20
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/v0.2.6/bench/real/rejouer.sh",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE-NOTES-0.2.6.md",
+          "line": 20
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/v0.2.6/bench/real/smart-ast-measurements.json",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE-NOTES-0.2.6.md",
+          "line": 20
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/v0.2.6/docs/CLI-REFERENCE.md",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE-NOTES-0.2.6.md",
+          "line": 20
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/v0.2.6/docs/KNOWN-MISSES.md",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE-NOTES-0.2.6.md",
+          "line": 20
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/releases",
+      "occurrences": [
+        {
+          "file": "packages/wasm/README.md",
+          "line": 13
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/releases/download/v$version",
+      "occurrences": [
+        {
+          "file": "install.ps1",
+          "line": 140
+        },
+        {
+          "file": "install.sh",
+          "line": 37
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/releases/tag/v0.2.6",
+      "occurrences": [
+        {
+          "file": "README.fr.md",
+          "line": 17
+        },
+        {
+          "file": "README.md",
+          "line": 17
+        },
+        {
+          "file": "docs/index.html",
+          "line": 235
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/tree/main/packages/wasm",
+      "occurrences": [
+        {
+          "file": "crates/lm-resizer-wasm/README.md",
+          "line": 6
+        }
+      ]
+    },
+    {
+      "url": "https://phuetz.github.io/lm-resizer/",
+      "occurrences": [
+        {
+          "file": ".claude-plugin/plugin.json",
+          "line": 10
+        }
+      ]
+    },
+    {
+      "url": "https://raw.githubusercontent.com/phuetz/lm-resizer/v${version}/${installer}",
+      "occurrences": [
+        {
+          "file": "scripts/check-release-version.cjs",
+          "line": 54
+        }
+      ]
+    },
+    {
+      "url": "https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.8/install.ps1",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE.md",
+          "line": 204
+        },
+        {
+          "file": "docs/WINDOWS.md",
+          "line": 42
+        }
+      ]
+    },
+    {
+      "url": "https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.8/install.sh",
+      "occurrences": [
+        {
+          "file": "docs/RELEASE.md",
+          "line": 196
+        }
+      ]
+    }
+  ],
+  "references": [
+    {
+      "file": ".claude-plugin/marketplace.json",
+      "line": 6,
+      "kind": "destination_reference",
+      "text": "    \"url\": \"https://github.com/phuetz\""
+    },
+    {
+      "file": ".claude-plugin/plugin.json",
+      "line": 8,
+      "kind": "destination_reference",
+      "text": "    \"url\": \"https://github.com/phuetz\""
+    },
+    {
+      "file": ".claude-plugin/plugin.json",
+      "line": 10,
+      "kind": "destination_reference",
+      "text": "  \"homepage\": \"https://phuetz.github.io/lm-resizer/\","
+    },
+    {
+      "file": ".claude-plugin/plugin.json",
+      "line": 11,
+      "kind": "destination_reference",
+      "text": "  \"repository\": \"https://github.com/phuetz/lm-resizer\","
+    },
+    {
+      "file": ".claude/skills/lm-resizer/SKILL.md",
+      "line": 14,
+      "kind": "destination_reference",
+      "text": "The CLI is `lm-resizer` (`cargo build --release` → `target/release/lm-resizer`, or the `@phuetz/lm-resizer` npm package for the WebAssembly module). Check it is reachable with `lm-resizer stats` before relying on it; if it is missing, say so and run the command normally."
+    },
+    {
+      "file": ".codex/skills/lm-resizer/SKILL.md",
+      "line": 12,
+      "kind": "destination_reference",
+      "text": "The CLI is `lm-resizer` (`cargo build --release` → `target/release/lm-resizer`, or the `@phuetz/lm-resizer` npm package for the WebAssembly module). Check it is reachable with `lm-resizer stats` before relying on it; if it is missing, say so and run the command normally."
+    },
+    {
+      "file": ".github/workflows/publish-wasm.yml",
+      "line": 7,
+      "kind": "destination_reference",
+      "text": "        description: \"Type @phuetz/lm-resizer to confirm the package being published\""
+    },
+    {
+      "file": ".github/workflows/publish-wasm.yml",
+      "line": 22,
+      "kind": "destination_reference",
+      "text": "    name: publish @phuetz/lm-resizer"
+    },
+    {
+      "file": ".github/workflows/publish-wasm.yml",
+      "line": 35,
+      "kind": "destination_reference",
+      "text": "          test \"${{ inputs.confirm_package }}\" = \"@phuetz/lm-resizer\""
+    },
+    {
+      "file": "Cargo.toml",
+      "line": 15,
+      "kind": "destination_reference",
+      "text": "repository = \"https://github.com/phuetz/lm-resizer\""
+    },
+    {
+      "file": "Cargo.toml",
+      "line": 40,
+      "kind": "destination_reference",
+      "text": "homepage = \"https://github.com/phuetz/lm-resizer\""
+    },
+    {
+      "file": "README.fr.md",
+      "line": 17,
+      "kind": "destination_reference",
+      "text": "binaire publiée est [v0.2.6](https://github.com/phuetz/lm-resizer/releases/tag/v0.2.6)"
+    },
+    {
+      "file": "README.md",
+      "line": 17,
+      "kind": "destination_reference",
+      "text": "binary release is [v0.2.6](https://github.com/phuetz/lm-resizer/releases/tag/v0.2.6)"
+    },
+    {
+      "file": "crates/lm-resizer-core/Cargo.toml",
+      "line": 10,
+      "kind": "destination_reference",
+      "text": "homepage = \"https://github.com/phuetz/lm-resizer\""
+    },
+    {
+      "file": "crates/lm-resizer-core/README.md",
+      "line": 4,
+      "kind": "destination_reference",
+      "text": "used by [LM Resizer](https://github.com/phuetz/lm-resizer). Requires Rust 1.89."
+    },
+    {
+      "file": "crates/lm-resizer-core/README.md",
+      "line": 10,
+      "kind": "destination_reference",
+      "text": "See the repository's [README](https://github.com/phuetz/lm-resizer#readme) for the"
+    },
+    {
+      "file": "crates/lm-resizer-wasm/Cargo.toml",
+      "line": 11,
+      "kind": "destination_reference",
+      "text": "homepage = \"https://github.com/phuetz/lm-resizer\""
+    },
+    {
+      "file": "crates/lm-resizer-wasm/README.md",
+      "line": 4,
+      "kind": "destination_reference",
+      "text": "[LM Resizer](https://github.com/phuetz/lm-resizer) compression pipeline."
+    },
+    {
+      "file": "crates/lm-resizer-wasm/README.md",
+      "line": 6,
+      "kind": "destination_reference",
+      "text": "[`packages/wasm`](https://github.com/phuetz/lm-resizer/tree/main/packages/wasm)."
+    },
+    {
+      "file": "docs/PROXY-MCP.md",
+      "line": 5,
+      "kind": "destination_reference",
+      "text": "Modern agentic coding workflows connect LLM agents to multiple MCP (Model Context Protocol) servers. For example, servers like [Code Explorer](https://github.com/phuetz/code-explorer) expose dozens of tools whose outputs are fed directly into the agent's context window. Without interception, raw verbose outputs quickly consume substantial portions of the context window."
+    },
+    {
+      "file": "docs/RELEASE-NOTES-0.2.5.md",
+      "line": 13,
+      "kind": "destination_reference",
+      "text": "Sources des chiffres et détails : [CHANGELOG](https://github.com/phuetz/lm-resizer/blob/v0.2.5/CHANGELOG.md), [Rust minimal](https://github.com/phuetz/lm-resizer/blob/v0.2.5/Cargo.toml), [TTL et capacité CCR](https://github.com/phuetz/lm-resizer/blob/v0.2.5/crates/lm-resizer-core/src/ccr/mod.rs), [WASM](https://github.com/phuetz/lm-resizer/blob/v0.2.5/packages/wasm/README.md), [statistiques](https://github.com/phuetz/lm-resizer/blob/v0.2.5/docs/TOKEN-STATISTICS.md)."
+    },
+    {
+      "file": "docs/RELEASE-NOTES-0.2.6.md",
+      "line": 20,
+      "kind": "destination_reference",
+      "text": "Sources des chiffres et détails : [CHANGELOG](https://github.com/phuetz/lm-resizer/blob/v0.2.6/CHANGELOG.md), [référence CLI](https://github.com/phuetz/lm-resizer/blob/v0.2.6/docs/CLI-REFERENCE.md), [mesures `smart --ast`](https://github.com/phuetz/lm-resizer/blob/v0.2.6/bench/real/smart-ast-measurements.json), [limites des vues](https://github.com/phuetz/lm-resizer/blob/v0.2.6/docs/KNOWN-MISSES.md), [rejeu](https://github.com/phuetz/lm-resizer/blob/v0.2.6/bench/real/rejouer.sh)."
+    },
+    {
+      "file": "docs/RELEASE.md",
+      "line": 3,
+      "kind": "destination_reference",
+      "text": "Use this checklist before publishing `@phuetz/lm-resizer` or attaching binary"
+    },
+    {
+      "file": "docs/RELEASE.md",
+      "line": 37,
+      "kind": "destination_reference",
+      "text": "- [ ] Confirm the package name is `@phuetz/lm-resizer`."
+    },
+    {
+      "file": "docs/RELEASE.md",
+      "line": 179,
+      "kind": "destination_reference",
+      "text": "2. Run it manually with `confirm_package=@phuetz/lm-resizer`."
+    },
+    {
+      "file": "docs/RELEASE.md",
+      "line": 196,
+      "kind": "destination_reference",
+      "text": "curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.8/install.sh -o install.sh && sh install.sh"
+    },
+    {
+      "file": "docs/RELEASE.md",
+      "line": 204,
+      "kind": "destination_reference",
+      "text": "irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.8/install.ps1 | iex"
+    },
+    {
+      "file": "docs/RELEASE.md",
+      "line": 219,
+      "kind": "destination_reference",
+      "text": "git clone --branch v0.2.8 https://github.com/phuetz/lm-resizer.git"
+    },
+    {
+      "file": "docs/WINDOWS.md",
+      "line": 42,
+      "kind": "destination_reference",
+      "text": "node -e \"require('https').get('https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.8/install.ps1',{rejectUnauthorized:true},r=>{if(r.statusCode!==200)throw Error('HTTP '+r.statusCode);r.pipe(require('fs').createWriteStream('lm-install-0.2.8.ps1',{flags:'wx'}));}).on('error',e=>{throw e;})\""
+    },
+    {
+      "file": "docs/index.html",
+      "line": 111,
+      "kind": "destination_reference",
+      "text": "      <a href=\"https://github.com/phuetz/lm-resizer\">GitHub</a>"
+    },
+    {
+      "file": "docs/index.html",
+      "line": 128,
+      "kind": "destination_reference",
+      "text": "          <a class=\"btn ghost\" href=\"https://github.com/phuetz/lm-resizer\">View on GitHub</a>"
+    },
+    {
+      "file": "docs/index.html",
+      "line": 181,
+      "kind": "destination_reference",
+      "text": "      <p class=\"lead\">Code Explorer (separate project) and <a href=\"https://github.com/phuetz/lm-resizer\">lm-resizer</a> are designed to work together. Code Explorer gives the agent a queryable map of the repository. lm-resizer protects the agent's working context while commands, tools and model providers produce noise. Together: know the codebase, then keep the execution loop clean.</p>"
+    },
+    {
+      "file": "docs/index.html",
+      "line": 184,
+      "kind": "destination_reference",
+      "text": "        <div class=\"card\"><h3><a href=\"https://github.com/phuetz/lm-resizer\">lm-resizer</a></h3><p>Filters the noisy outputs produced while the agent tests, searches, builds, reviews and calls providers.</p></div>"
+    },
+    {
+      "file": "docs/index.html",
+      "line": 235,
+      "kind": "destination_reference",
+      "text": "      <p><b>Release candidate 0.2.8, unpublished.</b> Signed downloads are unavailable until the maintainer publishes the signing key and release assets. Use an existing checkout and the <a href=\"https://github.com/phuetz/lm-resizer/blob/main/README.md#install-from-source\">source-install prerequisites and platform commands</a>. Prepared release text is in the <a href=\"RELEASE.md#prepared-installation-text-after-publication\">release checklist</a>. The latest published binary release is <a href=\"https://github.com/phuetz/lm-resizer/releases/tag/v0.2.6\">v0.2.6</a> (12 October 2026, SHA-256 checksums without a signature); its installation steps are in that tag's README.</p>"
+    },
+    {
+      "file": "docs/index.html",
+      "line": 267,
+      "kind": "destination_reference",
+      "text": "    Rust-native · MCP-ready · local-first · <a href=\"https://github.com/phuetz/lm-resizer\">github.com/phuetz/lm-resizer</a><br>"
+    },
+    {
+      "file": "fixtures/json-real/cargo-metadata.json",
+      "line": 1,
+      "kind": "destination_reference",
+      "text": "{\"packages\":[{\"name\":\"lm-resizer\",\"version\":\"0.2.6\",\"id\":\"path+file:///work/lm-resizer#lm-resizer@0.2.6\",\"license\":\"Apache-2.0\",\"license_file\":null,\"description\":\"Rust-native context compression layer for LLM agents.\",\"source\":null,\"dependencies\":[{\"name\":\"anyhow\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"axum\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.7\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[\"ws\"],\"target\":null,\"registry\":null},{\"name\":\"base64\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.22\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"clap\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^4\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[\"derive\",\"env\"],\"target\":null,\"registry\":null},{\"name\":\"flate2\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"futures-util\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.3\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"image\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.24.9\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":false,\"features\":[\"png\",\"jpeg\"],\"target\":null,\"registry\":null},{\"name\":\"lm-resizer-core\",\"source\":null,\"req\":\"*\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null,\"path\":\"/work/lm-resizer/crates/lm-resizer-core\"},{\"name\":\"proc-macro2\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[\"span-locations\"],\"target\":null,\"registry\":null},{\"name\":\"rayon\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"regex\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"reqwest\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.12\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":false,\"features\":[\"json\",\"rustls-tls\",\"stream\"],\"target\":null,\"registry\":null},{\"name\":\"ring\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.17\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"rusqlite\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.32\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[\"bundled\"],\"target\":null,\"registry\":null},{\"name\":\"serde\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[\"derive\"],\"target\":null,\"registry\":null},{\"name\":\"serde_json\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[\"preserve_order\",\"arbitrary_precision\",\"raw_value\"],\"target\":null,\"registry\":null},{\"name\":\"sha2\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.10\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"syn\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^2\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[\"full\",\"visit\"],\"target\":null,\"registry\":null},{\"name\":\"tempfile\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^3\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"tokio\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[\"macros\",\"rt-multi-thread\",\"signal\",\"fs\",\"io-std\",\"io-util\"],\"target\":null,\"registry\":null},{\"name\":\"tokio-tungstenite\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.24\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"toml\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.8\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"tree-sitter\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.25\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"tree-sitter-javascript\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.25\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"tree-sitter-python\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.25\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"tree-sitter-typescript\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.23\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"walkdir\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^2\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"proptest\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":\"dev\",\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"tempfile\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^3\",\"kind\":\"dev\",\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"rustix\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[\"fs\",\"process\"],\"target\":\"cfg(unix)\",\"registry\":null}],\"targets\":[{\"kind\":[\"bin\"],\"crate_types\":[\"bin\"],\"name\":\"lm-resizer\",\"src_path\":\"/work/lm-resizer/src/main.rs\",\"edition\":\"2021\",\"doc\":true,\"doctest\":false,\"test\":true},{\"kind\":[\"example\"],\"crate_types\":[\"bin\"],\"name\":\"basic\",\"src_path\":\"/work/lm-resizer/examples/basic.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":false},{\"kind\":[\"example\"],\"crate_types\":[\"bin\"],\"name\":\"compare_provider_usage\",\"src_path\":\"/work/lm-resizer/examples/compare_provider_usage.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":false},{\"kind\":[\"example\"],\"crate_types\":[\"bin\"],\"name\":\"count_text_tokens\",\"src_path\":\"/work/lm-resizer/examples/count_text_tokens.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":false},{\"kind\":[\"example\"],\"crate_types\":[\"bin\"],\"name\":\"parity_bench\",\"src_path\":\"/work/lm-resizer/examples/parity_bench.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":false},{\"kind\":[\"example\"],\"crate_types\":[\"bin\"],\"name\":\"perf\",\"src_path\":\"/work/lm-resizer/bench/perf/run.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":false},{\"kind\":[\"example\"],\"crate_types\":[\"bin\"],\"name\":\"persistent_store\",\"src_path\":\"/work/lm-resizer/examples/persistent_store.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":false},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"api_key_hygiene\",\"src_path\":\"/work/lm-resizer/tests/api_key_hygiene.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"ava_failure_view\",\"src_path\":\"/work/lm-resizer/tests/ava_failure_view.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"broken_pipe\",\"src_path\":\"/work/lm-resizer/tests/broken_pipe.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"check_release_scripts\",\"src_path\":\"/work/lm-resizer/tests/check_release_scripts.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"cli_doc_alignment\",\"src_path\":\"/work/lm-resizer/tests/cli_doc_alignment.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"cli_onboarding\",\"src_path\":\"/work/lm-resizer/tests/cli_onboarding.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"cli_retrieval\",\"src_path\":\"/work/lm-resizer/tests/cli_retrieval.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"cli_stack\",\"src_path\":\"/work/lm-resizer/tests/cli_stack.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"diagnostic_review\",\"src_path\":\"/work/lm-resizer/tests/diagnostic_review.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"exec_fail_open\",\"src_path\":\"/work/lm-resizer/tests/exec_fail_open.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"exec_grep_regression\",\"src_path\":\"/work/lm-resizer/tests/exec_grep_regression.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"exec_launch_status\",\"src_path\":\"/work/lm-resizer/tests/exec_launch_status.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"exec_parent_death\",\"src_path\":\"/work/lm-resizer/tests/exec_parent_death.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"exec_stdin\",\"src_path\":\"/work/lm-resizer/tests/exec_stdin.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"exec_streams\",\"src_path\":\"/work/lm-resizer/tests/exec_streams.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"exec_tail_visible\",\"src_path\":\"/work/lm-resizer/tests/exec_tail_visible.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"exec_terminal\",\"src_path\":\"/work/lm-resizer/tests/exec_terminal.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"force_message\",\"src_path\":\"/work/lm-resizer/tests/force_message.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"git_log_views\",\"src_path\":\"/work/lm-resizer/tests/git_log_views.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"hooks_idempotence\",\"src_path\":\"/work/lm-resizer/tests/hooks_idempotence.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"inspection_commands\",\"src_path\":\"/work/lm-resizer/tests/inspection_commands.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"interruption_contract\",\"src_path\":\"/work/lm-resizer/tests/interruption_contract.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"native_commands\",\"src_path\":\"/work/lm-resizer/tests/native_commands.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"native_contract\",\"src_path\":\"/work/lm-resizer/bench/contracts/native_contract.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"native_surface\",\"src_path\":\"/work/lm-resizer/bench/contracts/native_surface.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"perf_provenance\",\"src_path\":\"/work/lm-resizer/tests/perf_provenance.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"proxy_security\",\"src_path\":\"/work/lm-resizer/tests/proxy_security.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"readme_example\",\"src_path\":\"/work/lm-resizer/tests/readme_example.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"skill_grok_claims\",\"src_path\":\"/work/lm-resizer/tests/skill_grok_claims.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"smart_ast\",\"src_path\":\"/work/lm-resizer/tests/smart_ast.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"smart_contract\",\"src_path\":\"/work/lm-resizer/tests/smart_contract.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"smart_edges\",\"src_path\":\"/work/lm-resizer/tests/smart_edges.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"state_files_nofollow\",\"src_path\":\"/work/lm-resizer/tests/state_files_nofollow.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"state_permissions\",\"src_path\":\"/work/lm-resizer/tests/state_permissions.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"tee_archive_safety\",\"src_path\":\"/work/lm-resizer/tests/tee_archive_safety.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"tee_hint_readable\",\"src_path\":\"/work/lm-resizer/tests/tee_hint_readable.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"test_runner_raw\",\"src_path\":\"/work/lm-resizer/tests/test_runner_raw.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"test_runner_success\",\"src_path\":\"/work/lm-resizer/tests/test_runner_success.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"token_stats\",\"src_path\":\"/work/lm-resizer/tests/token_stats.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"tool_output_exit\",\"src_path\":\"/work/lm-resizer/tests/tool_output_exit.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"uninstall_everything\",\"src_path\":\"/work/lm-resizer/tests/uninstall_everything.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"view_ends_with_newline\",\"src_path\":\"/work/lm-resizer/tests/view_ends_with_newline.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"windows_hooks_contract\",\"src_path\":\"/work/lm-resizer/tests/windows_hooks_contract.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"windows_launch_contract\",\"src_path\":\"/work/lm-resizer/tests/windows_launch_contract.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"windows_quickstart_contract\",\"src_path\":\"/work/lm-resizer/tests/windows_quickstart_contract.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"windows_scripts_contract\",\"src_path\":\"/work/lm-resizer/tests/windows_scripts_contract.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"windows_stream_view_contract\",\"src_path\":\"/work/lm-resizer/tests/windows_stream_view_contract.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"windows_tee_contract\",\"src_path\":\"/work/lm-resizer/tests/windows_tee_contract.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"windows_utf16_contract\",\"src_path\":\"/work/lm-resizer/tests/windows_utf16_contract.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true}],\"features\":{\"default\":[],\"magika\":[\"lm-resizer-core/magika\"]},\"manifest_path\":\"/work/lm-resizer/Cargo.toml\",\"metadata\":null,\"publish\":null,\"authors\":[\"lm-resizer contributors\"],\"categories\":[],\"keywords\":[],\"readme\":\"README.md\",\"repository\":\"https://github.com/phuetz/lm-resizer\",\"homepage\":null,\"documentation\":null,\"edition\":\"2021\",\"links\":null,\"default_run\":null,\"rust_version\":\"1.91\"},{\"name\":\"lm-resizer-core\",\"version\":\"0.2.6\",\"id\":\"path+file:///work/lm-resizer/crates/lm-resizer-core#0.2.6\",\"license\":\"Apache-2.0\",\"license_file\":null,\"description\":\"Core lm-resizer compression transforms and CCR storage.\",\"source\":null,\"dependencies\":[{\"name\":\"aho-corasick\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"blake3\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"bytes\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"dashmap\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^6\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"flate2\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"http\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"md-5\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.10\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"redis\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.27\",\"kind\":null,\"rename\":null,\"optional\":true,\"uses_default_features\":false,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"regex\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"serde\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[\"derive\"],\"target\":null,\"registry\":null},{\"name\":\"serde_json\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[\"preserve_order\",\"arbitrary_precision\",\"raw_value\"],\"target\":null,\"registry\":null},{\"name\":\"sha2\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.10\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"thiserror\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"toml\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.8\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"tracing\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"unidiff\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.4\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"criterion\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.5\",\"kind\":\"dev\",\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[\"html_reports\"],\"target\":null,\"registry\":null},{\"name\":\"proptest\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":\"dev\",\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"tempfile\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^3\",\"kind\":\"dev\",\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"tiktoken-rs\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"=0.11.0\",\"kind\":\"build\",\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"fancy-regex\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.17\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":\"cfg(not(target_arch = \\\"wasm32\\\"))\",\"registry\":null},{\"name\":\"hf-hub\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.4\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":false,\"features\":[\"ureq\",\"rustls-tls\"],\"target\":\"cfg(not(target_arch = \\\"wasm32\\\"))\",\"registry\":null},{\"name\":\"magika\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1.1.0\",\"kind\":null,\"rename\":null,\"optional\":true,\"uses_default_features\":true,\"features\":[],\"target\":\"cfg(not(target_arch = \\\"wasm32\\\"))\",\"registry\":null},{\"name\":\"ort\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"=2.0.0-rc.12\",\"kind\":null,\"rename\":null,\"optional\":true,\"uses_default_features\":true,\"features\":[],\"target\":\"cfg(not(target_arch = \\\"wasm32\\\"))\",\"registry\":null},{\"name\":\"rayon\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":\"cfg(not(target_arch = \\\"wasm32\\\"))\",\"registry\":null},{\"name\":\"rusqlite\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.32\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[\"bundled\"],\"target\":\"cfg(not(target_arch = \\\"wasm32\\\"))\",\"registry\":null},{\"name\":\"rustc-hash\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":\"cfg(not(target_arch = \\\"wasm32\\\"))\",\"registry\":null},{\"name\":\"tiktoken-rs\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"=0.11.0\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":\"cfg(not(target_arch = \\\"wasm32\\\"))\",\"registry\":null},{\"name\":\"tokenizers\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.22\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":\"cfg(not(target_arch = \\\"wasm32\\\"))\",\"registry\":null}],\"targets\":[{\"kind\":[\"rlib\",\"cdylib\",\"staticlib\"],\"crate_types\":[\"rlib\",\"cdylib\",\"staticlib\"],\"name\":\"lm_resizer_core\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-core/src/lib.rs\",\"edition\":\"2021\",\"doc\":true,\"doctest\":true,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"adversaire_accolades\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-core/tests/adversaire_accolades.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"auth_mode\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-core/tests/auth_mode.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"cache_control\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-core/tests/cache_control.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"ccr_backends\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-core/tests/ccr_backends.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"ccr_roundtrip\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-core/tests/ccr_roundtrip.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"corpus_fige\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-core/tests/corpus_fige.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"live_zone_ccr\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-core/tests/live_zone_ccr.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"live_zone_dispatch\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-core/tests/live_zone_dispatch.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"live_zone_thresholds\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-core/tests/live_zone_thresholds.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"live_zone_token_validation\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-core/tests/live_zone_token_validation.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"proptest_invariants\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-core/tests/proptest_invariants.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"recommendations_loader\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-core/tests/recommendations_loader.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"retention\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-core/tests/retention.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"source_syntax_compression\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-core/tests/source_syntax_compression.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"test\"],\"crate_types\":[\"bin\"],\"name\":\"tokenizer_proptest\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-core/tests/tokenizer_proptest.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":true},{\"kind\":[\"bench\"],\"crate_types\":[\"bin\"],\"name\":\"auth_mode\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-core/benches/auth_mode.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":false},{\"kind\":[\"bench\"],\"crate_types\":[\"bin\"],\"name\":\"ccr_store\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-core/benches/ccr_store.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":false},{\"kind\":[\"bench\"],\"crate_types\":[\"bin\"],\"name\":\"tokenizer\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-core/benches/tokenizer.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":false},{\"kind\":[\"custom-build\"],\"crate_types\":[\"bin\"],\"name\":\"build-script-build\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-core/build.rs\",\"edition\":\"2021\",\"doc\":false,\"doctest\":false,\"test\":false}],\"features\":{\"default\":[],\"magika\":[\"dep:magika\",\"dep:ort\",\"ort/download-binaries\"],\"redis\":[\"dep:redis\"]},\"manifest_path\":\"/work/lm-resizer/crates/lm-resizer-core/Cargo.toml\",\"metadata\":null,\"publish\":null,\"authors\":[],\"categories\":[],\"keywords\":[],\"readme\":null,\"repository\":\"https://github.com/phuetz/lm-resizer\",\"homepage\":null,\"documentation\":null,\"edition\":\"2021\",\"links\":null,\"default_run\":null,\"rust_version\":\"1.86\"},{\"name\":\"lm-resizer-banc\",\"version\":\"0.1.0\",\"id\":\"path+file:///work/lm-resizer/bench#lm-resizer-banc@0.1.0\",\"license\":\"Apache-2.0\",\"license_file\":null,\"description\":null,\"source\":null,\"dependencies\":[{\"name\":\"anyhow\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"regex\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"serde\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[\"derive\"],\"target\":null,\"registry\":null},{\"name\":\"serde_json\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[\"preserve_order\",\"arbitrary_precision\",\"raw_value\"],\"target\":null,\"registry\":null},{\"name\":\"sha2\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.10\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null},{\"name\":\"tiktoken-rs\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^0.11\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null}],\"targets\":[{\"kind\":[\"bin\"],\"crate_types\":[\"bin\"],\"name\":\"lm-resizer-banc\",\"src_path\":\"/work/lm-resizer/bench/src/main.rs\",\"edition\":\"2021\",\"doc\":true,\"doctest\":false,\"test\":true}],\"features\":{},\"manifest_path\":\"/work/lm-resizer/bench/Cargo.toml\",\"metadata\":null,\"publish\":[],\"authors\":[],\"categories\":[],\"keywords\":[],\"readme\":\"README.md\",\"repository\":null,\"homepage\":null,\"documentation\":null,\"edition\":\"2021\",\"links\":null,\"default_run\":null,\"rust_version\":\"1.86\"},{\"name\":\"lm-resizer-wasm\",\"version\":\"0.2.6\",\"id\":\"path+file:///work/lm-resizer/crates/lm-resizer-wasm#0.2.6\",\"license\":\"Apache-2.0\",\"license_file\":null,\"description\":\"Minimal WASM ABI for lm-resizer JavaScript hosts.\",\"source\":null,\"dependencies\":[{\"name\":\"lm-resizer-core\",\"source\":null,\"req\":\"*\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[],\"target\":null,\"registry\":null,\"path\":\"/work/lm-resizer/crates/lm-resizer-core\"},{\"name\":\"serde_json\",\"source\":\"registry+https://github.com/rust-lang/crates.io-index\",\"req\":\"^1\",\"kind\":null,\"rename\":null,\"optional\":false,\"uses_default_features\":true,\"features\":[\"preserve_order\",\"arbitrary_precision\",\"raw_value\"],\"target\":null,\"registry\":null}],\"targets\":[{\"kind\":[\"cdylib\"],\"crate_types\":[\"cdylib\"],\"name\":\"lm_resizer_wasm\",\"src_path\":\"/work/lm-resizer/crates/lm-resizer-wasm/src/lib.rs\",\"edition\":\"2021\",\"doc\":true,\"doctest\":false,\"test\":true}],\"features\":{},\"manifest_path\":\"/work/lm-resizer/crates/lm-resizer-wasm/Cargo.toml\",\"metadata\":null,\"publish\":null,\"authors\":[],\"categories\":[],\"keywords\":[],\"readme\":null,\"repository\":\"https://github.com/phuetz/lm-resizer\",\"homepage\":null,\"documentation\":null,\"edition\":\"2021\",\"links\":null,\"default_run\":null,\"rust_version\":\"1.86\"}],\"workspace_members\":[\"path+file:///work/lm-resizer#lm-resizer@0.2.6\",\"path+file:///work/lm-resizer/crates/lm-resizer-core#0.2.6\",\"path+file:///work/lm-resizer/bench#lm-resizer-banc@0.1.0\",\"path+file:///work/lm-resizer/crates/lm-resizer-wasm#0.2.6\"],\"workspace_default_members\":[\"path+file:///work/lm-resizer#lm-resizer@0.2.6\"],\"resolve\":null,\"target_directory\":\"/work/lm-resizer/target\",\"build_directory\":\"/work/lm-resizer/target\",\"version\":1,\"workspace_root\":\"/work/lm-resizer\",\"metadata\":null}"
+    },
+    {
+      "file": "install.ps1",
+      "line": 140,
+      "kind": "destination_reference",
+      "text": "  \"https://github.com/phuetz/lm-resizer/releases/download/v$version\""
+    },
+    {
+      "file": "install.sh",
+      "line": 37,
+      "kind": "destination_reference",
+      "text": "base=\"${LM_RESIZER_RELEASE_BASE_URL:-https://github.com/phuetz/lm-resizer/releases/download/v$version}\""
+    },
+    {
+      "file": "packages/wasm/README.md",
+      "line": 1,
+      "kind": "destination_reference",
+      "text": "# @phuetz/lm-resizer"
+    },
+    {
+      "file": "packages/wasm/README.md",
+      "line": 12,
+      "kind": "destination_reference",
+      "text": "[lm-resizer repository](https://github.com/phuetz/lm-resizer#readme) and its"
+    },
+    {
+      "file": "packages/wasm/README.md",
+      "line": 13,
+      "kind": "destination_reference",
+      "text": "[releases](https://github.com/phuetz/lm-resizer/releases)."
+    },
+    {
+      "file": "packages/wasm/README.md",
+      "line": 18,
+      "kind": "destination_reference",
+      "text": "npm install @phuetz/lm-resizer"
+    },
+    {
+      "file": "packages/wasm/README.md",
+      "line": 26,
+      "kind": "destination_reference",
+      "text": "import { initLmResizerWasmFromPackage } from \"@phuetz/lm-resizer\";"
+    },
+    {
+      "file": "packages/wasm/README.md",
+      "line": 41,
+      "kind": "destination_reference",
+      "text": "import { initLmResizerWasm } from \"@phuetz/lm-resizer\";"
+    },
+    {
+      "file": "packages/wasm/README.md",
+      "line": 70,
+      "kind": "destination_reference",
+      "text": "git clone https://github.com/phuetz/lm-resizer && cd lm-resizer"
+    },
+    {
+      "file": "packages/wasm/README.md",
+      "line": 78,
+      "kind": "destination_reference",
+      "text": "Apache-2.0. Source: https://github.com/phuetz/lm-resizer"
+    },
+    {
+      "file": "packages/wasm/package.json",
+      "line": 2,
+      "kind": "destination_reference",
+      "text": "  \"name\": \"@phuetz/lm-resizer\","
+    },
+    {
+      "file": "packages/wasm/package.json",
+      "line": 9,
+      "kind": "destination_reference",
+      "text": "    \"url\": \"git+https://github.com/phuetz/lm-resizer.git\","
+    },
+    {
+      "file": "packages/wasm/package.json",
+      "line": 33,
+      "kind": "destination_reference",
+      "text": "  \"homepage\": \"https://github.com/phuetz/lm-resizer#readme\","
+    },
+    {
+      "file": "scripts/check-publish-readiness.ps1",
+      "line": 13,
+      "kind": "destination_reference",
+      "text": "if ($packageJson.name -ne \"@phuetz/lm-resizer\") {"
+    },
+    {
+      "file": "scripts/check-publish-readiness.sh",
+      "line": 18,
+      "kind": "destination_reference",
+      "text": "[ \"$name\" = \"@phuetz/lm-resizer\" ] || { printf >&2 '%s\\n' \"unexpected npm package name: $name\"; exit 1; }"
+    },
+    {
+      "file": "scripts/check-readme-install.sh",
+      "line": 23,
+      "kind": "verification_pattern",
+      "text": "        if grep -Eq 'https://raw[.]githubusercontent[.]com/phuetz/lm-resizer/v[^ /]+/install[.](sh|ps1)' \"$file\"; then"
+    },
+    {
+      "file": "scripts/check-release-version.cjs",
+      "line": 54,
+      "kind": "destination_reference",
+      "text": "    const pinnedUrl = `https://raw.githubusercontent.com/phuetz/lm-resizer/v${version}/${installer}`;"
+    },
+    {
+      "file": "scripts/check-skills-sync.sh",
+      "line": 3,
+      "kind": "destination_reference",
+      "text": "#   skills/lm-resizer          -> Claude Code plugin (+ `npx skills add phuetz/lm-resizer`)"
+    },
+    {
+      "file": "scripts/test-source-install-docs.cjs",
+      "line": 9,
+      "kind": "verification_pattern",
+      "text": "const clonePattern = new RegExp(`git clone --branch v${versionPattern} https://github\\\\.com/phuetz/lm-resizer\\\\.git`);"
+    },
+    {
+      "file": "scripts/test-source-install-docs.cjs",
+      "line": 85,
+      "kind": "verification_pattern",
+      "text": "  for (const m of doc.matchAll(/phuetz\\/lm-resizer\\/v([0-9.]+)\\//g)) {"
+    },
+    {
+      "file": "skills/grok/README.md",
+      "line": 3,
+      "kind": "destination_reference",
+      "text": "https://github.com/phuetz/lm-resizer"
+    },
+    {
+      "file": "skills/lm-resizer/SKILL.md",
+      "line": 14,
+      "kind": "destination_reference",
+      "text": "The CLI is `lm-resizer` (`cargo build --release` → `target/release/lm-resizer`, or the `@phuetz/lm-resizer` npm package for the WebAssembly module). Check it is reachable with `lm-resizer stats` before relying on it; if it is missing, say so and run the command normally."
+    }
+  ]
+}

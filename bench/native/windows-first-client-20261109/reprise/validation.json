@@ -1,0 +1,1067 @@
+{
+  "tested_head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+  "note": "Mesures sur la tête corrigée avant ce commit de preuves. Chemins de checkout anonymisés seulement ; le rapport de reprise vérifie ensuite le HEAD final. Aucun fichier Python supplémentaire ni dépendance runtime.",
+  "checks": [
+    {
+      "name": "binary-paths",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "node",
+        "scripts/check-binary-paths.cjs",
+        "target/release/lm-resizer.exe"
+      ],
+      "exit": 0,
+      "seconds": 0.24,
+      "original_bytes": 37,
+      "displayed_bytes": 37,
+      "tee": "7e72d2c51dbc",
+      "raw_sha256": "7e72d2c51dbcbb1cc0d8f94fd0371900789ee8ea70ac1c54b4b54a8a96d24575",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "build-release",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "node",
+        "scripts/build-release-artifact.cjs",
+        "native"
+      ],
+      "exit": 0,
+      "seconds": 62.95,
+      "original_bytes": 7005,
+      "displayed_bytes": 7005,
+      "tee": "a9c581e26497",
+      "raw_sha256": "a9c581e264978a6d83ddacb20a0865ff7c692d82954e7a48571b308e1d69ce0d",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "captures-staged",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "python",
+        "bench/public-checks/check_public_captures.py"
+      ],
+      "exit": 0,
+      "seconds": 5.53,
+      "original_bytes": 84,
+      "displayed_bytes": 84,
+      "tee": "fc5a998af2bc",
+      "raw_sha256": "fc5a998af2bcff759b1d77b099824943291715b6785797d4655c440a27c04190",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "check-readme-parity",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "node",
+        "scripts/check-readme-parity.cjs"
+      ],
+      "exit": 0,
+      "seconds": 0.19,
+      "original_bytes": 86,
+      "displayed_bytes": 86,
+      "tee": "57d423f04bb4",
+      "raw_sha256": "57d423f04bb4e43566c90cab0b27ae3794c7c329d5b2b831b0bd34d023f73d5b",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "check-release-version",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "node",
+        "scripts/check-release-version.cjs"
+      ],
+      "exit": 0,
+      "seconds": 0.33,
+      "original_bytes": 32,
+      "displayed_bytes": 32,
+      "tee": "aaee7ac56758",
+      "raw_sha256": "aaee7ac56758288e0161b8f20cbeb562234ebf81ae78f4aab4ee63a0378d2bce",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "check_public_captures",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "python",
+        "bench/public-checks/check_public_captures.py"
+      ],
+      "exit": 0,
+      "seconds": 8.52,
+      "original_bytes": 84,
+      "displayed_bytes": 84,
+      "tee": "fc5a998af2bc",
+      "raw_sha256": "fc5a998af2bcff759b1d77b099824943291715b6785797d4655c440a27c04190",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "cli-reference",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "C:\\Program Files\\Git\\bin\\bash.exe",
+        "--noprofile",
+        "--norc",
+        "scripts/check-cli-reference.sh",
+        "target/release/lm-resizer.exe"
+      ],
+      "exit": 0,
+      "seconds": 32.47,
+      "original_bytes": 63,
+      "displayed_bytes": 63,
+      "tee": "ebd601823a4d",
+      "raw_sha256": "ebd601823a4de74b1f973570e17cea2af0681c741a3b6c9c07d6143f4838cf03",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "clippy",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "cargo",
+        "clippy",
+        "--workspace",
+        "--all-targets",
+        "--release",
+        "--locked",
+        "--offline",
+        "--",
+        "-D",
+        "warnings"
+      ],
+      "exit": 0,
+      "seconds": 22.75,
+      "original_bytes": 7371,
+      "displayed_bytes": 7371,
+      "tee": "67c7d62e7ed5",
+      "raw_sha256": "67c7d62e7ed5beb5f94ae8ba5ff5aab5817efb36a6533a6212fb59bfa053a9f3",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "demo",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "python",
+        "scripts/demo.py",
+        "target/release/lm-resizer.exe"
+      ],
+      "exit": 0,
+      "seconds": 0.33,
+      "original_bytes": 337,
+      "displayed_bytes": 283,
+      "tee": "59468132d487",
+      "raw_sha256": "59468132d48773892069a2798f474397c2443c9a0f09ae721a5e75bba3058e7f",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "doc-links-export",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "python",
+        "_qa/reprise-public/scripts/check-doc-links.py"
+      ],
+      "exit": 0,
+      "seconds": 0.65,
+      "original_bytes": 37,
+      "displayed_bytes": 37,
+      "tee": "70088991507a",
+      "raw_sha256": "70088991507a1523a5d25bbc7e6696423fb40af283d12ae4728ddf48f9a17d97",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "examples",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "cargo",
+        "check",
+        "--release",
+        "--examples",
+        "--locked",
+        "--offline"
+      ],
+      "exit": 0,
+      "seconds": 8.79,
+      "original_bytes": 979,
+      "displayed_bytes": 979,
+      "tee": "eb6b20d887b5",
+      "raw_sha256": "eb6b20d887b50caf1cae9413f092aadfbc7c4feac8f9d046d46cd5049d69bcf6",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "first-client",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "pwsh",
+        "-NoProfile",
+        "-NonInteractive",
+        "-File",
+        ".flotte/reprise/client.ps1",
+        "-Mode",
+        "parcours"
+      ],
+      "exit": 0,
+      "seconds": 9.27,
+      "original_bytes": 5033,
+      "displayed_bytes": 5033,
+      "tee": "7df94310395e",
+      "raw_sha256": "7df94310395ece5453e348edea42dd6bbbae2d95f4eacc430a2d0cd76619ca4c",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "fmt",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "cargo",
+        "fmt",
+        "--all",
+        "--check"
+      ],
+      "exit": 0,
+      "seconds": 1.25,
+      "original_bytes": 0,
+      "displayed_bytes": 0,
+      "tee": "e3b0c44298fc",
+      "raw_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "guard-green",
+      "head": "bcf97758742afc1b7b906bef9c9c8b6c01a4b8cb",
+      "command": [
+        "cargo",
+        "test",
+        "--release",
+        "--locked",
+        "--offline",
+        "--bin",
+        "lm-resizer",
+        "tests::repository_has_no_python_runtime_surface",
+        "--",
+        "--exact"
+      ],
+      "exit": 0,
+      "seconds": 1.08,
+      "original_bytes": 335,
+      "displayed_bytes": 335,
+      "tee": "10b9438eaa10",
+      "raw_sha256": "10b9438eaa104205f845b4017d4dd4dee09f9a21287c2be49ed6c8484d3697e2",
+      "rust_summaries": 1,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "guard-rejects-unlisted",
+      "head": "bcf97758742afc1b7b906bef9c9c8b6c01a4b8cb",
+      "command": [
+        "cargo",
+        "test",
+        "--release",
+        "--locked",
+        "--offline",
+        "--bin",
+        "lm-resizer",
+        "tests::repository_has_no_python_runtime_surface",
+        "--",
+        "--exact"
+      ],
+      "exit": 101,
+      "seconds": 1.17,
+      "original_bytes": 849,
+      "displayed_bytes": 849,
+      "tee": "4c9125486f15",
+      "raw_sha256": "4c9125486f15d4b740befef42245a68774c7ac8df8fa484ab9cab457d7d65970",
+      "rust_summaries": 1,
+      "passed": 0,
+      "failed": 1,
+      "ignored": 0
+    },
+    {
+      "name": "installer-unsigned",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "pwsh",
+        "-NoProfile",
+        "-NonInteractive",
+        "-File",
+        "install.ps1"
+      ],
+      "exit": 1,
+      "seconds": 0.56,
+      "original_bytes": 481,
+      "displayed_bytes": 481,
+      "tee": "f800914f233b",
+      "raw_sha256": "f800914f233bde81c9a484b7d6e7b9004c311f765c0bcf210bbb8f075f1639f3",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "integration",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "pwsh",
+        "-NoProfile",
+        "-NonInteractive",
+        "-File",
+        ".flotte/reprise/client.ps1",
+        "-Mode",
+        "integration"
+      ],
+      "exit": 0,
+      "seconds": 3.25,
+      "original_bytes": 48,
+      "displayed_bytes": 48,
+      "tee": "ffe7de28f664",
+      "raw_sha256": "ffe7de28f664740d417deaeb59281d3f44647dd5b1c5be339386f9d7c0156e0c",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "native-surface",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "python",
+        "bench/public-checks/check_native_surface.py",
+        "target/release/lm-resizer.exe"
+      ],
+      "exit": 0,
+      "seconds": 2.9,
+      "original_bytes": 1227,
+      "displayed_bytes": 833,
+      "tee": "e9e6feca3e91",
+      "raw_sha256": "e9e6feca3e91b0f72f8393b7849094b786b681575697bcb31e1b586fc10c9017",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "public-tree-export",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "python",
+        "scripts/check-public-tree.py",
+        "_qa/reprise-public"
+      ],
+      "exit": 0,
+      "seconds": 22.95,
+      "original_bytes": 141,
+      "displayed_bytes": 102,
+      "tee": "1957fdadf80b",
+      "raw_sha256": "1957fdadf80b0522efb68d785ef3f2e8f2f37197fc34cc9da001cc4c10fdb559",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "python-unit",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "python",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "bench/public-checks",
+        "-p",
+        "test*.py",
+        "-v"
+      ],
+      "exit": 1,
+      "seconds": 0.56,
+      "original_bytes": 4773,
+      "displayed_bytes": 4773,
+      "tee": "63eea85baf07",
+      "raw_sha256": "63eea85baf07b666e50184e08380d86d683a2481b1b352be7057d25d2598a997",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "readme-install",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "C:\\Program Files\\Git\\bin\\bash.exe",
+        "--noprofile",
+        "--norc",
+        "scripts/check-readme-install.sh"
+      ],
+      "exit": 0,
+      "seconds": 0.64,
+      "original_bytes": 66,
+      "displayed_bytes": 66,
+      "tee": "b9753e916b27",
+      "raw_sha256": "b9753e916b27179b4464f0c35bc61d2ad13169230658508fe10b143c53352415",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "rg-invalid",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "pwsh",
+        "-NoProfile",
+        "-NonInteractive",
+        "-File",
+        ".flotte/reprise/probe-env.ps1",
+        "-Mode",
+        "invalid"
+      ],
+      "exit": 0,
+      "seconds": 2.13,
+      "original_bytes": 111,
+      "displayed_bytes": 111,
+      "tee": "5c6137bd8ec4",
+      "raw_sha256": "5c6137bd8ec45c9d4d5bd772ad8b03b65cee2332eb55a81e4457326d01ba8f14",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "rg-missing",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "pwsh",
+        "-NoProfile",
+        "-NonInteractive",
+        "-File",
+        ".flotte/reprise/probe-env.ps1",
+        "-Mode",
+        "missing"
+      ],
+      "exit": 0,
+      "seconds": 1.86,
+      "original_bytes": 133,
+      "displayed_bytes": 133,
+      "tee": "4b82c2d3eba9",
+      "raw_sha256": "4b82c2d3eba9db17dc95f7f05c780cf05c9c36279e6ec57b45eaef184c2ecf3f",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "rg-path",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "pwsh",
+        "-NoProfile",
+        "-NonInteractive",
+        "-File",
+        ".flotte/reprise/probe-env.ps1",
+        "-Mode",
+        "path"
+      ],
+      "exit": 0,
+      "seconds": 3.01,
+      "original_bytes": 389,
+      "displayed_bytes": 389,
+      "tee": "90da2d3a6429",
+      "raw_sha256": "90da2d3a6429aed8a1ed79fc690073db305c393897479e2cbeb2d6b6184e4265",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "rg-provided",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "pwsh",
+        "-NoProfile",
+        "-NonInteractive",
+        "-File",
+        ".flotte/reprise/probe-env.ps1",
+        "-Mode",
+        "provided"
+      ],
+      "exit": 0,
+      "seconds": 3.81,
+      "original_bytes": 393,
+      "displayed_bytes": 393,
+      "tee": "545436f3a674",
+      "raw_sha256": "545436f3a674f2c26b2ab19fefdec696517f68e66bf2b0b10f62b3fd86ee6e8c",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "search-clean",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "pwsh",
+        "-NoProfile",
+        "-NonInteractive",
+        "-File",
+        ".flotte/reprise/search-clean.ps1"
+      ],
+      "exit": 0,
+      "seconds": 58.51,
+      "original_bytes": 741,
+      "displayed_bytes": 741,
+      "tee": "3a0c4de8f68c",
+      "raw_sha256": "3a0c4de8f68c10b86b42d00c735c2bc731760fea100952836c11de05491d7e21",
+      "rust_summaries": 1,
+      "passed": 1,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "skills-sync",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "C:\\Program Files\\Git\\bin\\bash.exe",
+        "--noprofile",
+        "--norc",
+        "scripts/check-skills-sync.sh"
+      ],
+      "exit": 0,
+      "seconds": 0.29,
+      "original_bytes": 15,
+      "displayed_bytes": 15,
+      "tee": "8659654fbed4",
+      "raw_sha256": "8659654fbed4d5916cb5972eb0d740230917e119267c978e97ff27de00b06ceb",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "test-binary-path-scan",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "node",
+        "scripts/test-binary-path-scan.cjs"
+      ],
+      "exit": 0,
+      "seconds": 0.45,
+      "original_bytes": 78,
+      "displayed_bytes": 78,
+      "tee": "84184d6194cd",
+      "raw_sha256": "84184d6194cdc8e7beb666e949b9b347c4ce3c5f71d9aa208acde3865c3fca52",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "test-comparison-name",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "node",
+        "bench/public-checks/test-comparison-name.cjs"
+      ],
+      "exit": 0,
+      "seconds": 1.18,
+      "original_bytes": 104,
+      "displayed_bytes": 104,
+      "tee": "6865dc9eb8ac",
+      "raw_sha256": "6865dc9eb8acf204024088599ede7d5e6dfd28200ce01d17f4822b7a2c417ce0",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "test-install-fallback",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "node",
+        "scripts/test-install-fallback.cjs"
+      ],
+      "exit": 0,
+      "seconds": 0.19,
+      "original_bytes": 102,
+      "displayed_bytes": 102,
+      "tee": "0bc10731d0f4",
+      "raw_sha256": "0bc10731d0f461f16065e4fcd7acfea3c5a448fa9267baf4d67379191be3558f",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "test-release-paths",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "node",
+        "scripts/test-release-paths.cjs"
+      ],
+      "exit": 0,
+      "seconds": 0.18,
+      "original_bytes": 117,
+      "displayed_bytes": 117,
+      "tee": "66e72707a54c",
+      "raw_sha256": "66e72707a54c697e453069c1c006652bdcbc5cfc2f0ae62fc71981330b174555",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "test-source-install-docs",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "node",
+        "scripts/test-source-install-docs.cjs"
+      ],
+      "exit": 0,
+      "seconds": 0.18,
+      "original_bytes": 97,
+      "displayed_bytes": 97,
+      "tee": "6900e9ba5090",
+      "raw_sha256": "6900e9ba50906ea3464023852a8c56bed268e669c38303c57d10c1bbf9d0f255",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "windows-contract",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "python",
+        "bench/public-checks/check_windows_contract.py",
+        "--binary",
+        "target/release/lm-resizer.exe",
+        "--output",
+        ".flotte/reprise/windows-contract-cases.json"
+      ],
+      "exit": 0,
+      "seconds": 1.18,
+      "original_bytes": 996,
+      "displayed_bytes": 629,
+      "tee": "b39072f7e224",
+      "raw_sha256": "b39072f7e2244c650dfd7ec09d9fd805d58737ca4b6a249b4afb39de4e2a73fc",
+      "rust_summaries": 0,
+      "passed": 0,
+      "failed": 0,
+      "ignored": 0
+    },
+    {
+      "name": "workspace-debug",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--locked",
+        "--offline",
+        "--no-fail-fast"
+      ],
+      "exit": 0,
+      "seconds": 141.94,
+      "original_bytes": 145596,
+      "displayed_bytes": 145596,
+      "tee": "1f9281359aff",
+      "raw_sha256": "1f9281359affc880b531e59fd8a226d59667b2703f7808a55895f35d0994ab82",
+      "rust_summaries": 84,
+      "passed": 1473,
+      "failed": 0,
+      "ignored": 2
+    },
+    {
+      "name": "workspace-release",
+      "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
+      "command": [
+        "cargo",
+        "test",
+        "--workspace",
+        "--release",
+        "--locked",
+        "--offline",
+        "--no-fail-fast"
+      ],
+      "exit": 0,
+      "seconds": 91.05,
+      "original_bytes": 139785,
+      "displayed_bytes": 139785,
+      "tee": "17657dfb31fb",
+      "raw_sha256": "17657dfb31fb313c0dc940ff5b9a8e7d7cb68d0fcea30366bef08084a9887d9e",
+      "rust_summaries": 84,
+      "passed": 1473,
+      "failed": 0,
+      "ignored": 2
+    }
+  ],
+  "client_cases": [
+    {
+      "shell": "pwsh",
+      "case": "git-log",
+      "command": [
+        "pwsh",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "& 'lm-resizer' 'exec' '--json' '--' 'git' 'log' '-100'; exit $LASTEXITCODE"
+      ],
+      "exit": 0,
+      "original_bytes": 36232,
+      "compressed_bytes": 27059,
+      "duration_ms": 1211.05,
+      "tee": "0ddae5590fbd",
+      "recovery_ms": 257.92,
+      "original_sha256": "0ddae5590fbd536ee444293fdf35bc04aed054e456e356ed6f1e1799f6a7ceb3",
+      "recovered_sha256": "0ddae5590fbd536ee444293fdf35bc04aed054e456e356ed6f1e1799f6a7ceb3",
+      "comparison": "independent producer",
+      "test_counts": [],
+      "result": "PASS"
+    },
+    {
+      "shell": "pwsh",
+      "case": "dir-s",
+      "command": [
+        "pwsh",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "& 'lm-resizer' 'exec' '--json' '--' 'cmd.exe' '/d' '/c' 'dir' '/s' '/b' 'C:\\checkout\\lm-resizer\\.flotte\\qa\\arbre été'; exit $LASTEXITCODE"
+      ],
+      "exit": 0,
+      "original_bytes": 91824,
+      "compressed_bytes": 91824,
+      "duration_ms": 326.12,
+      "tee": "3f14e5092b35",
+      "recovery_ms": 268.02,
+      "original_sha256": "3f14e5092b357af80fa52e33264ab8b42740074586b510258d5030213334fbd4",
+      "recovered_sha256": "3f14e5092b357af80fa52e33264ab8b42740074586b510258d5030213334fbd4",
+      "comparison": "independent producer",
+      "test_counts": [],
+      "result": "PASS"
+    },
+    {
+      "shell": "pwsh",
+      "case": "failure",
+      "command": [
+        "pwsh",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' 'C:\\checkout\\lm-resizer\\.flotte\\qa\\emit.py' 'C:\\checkout\\lm-resizer\\.flotte\\qa\\failure.bin' '37'; exit $LASTEXITCODE"
+      ],
+      "exit": 37,
+      "original_bytes": 44,
+      "compressed_bytes": 44,
+      "duration_ms": 363.25,
+      "tee": "d39beaa707be",
+      "recovery_ms": 268.48,
+      "original_sha256": "d39beaa707be57a44f7618a58d4c6ab399d0e872d9fdb20bda8a90391cf9b045",
+      "recovered_sha256": "d39beaa707be57a44f7618a58d4c6ab399d0e872d9fdb20bda8a90391cf9b045",
+      "comparison": "independent producer",
+      "test_counts": [],
+      "result": "PASS"
+    },
+    {
+      "shell": "pwsh",
+      "case": "accents-utf8",
+      "command": [
+        "pwsh",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' 'C:\\checkout\\lm-resizer\\.flotte\\qa\\emit.py' 'C:\\checkout\\lm-resizer\\.flotte\\qa\\utf8.bin' '0'; exit $LASTEXITCODE"
+      ],
+      "exit": 0,
+      "original_bytes": 26400,
+      "compressed_bytes": 26400,
+      "duration_ms": 408.91,
+      "tee": "40aca85c77e2",
+      "recovery_ms": 291.03,
+      "original_sha256": "40aca85c77e2584b83212099a1ff15ca43295b8511a10bb15cc427d6b53a6146",
+      "recovered_sha256": "40aca85c77e2584b83212099a1ff15ca43295b8511a10bb15cc427d6b53a6146",
+      "comparison": "independent producer",
+      "test_counts": [],
+      "result": "PASS"
+    },
+    {
+      "shell": "pwsh",
+      "case": "utf16",
+      "command": [
+        "pwsh",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' 'C:\\checkout\\lm-resizer\\.flotte\\qa\\emit.py' 'C:\\checkout\\lm-resizer\\.flotte\\qa\\utf16.bin' '23'; exit $LASTEXITCODE"
+      ],
+      "exit": 23,
+      "original_bytes": 12664,
+      "compressed_bytes": 6935,
+      "duration_ms": 338.98,
+      "tee": "3fb0cd4b8370",
+      "recovery_ms": 261.1,
+      "original_sha256": "3fb0cd4b8370183b8946f36bb62cb4ee972bac68ce003862283e22a764c83b0d",
+      "recovered_sha256": "3fb0cd4b8370183b8946f36bb62cb4ee972bac68ce003862283e22a764c83b0d",
+      "comparison": "independent producer",
+      "test_counts": [],
+      "result": "PASS"
+    },
+    {
+      "shell": "pwsh",
+      "case": "json-demo",
+      "command": [
+        "pwsh",
+        "-NoProfile",
+        "-NonInteractive",
+        "-Command",
+        "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' 'C:\\checkout\\lm-resizer\\.flotte\\qa\\emit.py' 'C:\\checkout\\lm-resizer\\fixtures\\json-synthetic\\json-jobs.txt' '0'; exit $LASTEXITCODE"
+      ],
+      "exit": 0,
+      "original_bytes": 36751,
+      "compressed_bytes": 2700,
+      "duration_ms": 360.54,
+      "tee": "98a109ff03dd",
+      "recovery_ms": 279.86,
+      "original_sha256": "98a109ff03dd0539b2d552f3970beef88e39f8996c31f7c37db04b212c11fc3e",
+      "recovered_sha256": "98a109ff03dd0539b2d552f3970beef88e39f8996c31f7c37db04b212c11fc3e",
+      "comparison": "independent producer",
+      "test_counts": [],
+      "result": "PASS"
+    },
+    {
+      "shell": "cmd",
+      "case": "git-log",
+      "command": [
+        "cmd.exe",
+        "/d",
+        "/c",
+        "C:\\checkout\\lm-resizer\\.flotte\\qa\\client-command.cmd"
+      ],
+      "exit": 0,
+      "original_bytes": 36232,
+      "compressed_bytes": 27059,
+      "duration_ms": 163.49,
+      "tee": "0ddae5590fbd",
+      "recovery_ms": 47.13,
+      "original_sha256": "0ddae5590fbd536ee444293fdf35bc04aed054e456e356ed6f1e1799f6a7ceb3",
+      "recovered_sha256": "0ddae5590fbd536ee444293fdf35bc04aed054e456e356ed6f1e1799f6a7ceb3",
+      "comparison": "independent producer",
+      "test_counts": [],
+      "result": "PASS"
+    },
+    {
+      "shell": "cmd",
+      "case": "dir-s",
+      "command": [
+        "cmd.exe",
+        "/d",
+        "/c",
+        "C:\\checkout\\lm-resizer\\.flotte\\qa\\client-command.cmd"
+      ],
+      "exit": 0,
+      "original_bytes": 91824,
+      "compressed_bytes": 91824,
+      "duration_ms": 127.4,
+      "tee": "3f14e5092b35",
+      "recovery_ms": 59.09,
+      "original_sha256": "3f14e5092b357af80fa52e33264ab8b42740074586b510258d5030213334fbd4",
+      "recovered_sha256": "3f14e5092b357af80fa52e33264ab8b42740074586b510258d5030213334fbd4",
+      "comparison": "independent producer",
+      "test_counts": [],
+      "result": "PASS"
+    },
+    {
+      "shell": "cmd",
+      "case": "failure",
+      "command": [
+        "cmd.exe",
+        "/d",
+        "/c",
+        "C:\\checkout\\lm-resizer\\.flotte\\qa\\client-command.cmd"
+      ],
+      "exit": 37,
+      "original_bytes": 44,
+      "compressed_bytes": 44,
+      "duration_ms": 131.73,
+      "tee": "d39beaa707be",
+      "recovery_ms": 44.34,
+      "original_sha256": "d39beaa707be57a44f7618a58d4c6ab399d0e872d9fdb20bda8a90391cf9b045",
+      "recovered_sha256": "d39beaa707be57a44f7618a58d4c6ab399d0e872d9fdb20bda8a90391cf9b045",
+      "comparison": "independent producer",
+      "test_counts": [],
+      "result": "PASS"
+    },
+    {
+      "shell": "cmd",
+      "case": "accents-utf8",
+      "command": [
+        "cmd.exe",
+        "/d",
+        "/c",
+        "C:\\checkout\\lm-resizer\\.flotte\\qa\\client-command.cmd"
+      ],
+      "exit": 0,
+      "original_bytes": 26400,
+      "compressed_bytes": 26400,
+      "duration_ms": 168.86,
+      "tee": "40aca85c77e2",
+      "recovery_ms": 45.33,
+      "original_sha256": "40aca85c77e2584b83212099a1ff15ca43295b8511a10bb15cc427d6b53a6146",
+      "recovered_sha256": "40aca85c77e2584b83212099a1ff15ca43295b8511a10bb15cc427d6b53a6146",
+      "comparison": "independent producer",
+      "test_counts": [],
+      "result": "PASS"
+    },
+    {
+      "shell": "cmd",
+      "case": "utf16",
+      "command": [
+        "cmd.exe",
+        "/d",
+        "/c",
+        "C:\\checkout\\lm-resizer\\.flotte\\qa\\client-command.cmd"
+      ],
+      "exit": 23,
+      "original_bytes": 12664,
+      "compressed_bytes": 6935,
+      "duration_ms": 133.82,
+      "tee": "3fb0cd4b8370",
+      "recovery_ms": 46.79,
+      "original_sha256": "3fb0cd4b8370183b8946f36bb62cb4ee972bac68ce003862283e22a764c83b0d",
+      "recovered_sha256": "3fb0cd4b8370183b8946f36bb62cb4ee972bac68ce003862283e22a764c83b0d",
+      "comparison": "independent producer",
+      "test_counts": [],
+      "result": "PASS"
+    },
+    {
+      "shell": "cmd",
+      "case": "json-demo",
+      "command": [
+        "cmd.exe",
+        "/d",
+        "/c",
+        "C:\\checkout\\lm-resizer\\.flotte\\qa\\client-command.cmd"
+      ],
+      "exit": 0,
+      "original_bytes": 36751,
+      "compressed_bytes": 2700,
+      "duration_ms": 127.13,
+      "tee": "98a109ff03dd",
+      "recovery_ms": 53.59,
+      "original_sha256": "98a109ff03dd0539b2d552f3970beef88e39f8996c31f7c37db04b212c11fc3e",
+      "recovered_sha256": "98a109ff03dd0539b2d552f3970beef88e39f8996c31f7c37db04b212c11fc3e",
+      "comparison": "independent producer",
+      "test_counts": [],
+      "result": "PASS"
+    }
+  ],
+  "client_effective_command": "python bench/native/windows-first-client-20261109/first_client.py --quick",
+  "integration": {
+    "result": "PASS",
+    "recorded_operations": 9
+  },
+  "installed_release_sha256": "4326d15b9f9342f6f59e4dbfe0138d552bd34fb0532c05e52edffb11753b9213",
+  "windows_contract": {
+    "host": "Windows",
+    "native_windows": true,
+    "binary_sha256": "fbb02b80a448b754a229df1a51f3f23e1e2674689f8767212d29182d02319696",
+    "cases": [
+      {
+        "case": "oem850",
+        "bytes": 17,
+        "exit": 0,
+        "recovered_exact": true
+      },
+      {
+        "case": "crlf",
+        "bytes": 16,
+        "exit": 0,
+        "recovered_exact": true
+      },
+      {
+        "case": "short-failure",
+        "bytes": 13,
+        "exit": 23,
+        "recovered_exact": true
+      },
+      {
+        "case": "long-failure",
+        "bytes": 25415,
+        "exit": 23,
+        "recovered_exact": true
+      },
+      {
+        "case": "long-success",
+        "bytes": 25415,
+        "exit": 0,
+        "recovered_exact": true
+      },
+      {
+        "case": "displayed-ccr-original",
+        "keys": 1,
+        "recovered_exact": true
+      },
+      {
+        "case": "npm-missing",
+        "diagnostic_retained": true
+      },
+      {
+        "case": "npm-passing",
+        "diagnostic_retained": true
+      }
+    ]
+  },
+  "demo": {
+    "fixture": "fixtures/json-synthetic/json-jobs.txt",
+    "original_bytes": 36751,
+    "compressed_bytes": 2700,
+    "original_tokens": 12735,
+    "compressed_tokens": 1340,
+    "tokenizer": "tiktoken-rs/o200k_base",
+    "token_count_method": "exact",
+    "recovered_exactly": true,
+    "failure_exit_code": 7,
+    "failure_visible": true
+  },
+  "expected_failures": [
+    "guard-rejects-unlisted: le fichier Python non autorisé est refusé, code 101",
+    "installer-unsigned: RELEASE_KEY_NOT_CONFIGURED, code 1"
+  ],
+  "unavailable": "python-unit : 10 réussis / 2 erreurs FileNotFoundError sur target/rtk-parity/source.tar.gz ; téléchargement interdit. WASM absent. Publication signée et agent authentifié non vérifiés."
+}

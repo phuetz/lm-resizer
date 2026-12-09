@@ -267,7 +267,7 @@ mod tests {
 
     #[test]
     fn meme_taille_et_meme_date_ne_suffisent_pas() {
-        // Cas signale par la contre-revue : deux contenus de taille identique.
+        // Regression : deux contenus de taille identique.
         // Une comparaison par taille ou par date les confondrait ; l'empreinte
         // ne les confond pas.
         let a = "fn alpha() {}\n";

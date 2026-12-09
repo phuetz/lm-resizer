@@ -131,13 +131,27 @@ const MAX_QUERY_BYTES: usize = 512;
 const DEFAULT_BIAS: f64 = 0.0;
 
 /// Default model name handed to the tokenizer registry when the proxy
-/// could not extract `body["model"]`. Matches the most-common
-/// production Claude model — chars-per-token estimator for `claude-*`
-/// is calibrated to 3.5 cpt; using a non-Claude model here would
-/// silently pick a different estimator density. PR-F3 will plumb the
-/// actual model from `body["model"]`; PR-B4 just establishes the
-/// signature.
-pub const DEFAULT_MODEL: &str = "claude-3-5-sonnet-20241022";
+/// could not extract `body["model"]`. Only its family matters: the
+/// chars-per-token estimator for `claude-*` is calibrated to 3.5 cpt, and a
+/// non-Claude name here would silently pick a different density. It is a
+/// fallback, not a catalogue: override it with `LM_RESIZER_DEFAULT_MODEL`
+/// (see [`default_model`]) instead of editing code when the range moves on.
+pub const DEFAULT_MODEL: &str = "claude-sonnet-5-5";
+
+/// Environment variable that overrides [`DEFAULT_MODEL`].
+pub const DEFAULT_MODEL_ENV: &str = "LM_RESIZER_DEFAULT_MODEL";
+
+/// [`DEFAULT_MODEL`] unless `LM_RESIZER_DEFAULT_MODEL` names another model.
+pub fn default_model() -> String {
+    resolve_default_model(std::env::var(DEFAULT_MODEL_ENV).ok().as_deref())
+}
+
+fn resolve_default_model(configured: Option<&str>) -> String {
+    match configured.map(str::trim) {
+        Some(name) if !name.is_empty() => name.to_string(),
+        _ => DEFAULT_MODEL.to_string(),
+    }
+}
 
 // ─── Per-content-type byte thresholds ──────────────────────────────────
 //
@@ -972,7 +986,20 @@ fn compress_one_block(
                 // never reach the wire (still correct, but wastes
                 // storage capacity).
                 if let (Some(store), Some(hash)) = (ccr_store, ccr_hash_emitted.as_deref()) {
-                    store.put(hash, content_text);
+                    if store.try_put(hash, content_text).is_err()
+                        || store.get(hash).as_deref() != Some(content_text)
+                    {
+                        return BlockOutcome {
+                            message_index,
+                            block_index,
+                            block_type,
+                            action: BlockAction::CompressorError {
+                                strategy,
+                                error: "CCR storage failed or returned different content"
+                                    .to_string(),
+                            },
+                        };
+                    }
                 }
                 let replacement_bytes = serde_json::to_vec(&compressed_for_replacement)
                     .expect("string is always JSON-encodable");
@@ -3245,6 +3272,17 @@ mod openai_responses_tests {
         assert_eq!(
             summarize_openai_responses_no_change_reason(&manifest),
             "below_output_floor"
+        );
+    }
+
+    #[test]
+    fn default_model_is_sonnet_55() {
+        assert_eq!(DEFAULT_MODEL, "claude-sonnet-5-5");
+        assert_eq!(resolve_default_model(None), "claude-sonnet-5-5");
+        assert_eq!(resolve_default_model(Some("   ")), "claude-sonnet-5-5");
+        assert_eq!(
+            resolve_default_model(Some(" claude-opus-5-5 ")),
+            "claude-opus-5-5"
         );
     }
 }

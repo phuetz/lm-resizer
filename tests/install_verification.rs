@@ -3,6 +3,7 @@
 //! l'archive ; qui remplaçait l'une remplaçait l'autre, et le binaire substitué était exécuté puis
 //! installé. Le banc lui-même est `scripts/test-install-verification.sh` (rejoué contre
 //! l'install.sh de 8ad9f9b, il échoue sur les quatre cas de substitution).
+#[cfg(unix)]
 use std::process::Command;
 
 #[cfg(unix)]

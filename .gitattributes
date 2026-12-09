@@ -9,3 +9,7 @@
 *.dll binary
 
 # Upstream byte-accuracy fixtures intentionally contain CRLF and trailing spaces.
+
+# Preserve exact upstream license bytes (including their line endings).
+THIRD-PARTY-NOTICES -text -whitespace
+third-party/licenses/* -text -whitespace

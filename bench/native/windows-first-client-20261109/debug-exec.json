@@ -1,0 +1,18 @@
+{
+  "cwd": "<RUN_DIR>\\src",
+  "tokenizer": "tiktoken-rs/o200k_base",
+  "token_count_method": "exact",
+  "original_tokens": 37755,
+  "compressed_tokens": 37755,
+  "tokens_saved": 0,
+  "timestamp_unix": 1794186149,
+  "command": "cargo test --workspace --locked --offline --no-fail-fast",
+  "exit_code": 0,
+  "filter": "lossless:test-output",
+  "original_bytes": 145740,
+  "filtered_bytes": 145740,
+  "compressed_bytes": 145740,
+  "bytes_saved": 0,
+  "passthrough_larger": true,
+  "duration_ms": 134870
+}

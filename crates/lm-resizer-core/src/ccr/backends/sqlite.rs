@@ -38,12 +38,13 @@
 //! land while a compression flushes a fresh row.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{params, Connection, OptionalExtension};
 
-use crate::ccr::CcrStore;
+use crate::ccr::{CcrStore, CcrWriteError};
 
 /// SQLite-backed CCR store.
 pub struct SqliteCcrStore {
@@ -54,6 +55,7 @@ pub struct SqliteCcrStore {
     /// Path the connection was opened against — kept for diagnostics
     /// and for the proxy-restart simulation test.
     path: PathBuf,
+    put_counter: AtomicU64,
 }
 
 impl SqliteCcrStore {
@@ -104,6 +106,7 @@ impl SqliteCcrStore {
             conn: Mutex::new(conn),
             default_ttl_seconds,
             path: path_buf,
+            put_counter: AtomicU64::new(0),
         })
     }
 
@@ -139,11 +142,30 @@ impl SqliteCcrStore {
 
 impl CcrStore for SqliteCcrStore {
     fn put(&self, hash: &str, payload: &str) {
+        if let Err(err) = self.try_put(hash, payload) {
+            tracing::warn!(target = "ccr.sqlite", hash = %hash, error = %err, "ccr_sqlite_put_failed");
+        }
+    }
+
+    fn try_put(&self, hash: &str, payload: &str) -> Result<(), CcrWriteError> {
         let now = Self::now_unix_seconds();
         let conn = self.conn.lock().expect("ccr sqlite mutex poisoned");
+        let write_number = self
+            .put_counter
+            .fetch_add(1, Ordering::Relaxed)
+            .wrapping_add(1);
+        if write_number == 1 || write_number.is_multiple_of(64) {
+            if let Err(err) = Self::purge_expired(&conn, now) {
+                tracing::warn!(
+                    target = "ccr.sqlite",
+                    error = %err,
+                    "ccr_sqlite_purge_failed"
+                );
+            }
+        }
         // Upsert by PK. ON CONFLICT REPLACE matches the in-memory
         // backend's idempotent re-store semantics.
-        let res = conn.execute(
+        conn.execute(
             "INSERT INTO ccr_entries (hash, original, created_at, ttl_seconds)
              VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT(hash) DO UPDATE SET
@@ -156,21 +178,9 @@ impl CcrStore for SqliteCcrStore {
                 now as i64,
                 self.default_ttl_seconds as i64,
             ],
-        );
-        // Loud-failure rule: surface as a structured warning. Caller
-        // (the live-zone dispatcher) does not need a Result for the put
-        // path because the marker has already been embedded in the
-        // compressed block — a missed put degrades gracefully to "model
-        // can't retrieve original bytes for this hash". We log, we
-        // don't panic, so the proxy keeps serving traffic.
-        if let Err(err) = res {
-            tracing::warn!(
-                target = "ccr.sqlite",
-                hash = %hash,
-                error = %err,
-                "ccr_sqlite_put_failed"
-            );
-        }
+        )
+        .map_err(|err| CcrWriteError(err.to_string()))?;
+        Ok(())
     }
 
     fn get(&self, hash: &str) -> Option<String> {
@@ -211,6 +221,13 @@ impl CcrStore for SqliteCcrStore {
 
     fn len(&self) -> usize {
         let conn = self.conn.lock().expect("ccr sqlite mutex poisoned");
+        if let Err(err) = Self::purge_expired(&conn, Self::now_unix_seconds()) {
+            tracing::warn!(
+                target = "ccr.sqlite",
+                error = %err,
+                "ccr_sqlite_purge_failed"
+            );
+        }
         conn.query_row("SELECT COUNT(*) FROM ccr_entries", [], |r| {
             r.get::<_, i64>(0)
         })

@@ -1,4 +1,4 @@
-//! Les fichiers d'état ne suivent pas un lien symbolique. Contre-audit Grok du 9 octobre :
+//! Les fichiers d'état ne suivent pas un lien symbolique. Régression des fichiers liés :
 //! dans un dossier d'état ouvert en écriture, `exec-history.jsonl` remplacé par un lien vers un
 //! fichier 0666 recevait la ligne de commande (`echo sk-live-SECRET`) ; `hook-audit.jsonl` et
 //! `ccr.sqlite3` suivaient aussi le lien.
@@ -145,7 +145,7 @@ fn an_own_history_with_a_loose_mode_is_tightened_and_written() {
     assert_eq!(mode(&audit), 0o600);
 }
 
-/// Même décision pour la base CCR : contre-audit Grok n° 2, une base déjà en 0644 le restait et
+/// Même décision pour la base CCR : régression des permissions, une base déjà en 0644 le restait et
 /// `exec` y écrivait quand même.
 #[test]
 fn a_ccr_store_with_a_loose_mode_is_tightened() {
@@ -216,7 +216,7 @@ fn a_hard_linked_wal_beside_the_ccr_store_is_refused() {
     );
 }
 
-/// Contre-audit Grok n° 2 : un lien dur vers une base vide à soi était suivi, l'inode devenait une
+/// Régression des liens durs : un lien dur vers une base vide à soi était suivi, l'inode devenait une
 /// base SQLite. Un lien dur reste refusé, comme un lien symbolique.
 #[test]
 fn a_hard_link_in_place_of_the_ccr_store_is_refused() {

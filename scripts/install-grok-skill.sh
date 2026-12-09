@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install the Grok-authored skill. Does not delete extra files in dest.
+# Install the optional agent skill. Does not delete extra files in dest.
 # On any content conflict, skip the whole copy (including missing-file repair)
 # unless --force (then backup dest).
 set -euo pipefail

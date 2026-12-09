@@ -10,17 +10,65 @@ struct Record<'a> {
     entry: Entry<'a>,
 }
 
+// Historic loss checks showed that the former limit of ten hid useful matches
+// and file names even on modest outputs. Keep a bound for very large listings.
+const RECORDS_PER_GROUP: usize = 200;
+const PATH_GROUPS: usize = 200;
+static SEARCH_ROW: LazyLock<regex::Regex> =
+    LazyLock::new(|| regex::Regex::new(r"^(.+?):([0-9]+):(.*)$").unwrap());
+
+/// Whether the grouped path renderer's own limits discard any records.
+pub(crate) fn paths_omit_records(raw: &str) -> bool {
+    let mut groups = std::collections::HashMap::<&str, usize>::new();
+    for path in raw.lines().filter(|line| !line.is_empty()) {
+        if path.contains('\0') || path.starts_with("find:") || path == "[stderr]" {
+            return false; // paths() returns the raw input for these layouts.
+        }
+        let group = path.rsplit_once('/').map_or(".", |(group, _)| group);
+        *groups.entry(group).or_default() += 1;
+    }
+    groups.len() > PATH_GROUPS || groups.values().any(|count| *count > RECORDS_PER_GROUP)
+}
+
+/// Whether the search renderer removes a diagnostic boundary or exceeds its
+/// per-file record limit; rearranging a path and line number is not an omission.
+pub(crate) fn search_omits_records(raw: &str) -> bool {
+    let mut groups = std::collections::HashMap::<&str, usize>::new();
+    for line in raw.lines().filter(|line| !line.is_empty()) {
+        if line == "[stderr]"
+            || (line.starts_with("grep: ") && line.ends_with(": binary file matches"))
+        {
+            return true;
+        }
+        let Some(captures) = SEARCH_ROW.captures(line) else {
+            return false; // search() returns the raw input for unknown layouts.
+        };
+        let path = captures.get(1).expect("path capture").as_str();
+        let text = captures.get(3).expect("text capture").as_str();
+        if SEARCH_ROW.is_match(text) || path.chars().all(|c| c.is_ascii_digit()) {
+            return false;
+        }
+        *groups.entry(path).or_default() += 1;
+    }
+    groups.values().any(|count| *count > RECORDS_PER_GROUP)
+}
+
 // Stable sorting of a flat record stream preserves occurrence order inside
 // each group. Both filesystem presentations share this layout, not a parser.
 fn grouped_page(mut records: Vec<Record<'_>>, search: bool) -> String {
     records.sort_by_key(|record| record.group);
     let groups: Vec<_> = records.chunk_by(|a, b| a.group == b.group).collect();
     let mut fragments = vec![if search {
-        format!("{} matches in {}F:\n\n", records.len(), groups.len())
+        format!(
+            "{} matching line{} in {}F:\n\n",
+            records.len(),
+            if records.len() == 1 { "" } else { "s" },
+            groups.len()
+        )
     } else {
         format!("{} files in {} dirs:\n\n", records.len(), groups.len())
     }];
-    let limit = if search { groups.len() } else { 20 };
+    let limit = if search { groups.len() } else { PATH_GROUPS };
     for group in &groups[..groups.len().min(limit)] {
         let name = group[0].group;
         fragments.push(if search {
@@ -28,16 +76,16 @@ fn grouped_page(mut records: Vec<Record<'_>>, search: bool) -> String {
         } else {
             format!("{name}/  ({})\n", group.len())
         });
-        let (page, remaining) = group.split_at(group.len().min(10));
+        let (page, remaining) = group.split_at(group.len().min(RECORDS_PER_GROUP));
         fragments.extend(page.iter().map(|record| match record.entry {
             Entry::Path(name) => format!("  {name}\n"),
-            Entry::Hit { number, text } => format!("  {number:>4}: {}\n", text.trim()),
+            Entry::Hit { number, text } => format!("  {number:>4}: {text}\n"),
         }));
         match (remaining.len(), search) {
             (0, false) => {}
             (0, true) => fragments.push("\n".into()),
             (n, false) => fragments.push(format!("  +{n}\n")),
-            (n, true) => fragments.push(format!("  +{n}\n\n")),
+            (n, true) => fragments.push(format!("  +{n} lines omitted\n\n")),
         }
     }
     if groups.len() > limit {
@@ -47,8 +95,6 @@ fn grouped_page(mut records: Vec<Record<'_>>, search: bool) -> String {
 }
 
 pub fn search(raw: &str) -> String {
-    static MATCH: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r"^(.+?):([0-9]+):(.*)$").unwrap());
     let parsed: Option<Vec<Record<'_>>> = raw
         .lines()
         .filter(|s| {
@@ -57,13 +103,13 @@ pub fn search(raw: &str) -> String {
                 && !(s.starts_with("grep: ") && s.ends_with(": binary file matches"))
         })
         .map(|line| {
-            let captures = MATCH.captures(line)?;
+            let captures = SEARCH_ROW.captures(line)?;
             let (path, number, text) = (
                 captures.get(1)?.as_str(),
                 captures.get(2)?.as_str(),
                 captures.get(3)?.as_str(),
             );
-            if MATCH.is_match(text) || path.chars().all(|c| c.is_ascii_digit()) {
+            if SEARCH_ROW.is_match(text) || path.chars().all(|c| c.is_ascii_digit()) {
                 return None;
             }
             Some(Record {
@@ -109,29 +155,56 @@ pub fn paths(raw: &str) -> String {
         })
         .collect();
     match parsed {
-        Some(records) if !records.is_empty() => grouped_page(records, false),
+        Some(records) if !records.is_empty() => {
+            let view = grouped_page(records, false);
+            if view.len() < raw.len() {
+                view
+            } else {
+                raw.into()
+            }
+        }
         _ => raw.into(),
     }
 }
 
 pub fn tree(raw: &str) -> String {
+    // Keep tree's totals while shortening its standard four-column connectors.
+    // Unknown layouts must stay literal: otherwise names or errors may be lost.
+    static ROW: LazyLock<regex::Regex> =
+        LazyLock::new(|| regex::Regex::new(r"^((?:[│ \u{a0}][ \u{a0}]{3})*)[├└]── (.*)$").unwrap());
     static SUMMARY: LazyLock<regex::Regex> =
-        LazyLock::new(|| regex::Regex::new(r"^\d+ director(?:y|ies), \d+ files?$").unwrap());
+        LazyLock::new(|| regex::Regex::new(r"^\d+ director(?:y|ies)(?:, \d+ files?)?$").unwrap());
     let mut rows: Vec<_> = raw.lines().collect();
     while rows.last().is_some_and(|s| s.is_empty()) {
         rows.pop();
     }
-    if rows.last().is_some_and(|s| SUMMARY.is_match(s)) {
+    let summary = rows.last().filter(|s| SUMMARY.is_match(s)).copied();
+    if summary.is_some() {
         rows.pop();
     }
     while rows.last().is_some_and(|s| s.is_empty()) {
         rows.pop();
     }
-    if rows.is_empty() {
-        raw.to_owned()
-    } else {
-        rows.join("\n") + "\n"
+    if rows.len() < 2 {
+        return raw.to_owned();
     }
+    let mut out = vec![rows[0].to_owned()];
+    for row in &rows[1..] {
+        let Some(caps) = ROW.captures(row) else {
+            return raw.to_owned();
+        };
+        // Leading whitespace in a name would be confused with nesting.
+        if caps[2].chars().next().is_none_or(char::is_whitespace) {
+            return raw.to_owned();
+        }
+        let depth = caps[1].chars().count() / 4 + 1;
+        out.push(format!("{}{}", "  ".repeat(depth), &caps[2]));
+    }
+    if let Some(summary) = summary {
+        out.push(String::new());
+        out.push(summary.to_owned());
+    }
+    out.join("\n") + "\n"
 }
 
 pub fn listing(command: &[String], raw: &str) -> String {
@@ -231,9 +304,9 @@ mod tests {
             .map(|n| format!("source.rs:{n}:error_{n}()\n"))
             .collect::<String>();
         let view = search(&raw);
-        assert!(view.starts_with("20 matches in 1F:\n"));
+        assert!(view.starts_with("20 matching lines in 1F:\n"));
         assert!(view.contains("179: error_179()"));
-        assert!(view.contains("+10"));
+        assert!(view.contains("198: error_198()"));
     }
     #[test]
     fn search_retains_diagnostics_context_and_ambiguous_colons() {
@@ -246,14 +319,52 @@ mod tests {
         }
     }
     #[test]
+    fn avis_binaires_ne_sont_pas_des_diagnostics_de_recherche() {
+        let mut raw = (1..=500)
+            .map(|i| format!("src/file.rs:{i}:ordinary match with repeated context\n"))
+            .collect::<String>();
+        raw.push_str("grep: fastapi/__pycache__/exceptions.cpython-311.pyc: binary file matches\n");
+        let view = super::search(&raw);
+        assert!(view.len() < raw.len());
+        assert!(view.contains("+300"));
+        assert!(
+            !view.contains("exceptions.cpython"),
+            "avis binaire réinjecté : {view}"
+        );
+        raw.push_str("src/file.rs:501:ERROR: broken\n");
+        let view = super::search(&raw);
+        assert!(view.contains("ERROR: broken"));
+        assert!(!view.contains("exceptions.cpython"));
+    }
+
+    #[test]
     fn binary_notices_do_not_prevent_grouping_text_matches() {
         let raw = "a.rs:179:match\n\n[stderr]\ngrep: a.bin: binary file matches\n";
         assert_eq!(
             search(raw),
-            "1 matches in 1F:\n\n[file] a.rs (1):\n   179: match\n\n"
+            "1 matching line in 1F:\n\n[file] a.rs (1):\n   179: match\n\n"
         );
         let error = "a.rs:179:match\n\n[stderr]\ngrep: secret: Permission denied\n";
         assert_eq!(search(error), error);
+    }
+    #[test]
+    fn moderate_search_and_find_keep_all_matches_and_indentation() {
+        let raw = (1..=40)
+            .map(|n| format!("src/long-name.rs:{n}:    fn entry_{n}()\n"))
+            .collect::<String>();
+        let view = search(&raw);
+        for n in 1..=40 {
+            assert!(view.contains(&format!("{n}:     fn entry_{n}()")), "{view}");
+        }
+        assert!(!view.contains("lines omitted"));
+
+        let paths_raw = (0..30)
+            .map(|n| format!("lib/reporters/file_{n}.js\n"))
+            .collect::<String>();
+        let paths_view = paths(&paths_raw);
+        for n in 0..30 {
+            assert!(paths_view.contains(&format!("file_{n}.js")), "{paths_view}");
+        }
     }
     #[test]
     fn names_that_look_like_dates_are_not_reparsed() {
@@ -264,9 +375,20 @@ mod tests {
         );
     }
     #[test]
-    fn tree_removes_only_the_final_count() {
+    fn tree_retains_totals_and_nesting_with_compact_connectors() {
         let raw = "src\n└── directories and files.txt\n\n1 directory, 1 file\n";
-        assert_eq!(tree(raw), "src\n└── directories and files.txt\n");
+        assert_eq!(
+            tree(raw),
+            "src\n  directories and files.txt\n\n1 directory, 1 file\n"
+        );
+        let nbsp = ".\n├── docs\n│\u{a0}\u{a0} ├── _static\n│\u{a0}\u{a0} │\u{a0}\u{a0} └── logo.svg\n│\u{a0}\u{a0} └── conf.py\n└── uv.lock\n\n2 directories, 3 files\n";
+        assert_eq!(tree(nbsp), ".\n  docs\n    _static\n      logo.svg\n    conf.py\n  uv.lock\n\n2 directories, 3 files\n");
+        let unknown = ".\n├── a\nerror opening dir\n";
+        assert_eq!(tree(unknown), unknown);
+        let directories_only = ".\n└── docs\n\n1 directory\n";
+        assert_eq!(tree(directories_only), ".\n  docs\n\n1 directory\n");
+        let ambiguous_name = ".\n└──  leading-space\n\n0 directories, 1 file\n";
+        assert_eq!(tree(ambiguous_name), ambiguous_name);
     }
     #[test]
     fn listing_bounds_rows_and_respects_all() {
@@ -285,5 +407,17 @@ mod tests {
     fn recursive_ls_keeps_section_paths_and_errors() {
         let raw = ".:\nfile\n\n./sub:\nfile\nls: forbidden\n";
         assert_eq!(listing(&["ls".into(), "-R".into()], raw), raw);
+    }
+}
+
+#[cfg(test)]
+mod user_finish_regressions {
+    #[test]
+    fn search_counts_omitted_matches_explicitly() {
+        let raw = (1..=210)
+            .map(|n| format!("src/example.rs:{n}:needle\n"))
+            .collect::<String>();
+        let view = super::search(&raw);
+        assert!(view.contains("+10 lines omitted"), "{view}");
     }
 }

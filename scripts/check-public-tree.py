@@ -5,8 +5,10 @@ This is a repeatable detection gate, not a proof that every possible secret or
 person can be recognized. Run gitleaks separately with archive decoding enabled.
 """
 import argparse
+import base64
 from collections import Counter
 import gzip
+import hashlib
 import json
 from pathlib import Path
 import re
@@ -14,7 +16,18 @@ import subprocess
 import sys
 
 PATTERNS = {
-    'private_identifiers': r'\bp[a]trice\b|(?<!p)h[u]etz|mini[s]tar|dark[s]tar|\bc[c]as\b|\ba[l]is[eé]\b|\br[a]gchat\b|\ba[g]ile\s?up\b|\bl[i]sa\b|\ba[m]bre\b|\bj[a]de\b',
+    'private_identifiers': r'\bp[a]trice\b|(?<!p)h[u]etz|mini[s]tar|dark[s]tar|\bc[c]as\b|\ba[l]is[eé]\b|\br[a]gchat\b|\bl[i]sa\b|\ba[m]bre\b|\bj[a]de\b',
+    # Unix /Users is case-sensitive: lowercase /users is also a REST route.
+    # "user" is the anonymization marker pinned by native_contract.rs.
+    # Inline flags retain this policy even when the caller uses re.I.
+    'user_path': (r'(?-i:(?<![A-Za-z0-9_./])(?:file://)?/'
+                  r'(?:(?:export/|var/)?h[o]me|U[s]ers|mnt/[A-Za-z]/U[s]ers)/'
+                  r'(?!user(?=[^A-Za-z0-9_.-]|$))[A-Za-z0-9_.-]+'
+                  r'|(?<![A-Za-z0-9_./])/r[o]ot(?:/|$)'
+                  r'|(?<![A-Za-z0-9_./])/d[a]ta/[A-Za-z0-9_.-]+)'
+                  r'|(?i:[A-Za-z]:[\\/]+U[s]ers[\\/]+)'
+                  r'(?-i:(?!user(?=[^A-Za-z0-9_.-]|$))[A-Za-z0-9_.-]+)'),
+    'internal_run_path': r'[A-Za-z]:[\\/]+fl[o]tte[\\/]+',
     'private_network': r'\b(?:192[.]168[.]\d{1,3}[.]\d{1,3}|10[.]\d{1,3}[.]\d{1,3}[.]\d{1,3}|172[.](?:1[6-9]|2\d|3[01])[.]\d{1,3}[.]\d{1,3}|100[.](?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])[.]\d{1,3}[.]\d{1,3})\b',
     'private_key': r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----\s+[A-Za-z0-9+/=\r\n]{64,}-----END ',
 }
@@ -24,10 +37,45 @@ EXAMPLE_DOMAINS = {'example.com', 'example.org', 'example.net', 'sub.example.io'
                    'example.iam.gserviceaccount.com', 'app.get', 'app.post', 'app.delete'}
 MEDIA = {'.png', '.webp', '.jpg', '.jpeg', '.gif', '.tif', '.tiff', '.bmp'}
 
-def scan(root):
+def text_views(data):
+    """Expose common text encodings without printing any matched data."""
+    views = [data.decode('utf-8', errors='replace')]
+    if data.startswith((b'\xff\xfe', b'\xfe\xff')):
+        views.append(data.decode('utf-16', errors='replace'))
+    elif data.count(b'\0') >= max(2, len(data) // 5):
+        views.extend(data.decode(encoding, errors='replace')
+                     for encoding in ('utf-16le', 'utf-16be'))
+    encoded = re.compile(r'(?<![A-Za-z0-9+/_-])[A-Za-z0-9+/_-]{16,}={0,2}(?![A-Za-z0-9+/_=-])')
+    for text in tuple(views):
+        for match in encoded.finditer(text):
+            token = match[0]
+            try:
+                decoded = base64.b64decode(token + '=' * (-len(token) % 4),
+                                           altchars=b'-_', validate=True).decode('utf-8')
+            except (ValueError, UnicodeError):
+                continue
+            if '@' in decoded and all(c.isprintable() or c.isspace() for c in decoded):
+                views.append(decoded)
+    # JSON permits escaped solidus even outside a fully parseable JSON document.
+    return '\n'.join(views).replace(r'\/', '/')
+
+
+def scan(root, source=False):
     if not root.is_dir():
         raise ValueError('source export is absent or is not a directory')
-    paths = sorted(root.rglob('*'))
+    if source and (root / '.git').exists():
+        tracked = subprocess.check_output(['git', '-C', str(root), 'ls-files', '-z']).decode()
+        paths = [root / name for name in tracked.split('\0') if name]
+    else:
+        paths = sorted(root.rglob('*'))
+        if source:
+            # A source export has no Git metadata; exclude only generated output.
+            # Python caches appear at any depth (scripts/__pycache__ after a first
+            # check-release.sh run): match them on every path part, not only the first.
+            paths = [p for p in paths
+                     if p.relative_to(root).parts[0] not in
+                     {'.git', 'target', 'dist', '_qa', '.codeexplorer'}
+                     and not {'__pycache__', '.pytest_cache'} & set(p.relative_to(root).parts)]
     files = [p for p in paths if p.is_file()]
     if not files:
         raise ValueError('source export is empty')
@@ -35,6 +83,14 @@ def scan(root):
         raise ValueError('source export contains a symbolic link')
     counts = Counter(files=0, gzip=0, ocr=0, findings=0, example_addresses=0)
     findings = []
+    # Only exact generated upstream notice bytes are public third-party data.
+    # No file-name-only or address-domain exception can suppress private data.
+    manifest_path = root / 'third-party/manifest.json'
+    manifest = json.loads(manifest_path.read_text()) if manifest_path.is_file() else {}
+    public_hash = manifest.get('notices_sha256')
+    supplement_hashes = {item['sha256'] for pkg in manifest.get('packages', [])
+                         for item in pkg.get('license_files', [])}
+
     for path in files:
         counts['files'] += 1
         data = path.read_bytes()
@@ -45,11 +101,23 @@ def scan(root):
             result = subprocess.run(['tesseract', str(path), 'stdout'], capture_output=True, check=True)
             data += b'\n' + result.stdout
             counts['ocr'] += 1
-        text = data.decode('utf-8', errors='replace')
+        text = str(path.relative_to(root)) + '\n' + text_views(data)
+        public_notice = (path.name == 'THIRD-PARTY-NOTICES' and
+                         hashlib.sha256(data).hexdigest() == public_hash)
+        public_supplement = (path.is_relative_to(root / 'third-party/licenses') and
+                             hashlib.sha256(data).hexdigest() in supplement_hashes)
+        if public_notice or public_supplement:
+            counts['public_notice_files'] += 1
+            counts['public_notice_addresses'] += len(EMAIL.findall(text))
+        # Approved copyright/author identity; standalone fixture names still fail.
+        text = re.sub(r'P[a]trice H[u]etz|A[g]ile\s?Up', '', text)
+
         for category, pattern in PATTERNS.items():
             if re.search(pattern, text, re.I):
                 findings.append({'file': str(path.relative_to(root)), 'category': category})
         for match in EMAIL.finditer(text):
+            if public_notice or public_supplement:
+                continue
             domain = match[1].lower()
             if domain in EXAMPLE_DOMAINS or domain.endswith(('.test', '.invalid', '.example')):
                 counts['example_addresses'] += 1
@@ -61,9 +129,11 @@ def scan(root):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('export', type=Path)
+    parser.add_argument('--source', action='store_true',
+                        help='scan tracked checkout files, or source export without generated output')
     args = parser.parse_args()
     try:
-        counts, findings = scan(args.export)
+        counts, findings = scan(args.export, source=args.source)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         print(json.dumps({'error': type(exc).__name__, 'scan_complete': False}))
         sys.exit(2)

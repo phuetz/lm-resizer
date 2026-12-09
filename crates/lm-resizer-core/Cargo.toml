@@ -1,11 +1,17 @@
 [package]
 name = "lm-resizer-core"
-version = "0.2.7"
+version = "0.2.8"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Core lm-resizer compression transforms and CCR storage."
+authors.workspace = true
+homepage = "https://github.com/phuetz/lm-resizer"
+readme = "README.md"
+keywords = ["llm", "compression", "context", "tokenizer", "mcp"]
+categories = ["text-processing", "development-tools"]
+include = ["LICENSE", "THIRD-PARTY-NOTICES", "src/", "build.rs", "config/", "README.md"]
 
 [lib]
 crate-type = ["rlib", "cdylib", "staticlib"]
@@ -97,7 +103,7 @@ http = "1"
 hf-hub = { version = "0.4", optional = true, default-features = false, features = ["ureq", "rustls-tls"] }
 # Native-only deps (excluded from wasm32 builds — see notes in `[dependencies]`).
 rayon = "1"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 tiktoken-rs = "=0.11.0"
 fancy-regex = "0.17"
 rustc-hash = "1"
@@ -108,7 +114,7 @@ tokenizers = { version = "0.22", optional = true, default-features = false, feat
 # bundles the `standard_v3_3` model; `ort` is its inference runtime, pinned to
 # the exact version `magika` requires. ONNX = native-only.
 magika = { version = "1.1.0", optional = true }
-ort = { version = "=2.0.0-rc.12", optional = true }
+ort = { version = "=2.0.0-rc.12", optional = true, default-features = false, features = ["std", "ndarray", "tracing", "download-binaries", "tls-rustls", "copy-dylibs", "api-24"] }
 
 [features]
 default = []
@@ -129,6 +135,7 @@ redis = ["dep:redis"]
 proptest = "1"
 criterion = { version = "0.5", features = ["html_reports"] }
 tempfile = "3"
+tracing-subscriber = { version = "0.3", features = ["fmt"] }
 
 [[bench]]
 name = "tokenizer"

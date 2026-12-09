@@ -248,6 +248,8 @@ fn run_capture_shim(
             .unwrap();
         assert!(recovered.status.success());
         recovered.stdout
+    } else if report["original_bytes"] == 0 {
+        Vec::new()
     } else {
         report["output"].as_str().unwrap().as_bytes().to_vec()
     };
@@ -372,6 +374,12 @@ fn direct_ls_and_tree_archive_the_native_producer_not_the_view() {
         assert_eq!(report["original_bytes"], raw.len());
         assert_eq!(recovered, raw.as_bytes());
         assert!(report["output"].as_str().unwrap().contains("only.txt"));
+        if program == "tree" {
+            assert!(report["output"]
+                .as_str()
+                .unwrap()
+                .contains("0 directories, 1 file"));
+        }
         assert!(report["filtered_bytes"].as_u64().unwrap() < raw.len() as u64);
         assert!(report["tee_hint"].is_string());
     }
@@ -389,6 +397,10 @@ fn direct_failed_exec_reports_launch_errors_and_keeps_an_empty_raw() {
     assert_eq!(code, 127);
     assert!(raw.is_empty());
     assert_eq!(report["original_bytes"], 0);
+    assert!(
+        report["tee_hint"].is_null(),
+        "empty captures must not be archived"
+    );
     let view = report["output"].as_str().unwrap();
     assert!(view.starts_with("[FAIL] Command failed (exit code: 127)\n"));
     assert!(view.contains("lm-resizer: cannot execute pytest:"));

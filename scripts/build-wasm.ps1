@@ -6,7 +6,9 @@ rustup target add $target
 if ($LASTEXITCODE -ne 0) { throw "rustup target add failed" }
 node (Join-Path $PSScriptRoot "build-release-artifact.cjs") wasm
 if ($LASTEXITCODE -ne 0) { throw "WASM cargo build failed" }
-$artifact = Join-Path $root "target\$target\release\lm_resizer_wasm.wasm"
+. (Join-Path $PSScriptRoot "cargo-target-dir.ps1")
+$targetDir = Get-CargoTargetDirectory $root
+$artifact = Join-Path $targetDir "$target/release/lm_resizer_wasm.wasm"
 if (-not (Test-Path $artifact)) { throw "WASM artifact not found: $artifact" }
 $packageDir = Join-Path $root "packages\wasm"
 New-Item -ItemType Directory -Force -Path $packageDir | Out-Null

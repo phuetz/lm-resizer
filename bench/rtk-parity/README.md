@@ -1,6 +1,6 @@
 # Archive du banc avant migration native
 
-Ce répertoire conserve les mesures des premières livraisons. **Les résultats de migration ci-dessous sont historiques ; la section de construction de l’oracle reste applicable au banc actuel.** Les mesures et limites actuelles figurent dans le [banc natif](../native/patch-revision.md), la [matrice](../native/matrix.md) et le [contre-audit de conception](../native/source-independence.md).
+Ce répertoire conserve les mesures des premières livraisons. **Les résultats de migration ci-dessous sont historiques ; les contrôles publics disponibles sont indiqués plus bas.** D'autres archives et limites figurent dans le [banc natif](../native/patch-revision.md), la [matrice](../native/matrix.md) et le [document de conception](../native/source-independence.md).
 
 ## Résultats historiques sur les 61 captures
 
@@ -19,6 +19,20 @@ La politique d'indication de récupération était mesurée en o200k_base et exi
 
 Les données détaillées, codes, indications de récupération, échecs et répétitions restent dans [publication.json](publication.json). Les entrées sont dans [corpus.json.gz](corpus.json.gz) ; versions et empreintes dans [reference.json](reference.json). Ces archives ne sont pas retouchées pour leur faire décrire la réécriture native.
 
-## Oracle utilisé par le banc actuel
+## Contrôles disponibles
 
-RTK est exclusivement un exécutable de comparaison, construit hors du produit depuis l'archive amont épinglée. `build_oracle.py` (non inclus dans cet export public) vérifie le SHA-256 et l'intégralité de l'arbre avant et après compilation. `parity_rtk.py` (non inclus dans cet export public) compare les vues sans normalisation, mesure les jetons tee compris et distingue explicitement le statut du producteur de celui de l'oracle. Il reste en échec lorsque des vues diffèrent ; le détail historique des cinq différences est publié dans le banc natif.
+Le contrôle public de similarité lit l'archive amont épinglée :
+`python3 bench/public-checks/ensure_oracle_source.py`, puis
+`python3 bench/public-checks/check_source_similarity.py`.
+
+Pour utiliser une archive source RTK téléchargée au préalable, définir
+`LM_RESIZER_RTK_SOURCE_ARCHIVE` avec son chemin avant de lancer
+`scripts/check-release.sh`. Le contrôle vérifie sa copie temporaire contre
+`source_archive_sha256` de `reference.json` avant de mettre à jour
+`target/rtk-parity/source.tar.gz`. Un chemin illisible ou une empreinte
+différente arrête le contrôle, même si une archive est déjà en cache.
+Sans cette variable, le contrôle vérifie le cache et ne télécharge l’archive
+officielle que si le cache est absent.
+
+Les scripts du banc historique ne sont pas distribués. Les fichiers JSON de ce
+répertoire restent des preuves datées, pas une mesure de la candidate actuelle.

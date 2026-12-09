@@ -53,6 +53,8 @@ pub enum AdviceStatus {
     UnsupportedLanguage,
     /// Advice was valid but eliding would not shorten anything.
     NoGain,
+    /// CCR storage failed; the original remains intact.
+    StorageFailed,
 }
 
 impl AdviceStatus {
@@ -64,6 +66,7 @@ impl AdviceStatus {
             Self::NoCallableKinds => "no-callable-kinds",
             Self::UnsupportedLanguage => "unsupported-language",
             Self::NoGain => "no-gain",
+            Self::StorageFailed => "storage-failed",
         }
     }
 }
@@ -284,7 +287,9 @@ pub fn elide_bodies_with_advice(
     }
 
     if let Some(s) = store {
-        s.put(&key, input);
+        if s.try_put(&key, input).is_err() || s.get(&key).as_deref() != Some(input) {
+            return AdviceElision::unchanged(input, AdviceStatus::StorageFailed, language);
+        }
     }
 
     AdviceElision {
@@ -608,6 +613,24 @@ mod tests {
                 (7, 22, "Methode", "Method"),
             ],
         )
+    }
+
+    #[test]
+    fn failed_storage_preserves_guided_elision() {
+        struct Reject;
+        impl CcrStore for Reject {
+            fn put(&self, _: &str, _: &str) {}
+            fn get(&self, _: &str) -> Option<String> {
+                None
+            }
+            fn len(&self) -> usize {
+                0
+            }
+        }
+        let input = cs();
+        let result = elide_bodies_with_advice(&input, &cs_advice(), "", Some(&Reject));
+        assert_eq!(result.output, input);
+        assert!(result.ccr_key.is_none());
     }
 
     #[test]

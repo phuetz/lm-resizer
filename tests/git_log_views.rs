@@ -1271,7 +1271,7 @@ fn exec_relay(
     )
 }
 
-/// Décision du 9 octobre et contre-revue de f396bd5 : un vrai `cargo test` dont le test
+/// Régression de sortie de test : un vrai `cargo test` dont le test
 /// réussi imprime `git log` gardait le seul bilan (`1 passed, 0 failed`), 23 commits perdus. Quand
 /// l'argv demande d'afficher la sortie des tests (`--nocapture`, `--show-output`, aussi derrière
 /// `sh -c`), la sortie est brute : chaque `git log` du dépôt piège y figure d'un seul tenant.
@@ -1520,4 +1520,128 @@ fn test_runners_asked_to_show_test_output_return_it_raw() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn contract_git_log_omissions_have_recovery_or_complete_output() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let mut raw = String::new();
+    for digit in ['a', 'b', 'c'] {
+        raw.push_str(&format!("commit {}\nAuthor: Demo\nDate:   Tue Dec 8 12:00:00 2026 +0000\n\n    Sujet de demonstration {digit}\n    Premiere ligne assez longue pour le contexte {digit}\n    Deuxieme ligne assez longue pour le contexte {digit}\n    Troisieme ligne assez longue pour le contexte {digit}\n    Decision de reprise de ce changement important {digit}\n\n", digit.to_string().repeat(40)));
+    }
+    let git = dir.path().join("git");
+    std::fs::write(
+        &git,
+        format!("#!/bin/sh\nif [ \"$1\" = config ]; then exit 1; fi\ncat <<'FIN'\n{raw}FIN\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        dir.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let state = dir.path().join("state");
+    for json in [false, true] {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_lm-resizer"));
+        command
+            .env("PATH", &path)
+            .env("LM_RESIZER_STATE_DIR", &state)
+            .args(["exec"]);
+        if json {
+            command.arg("--json");
+        }
+        let out = command
+            .args(["--", "git", "log", "-n", "3"])
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{out:?}");
+        let view = if json {
+            serde_json::from_slice::<serde_json::Value>(&out.stdout).unwrap()["output"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        } else {
+            String::from_utf8(out.stdout).unwrap()
+        };
+        if view != raw {
+            let id = view
+                .split("[tee:")
+                .nth(1)
+                .and_then(|s| s.split(']').next())
+                .expect("recovery required for any omitted message or trailer");
+            let recovered = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
+                .env("LM_RESIZER_STATE_DIR", &state)
+                .args(["tee", "read", id])
+                .output()
+                .unwrap();
+            assert!(recovered.status.success());
+            assert_eq!(recovered.stdout, raw.as_bytes());
+            let selected = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
+                .env("LM_RESIZER_STATE_DIR", &state)
+                .args(["tee", "read", id, "--pattern", "Decision de reprise"])
+                .output()
+                .unwrap();
+            assert!(selected.status.success());
+            assert_eq!(
+                String::from_utf8(selected.stdout).unwrap().lines().count(),
+                3
+            );
+        }
+    }
+}
+
+#[test]
+fn contract_git_trailers_alone_are_recoverable() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let mut raw = String::new();
+    for i in 1..=3 {
+        raw.push_str(&format!(
+            "commit {i:040x}\nAuthor: Demo\nDate:   Tue Dec 8 12:00:00 2026 +0000\n\n    Sujet {i}\n    Une ligne du corps\n    Co-Authored-By: Exemple de contribution collective numero {i}\n    Signed-off-by: Exemple de validation detaillee numero {i}\n\n"
+        ));
+    }
+    let git = dir.path().join("git");
+    std::fs::write(
+        &git,
+        format!("#!/bin/sh\nif [ \"$1\" = config ]; then exit 1; fi\ncat <<'FIN'\n{raw}FIN\n"),
+    )
+    .unwrap();
+    std::fs::set_permissions(&git, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!(
+        "{}:{}",
+        dir.path().display(),
+        std::env::var("PATH").unwrap()
+    );
+    let state = dir.path().join("state");
+    for disabled in [false, true] {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_lm-resizer"));
+        cmd.env("PATH", &path)
+            .env("LM_RESIZER_STATE_DIR", &state)
+            .args(["exec", "--", "git", "log"]);
+        if disabled {
+            cmd.env("LM_RESIZER_TEE", "0");
+        }
+        let out = cmd.output().unwrap();
+        assert!(out.status.success());
+        let view = String::from_utf8(out.stdout).unwrap();
+        assert!(!view.contains("message lines omitted"));
+        if disabled {
+            assert_eq!(view, raw);
+        } else if view != raw {
+            let id = view
+                .split("[tee:")
+                .nth(1)
+                .and_then(|s| s.split(']').next())
+                .expect("removed trailers require recovery");
+            let recovered = Command::new(env!("CARGO_BIN_EXE_lm-resizer"))
+                .env("LM_RESIZER_STATE_DIR", &state)
+                .args(["tee", "read", id])
+                .output()
+                .unwrap();
+            assert!(recovered.status.success());
+            assert_eq!(recovered.stdout, raw.as_bytes());
+        }
+    }
 }

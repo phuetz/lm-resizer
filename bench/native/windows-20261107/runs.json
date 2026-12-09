@@ -1,0 +1,237 @@
+[
+  {
+    "label": "smart-isolation.red",
+    "date": "2026-11-07T18:54:36.4019546+01:00",
+    "head": "0a0fcc0756593cf06eac72d7bed472ebfdbeca53",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--test",
+      "smart_contract",
+      "legacy_text_and_json_remain_byte_identical_to_baseline",
+      "--exact"
+    ],
+    "exit_code": 1,
+    "raw_tee": "5cf5379fd231dc7eaa27b33c2a424932412fb2997c0036a797b5955d17357085.log",
+    "raw_bytes": 209,
+    "seconds": 0.26
+  },
+  {
+    "label": "smart-isolation.red",
+    "date": "2026-11-07T18:54:46.4816864+01:00",
+    "head": "0a0fcc0756593cf06eac72d7bed472ebfdbeca53",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--test",
+      "smart_contract",
+      "legacy_text_and_json_remain_byte_identical_to_baseline"
+    ],
+    "exit_code": 101,
+    "raw_tee": "4b5385245d15eef782d6bcda21eeb051119ff80b4b52377a9c2ae586e5a39689.log",
+    "raw_bytes": 35530,
+    "seconds": 34.34,
+    "public_log": "raw/smart-isolation.red.raw.log.gz",
+    "public_raw_bytes": 35396,
+    "public_raw_sha256": "b1080e612e80d454c863689ba6b10783f07863b5eaee03fe56e24245590297ba"
+  },
+  {
+    "label": "clippy-initial",
+    "date": "2026-11-07T18:54:57.6020495+01:00",
+    "head": "0a0fcc0756593cf06eac72d7bed472ebfdbeca53",
+    "command": [
+      "cargo",
+      "clippy",
+      "--workspace",
+      "--all-targets",
+      "--locked",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "exit_code": 101,
+    "raw_tee": "080d3702597d7c5a2e1ccf6fd1c8026d1ef39192181f00b54f46a82036c3fa57.log",
+    "raw_bytes": 10078,
+    "seconds": 44.37,
+    "public_log": "raw/clippy-initial.raw.log.gz",
+    "public_raw_bytes": 9810,
+    "public_raw_sha256": "3bf258b1a7f8006e4371796b9a835c949e491270aee7e97678c1dbd8068822a9"
+  },
+  {
+    "label": "targeted-final",
+    "date": "2026-11-07T18:56:41.3658124+01:00",
+    "head": "0a0fcc0756593cf06eac72d7bed472ebfdbeca53",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--bin",
+      "lm-resizer",
+      "repository_has_no_python_runtime_surface"
+    ],
+    "exit_code": 0,
+    "raw_tee": "ca4d5c2668ecb5457b21940eb3c585ded8af8e211ecb094a1718231409d28ef5.log",
+    "raw_bytes": 449,
+    "seconds": 15.33,
+    "public_log": "raw/targeted-final.raw.log.gz",
+    "public_raw_bytes": 382,
+    "public_raw_sha256": "3fb33936f95fff3d1c382f10b6af97ba38df0f596dbad95a61c963b7765427b9"
+  },
+  {
+    "label": "fmt-final",
+    "date": "2026-11-07T18:57:25.1103435+01:00",
+    "head": "0a0fcc0756593cf06eac72d7bed472ebfdbeca53",
+    "command": [
+      "cargo",
+      "fmt",
+      "--all",
+      "--",
+      "--check"
+    ],
+    "exit_code": 0,
+    "raw_tee": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.log",
+    "raw_bytes": 0,
+    "seconds": 1.46
+  },
+  {
+    "label": "smart-isolation.green",
+    "date": "2026-11-07T18:57:43.0201815+01:00",
+    "head": "0a0fcc0756593cf06eac72d7bed472ebfdbeca53",
+    "command": [
+      "cargo",
+      "test",
+      "--locked",
+      "--test",
+      "smart_contract",
+      "legacy_text_and_json_remain_byte_identical_to_baseline"
+    ],
+    "exit_code": 0,
+    "raw_tee": "09a6cc570b0f44703b44ecd316b33e493f20dca796534f7b53ba7edd5fff5d02.log",
+    "raw_bytes": 459,
+    "seconds": 11.05,
+    "public_log": "raw/smart-isolation.green.raw.log.gz",
+    "public_raw_bytes": 392,
+    "public_raw_sha256": "71a9c71c8e11e27945b37e0069d69f3b557dfbd5859224075aaa381a09371eac"
+  },
+  {
+    "label": "clippy-final",
+    "date": "2026-11-07T18:57:53.9723918+01:00",
+    "head": "0a0fcc0756593cf06eac72d7bed472ebfdbeca53",
+    "command": [
+      "cargo",
+      "clippy",
+      "--workspace",
+      "--all-targets",
+      "--locked",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "exit_code": 101,
+    "raw_tee": "f50f113084c66cb8f2dd4d550f194d8d0bfd9a835c5061d9817ee651f71ff1b9.log",
+    "raw_bytes": 931,
+    "seconds": 8.49,
+    "public_log": "raw/clippy-final.raw.log.gz",
+    "public_raw_bytes": 797,
+    "public_raw_sha256": "ad312ea9788920d1d3025c26018ce773d7bb8aa57445f5bba0bc5bfa91f12937"
+  },
+  {
+    "label": "clippy-final2",
+    "date": "2026-11-07T18:58:27.5435333+01:00",
+    "head": "0a0fcc0756593cf06eac72d7bed472ebfdbeca53",
+    "command": [
+      "cargo",
+      "clippy",
+      "--workspace",
+      "--all-targets",
+      "--locked",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "exit_code": 101,
+    "raw_tee": "cc2f9bf44f54e9f5272f5825fc89d78dfaf7d6707481824054972f3b474e1a2b.log",
+    "raw_bytes": 609,
+    "seconds": 1.47,
+    "public_log": "raw/clippy-final2.raw.log.gz",
+    "public_raw_bytes": 542,
+    "public_raw_sha256": "63d5dcbbab883f4eabdf2ae2c6e74d999af244937dce907f173ea12cfb1939fa"
+  },
+  {
+    "label": "clippy-final3",
+    "date": "2026-11-07T18:58:43.0430351+01:00",
+    "head": "0a0fcc0756593cf06eac72d7bed472ebfdbeca53",
+    "command": [
+      "cargo",
+      "clippy",
+      "--workspace",
+      "--all-targets",
+      "--locked",
+      "--",
+      "-D",
+      "warnings"
+    ],
+    "exit_code": 0,
+    "raw_tee": "286aafa48676d80c140051243a0c7d9e465ff266f2b44319dce2778cb0604021.log",
+    "raw_bytes": 186,
+    "seconds": 1.18,
+    "public_log": "raw/clippy-final3.raw.log.gz",
+    "public_raw_bytes": 119,
+    "public_raw_sha256": "e4b973795db3193624a5bb9b528ba100c00c7b1458d97751a89adabf86a32b6d"
+  },
+  {
+    "label": "fmt-final2",
+    "date": "2026-11-07T18:58:58.3434377+01:00",
+    "head": "0a0fcc0756593cf06eac72d7bed472ebfdbeca53",
+    "command": [
+      "cargo",
+      "fmt",
+      "--all",
+      "--",
+      "--check"
+    ],
+    "exit_code": 0,
+    "raw_tee": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855.log",
+    "raw_bytes": 0,
+    "seconds": 1.04
+  },
+  {
+    "label": "build-release-final",
+    "date": "2026-11-07T18:58:59.4403171+01:00",
+    "head": "0a0fcc0756593cf06eac72d7bed472ebfdbeca53",
+    "command": [
+      "cargo",
+      "build",
+      "--locked",
+      "--release"
+    ],
+    "exit_code": 0,
+    "raw_tee": "5da9fe3df0f2fd4d1f88336205d3d3cd0a4fe1a8d8f3e9a2cd26c6e91e7a38cd.log",
+    "raw_bytes": 177,
+    "seconds": 41.85,
+    "public_log": "raw/build-release-final.raw.log.gz",
+    "public_raw_bytes": 110,
+    "public_raw_sha256": "23a07fb4466cb19aac373f8a77bc4b3384465bb6efc73071488eed3e49754fcb"
+  },
+  {
+    "label": "suite-final",
+    "date": "2026-11-07T18:59:41.3421768+01:00",
+    "head": "0a0fcc0756593cf06eac72d7bed472ebfdbeca53",
+    "command": [
+      "cargo",
+      "test",
+      "--workspace",
+      "--locked",
+      "--no-fail-fast"
+    ],
+    "exit_code": 0,
+    "raw_tee": "612820af3796ac6b3b4ad39d1c3878641a8fd92f2fe494ca316f90f6c108ef1d.log",
+    "raw_bytes": 138007,
+    "seconds": 150.42,
+    "public_log": "raw/suite-final.raw.log.gz",
+    "public_raw_bytes": 137806,
+    "public_raw_sha256": "7ec8699ca2a19c4fd893bcbd574dfdf4602d6300b9635a9ff2229859d1990be8"
+  }
+]

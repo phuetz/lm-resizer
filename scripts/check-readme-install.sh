@@ -15,16 +15,21 @@ done
 
 version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
 
-for file in README.md README.fr.md; do
-    if ! grep -qF "v$version/install.sh" "$file"; then
-        printf "Erreur : commande install.sh dans %s ne mentionne pas la version v%s.\n" "$file" "$version" >&2
-        fail=1
-    fi
-    if ! grep -qF "v$version/install.ps1" "$file"; then
-        printf "Erreur : commande install.ps1 dans %s ne mentionne pas la version v%s.\n" "$file" "$version" >&2
-        fail=1
-    fi
-done
+# The version checker distinguishes candidate-only source installation from
+# signed release download commands and checks the prepared release-guide text.
+node scripts/check-release-version.cjs || fail=1
+if grep -q "^release_key=''$" install.sh; then
+    for file in README.md README.fr.md docs/index.html; do
+        if grep -Eq 'https://raw[.]githubusercontent[.]com/phuetz/lm-resizer/v[^ /]+/install[.](sh|ps1)' "$file"; then
+            printf >&2 '%s\n' "Unavailable signed download offered by $file"
+            fail=1
+        fi
+    done
+    for file in README.md docs/index.html; do
+        grep -qF "Release candidate $version, unpublished" "$file" || fail=1
+    done
+    grep -qF "Version candidate $version, non publiée" README.fr.md || fail=1
+fi
 
 if [ "$fail" -eq 1 ]; then
     exit 1

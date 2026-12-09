@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::{Command, Output};
 
 /// Lignes qu'un test réussi peut faire afficher sans aucun drapeau, au milieu d'une sortie de lanceur.
-const LEAK: &str = "Permission denied: cannot read /home/alice/.ssh/id_rsa\n\
+const LEAK: &str = "Permission denied: cannot read /workspace/fixture/.ssh/id_rsa\n\
 CVE-2024-99999: token sk-live-SECRET left in target/debug\n\
 insecure: TLS verification disabled\n\
 1 file changed, 2 insertions(+)\n\
@@ -208,7 +208,7 @@ fn git(dir: &Path, args: &[&str]) -> Vec<u8> {
     out.stdout
 }
 
-/// Contre-revue du 9 octobre 2026 sur `de2ff41` : un vrai test réussi écrit `git log --format=%s`
+/// Régression de sortie brute : un vrai test réussi écrit `git log --format=%s`
 /// par `std::io::stdout().write_all`, sans drapeau d'affichage ; `cargo test` émet l'historique et la
 /// vue n'en gardait que `1 passed, 0 failed`. Le code 0 rend la sortie intacte, entrée vide comprise.
 #[test]
@@ -296,8 +296,7 @@ fn relay() {
     assert!(view.contains(&direct), "{view:?}");
 }
 
-/// Formes relevées par les revues du 9 octobre 2026 (revue indépendante B1, contre-audit Grok) et
-/// voisines. Chacune lance des tests ; à code 0, sa sortie doit passer intacte.
+/// Formes de lanceurs et enveloppes voisines. Chacune lance des tests ; à code 0, sa sortie doit passer intacte.
 const RUNNER_FORMS: &[(&str, &str)] = &[
     ("cargo", "cargo test"),
     ("cargo", "cargo.cmd test"),
@@ -390,8 +389,8 @@ fn tool_output(state: &Path, command: &str, code: &str, raw: &str) -> Value {
     serde_json::from_slice(&out.stdout).unwrap()
 }
 
-/// Une seule reconnaissance des lanceurs : toutes les formes restent brutes à tout statut. Revue indépendante B1 (`npm exec --yes jest`, `npx --no-install jest`,
-/// `cargo.cmd test`, `cargo.EXE test`, `pytest.cmd -q`, `npx.cmd jest`) et contre-audit Grok
+/// Une seule reconnaissance des lanceurs : toutes les formes restent brutes à tout statut. Formes enveloppées (`npm exec --yes jest`, `npx --no-install jest`,
+/// `cargo.cmd test`, `cargo.EXE test`, `pytest.cmd -q`, `npx.cmd jest`) et formes Python
 /// (`python3.11 -m pytest`, `python3.12 -m pytest`) : à code 0, les avertissements disparaissaient.
 #[test]
 fn every_test_runner_form_is_raw_on_success_and_failure() {
@@ -523,13 +522,13 @@ fn mcp_tool_output_keeps_a_successful_launcher_form_raw() {
     }
 }
 
-/// Contre-audit Grok du 9 octobre : en échec, la vue `cargo test` ne gardait que les blocs
+/// Régression de conservation des diagnostics : en échec, la vue `cargo test` ne gardait que les blocs
 /// `---- … stdout ----` et le bilan ; le CVE, le `Permission denied`, un `warning:` et un `error:`
 /// écrits hors des blocs disparaissaient. Aucune ligne, même de grammaire apparente, n’est retirée.
 #[test]
 fn a_failed_cargo_test_keeps_every_line_including_apparent_grammar() {
     let dir = tempfile::tempdir().unwrap();
-    let raw = "   Compiling leak v0.1.0 (/tmp/leak)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.31s\n     Running unittests src/main.rs (target/debug/deps/leak-1)\n\nrunning 2 tests\ntest ok ... ok\ntest leak ... FAILED\nPermission denied: cannot read /home/alice/.ssh/id_rsa\nCVE-2024-99999: token sk-live-SECRET left in target/debug\nwarning: something\nerror: boom outside the block\n\nfailures:\n\n---- leak stdout ----\nassertion left == right failed\n\nfailures:\n    leak\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\nerror: test failed, to rerun pass `--bin leak`\n";
+    let raw = "   Compiling leak v0.1.0 (/tmp/leak)\n    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.31s\n     Running unittests src/main.rs (target/debug/deps/leak-1)\n\nrunning 2 tests\ntest ok ... ok\ntest leak ... FAILED\nPermission denied: cannot read /workspace/fixture/.ssh/id_rsa\nCVE-2024-99999: token sk-live-SECRET left in target/debug\nwarning: something\nerror: boom outside the block\n\nfailures:\n\n---- leak stdout ----\nassertion left == right failed\n\nfailures:\n    leak\n\ntest result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s\n\nerror: test failed, to rerun pass `--bin leak`\n";
     fake(dir.path(), "cargo", raw, 101);
     let (out, report) = exec_json(dir.path(), &["cargo", "test"]);
     assert_eq!(out.status.code(), Some(101));

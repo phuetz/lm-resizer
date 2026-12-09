@@ -1,0 +1,14 @@
+[
+  {
+    "path": ".flotte/qa/utf16.bin",
+    "sha256": "3fb0cd4b8370183b8946f36bb62cb4ee972bac68ce003862283e22a764c83b0d"
+  },
+  {
+    "path": ".flotte/preuves/utf16-pwsh-redirection.bin",
+    "sha256": "3fb0cd4b8370183b8946f36bb62cb4ee972bac68ce003862283e22a764c83b0d"
+  },
+  {
+    "path": ".flotte/preuves/utf16-cmd-redirection.bin",
+    "sha256": "3fb0cd4b8370183b8946f36bb62cb4ee972bac68ce003862283e22a764c83b0d"
+  }
+]

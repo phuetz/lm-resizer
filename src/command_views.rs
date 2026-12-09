@@ -17,15 +17,18 @@ pub fn direct_args(command: &[String]) -> Option<Vec<String>> {
 /// (`-C <dir>`, `-c <clé=valeur>`, `--git-dir`, `--no-pager`…), pour reconnaître la sous-commande.
 /// `None` quand aucune sous-commande ne se lit sûrement (option inconnue en fin de ligne).
 pub fn git_without_globals(command: &[String]) -> Option<Vec<String>> {
-    let (_, from_subcommand) = git_split_globals(command)?;
+    let from_subcommand = git_subcommand(command)?;
     let mut out = vec![command.first()?.clone()];
-    out.extend(from_subcommand);
+    out.extend_from_slice(from_subcommand);
     Some(out)
 }
 
-/// Sépare `git [options globales] <sous-commande> …` en (options globales, sous-commande et suite).
-fn git_split_globals(command: &[String]) -> Option<(Vec<String>, Vec<String>)> {
-    let mut rest = &command[1..];
+/// Repère la sous-commande avec les limites d'arguments fournies par l'appelant.
+pub fn git_subcommand<S: AsRef<str>>(command: &[S]) -> Option<&[S]> {
+    let (program, mut rest) = command.split_first()?;
+    if super::command_basename(program.as_ref()) != "git" {
+        return None;
+    }
     // Options globales qui prennent la valeur suivante (sans `=`).
     const WITH_VALUE: [&str; 7] = [
         "-C",
@@ -37,11 +40,11 @@ fn git_split_globals(command: &[String]) -> Option<(Vec<String>, Vec<String>)> {
         "--config-env",
     ];
     while let Some(first) = rest.first() {
+        let first = first.as_ref();
         if !first.starts_with('-') {
-            let globals = command[1..command.len() - rest.len()].to_vec();
-            return Some((globals, rest.to_vec()));
+            return Some(rest);
         }
-        rest = if WITH_VALUE.contains(&first.as_str()) {
+        rest = if WITH_VALUE.contains(&first) {
             rest.get(2..)?
         } else {
             &rest[1..]
@@ -353,6 +356,45 @@ fn is_commit_header(row: &str) -> bool {
     })
 }
 
+/// Distinguish renderers that preserve their facts from views that elide lines.
+/// Git log's renderer only changes indentation or clips/removes whole lines,
+/// so its missing lines (including repeated trailers) can be counted directly.
+pub fn has_omitted_lines(filter: &str, raw: &str, view: &str) -> bool {
+    if raw == view {
+        return false;
+    }
+    let kind = filter.strip_prefix("native:").unwrap_or(filter);
+    if matches!(
+        kind,
+        "git-status" | "container-table" | "container-logs" | "tree" | "python-lint"
+    ) {
+        return false;
+    }
+    if kind == "find" {
+        return crate::file_views::paths_omit_records(raw);
+    }
+    if kind == "grep" {
+        return crate::file_views::search_omits_records(raw);
+    }
+    // Patch v2 is a reversible codec, not a set of omitted source lines.
+    if matches!(kind, "git-diff" | "git-show")
+        && patch_view::expand(view).is_ok_and(|expanded| expanded == raw)
+    {
+        return false;
+    }
+    let mut remaining = std::collections::HashMap::<&str, usize>::new();
+    for line in view.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        *remaining.entry(line).or_default() += 1;
+    }
+    for line in raw.lines().map(str::trim).filter(|line| !line.is_empty()) {
+        match remaining.get_mut(line) {
+            Some(count) if *count > 0 => *count -= 1,
+            _ => return true,
+        }
+    }
+    false
+}
+
 /// `git log` sans sentinelle (avec ou sans `--stat`) : un enregistrement par commit, aucun commit
 /// perdu. Les barres de proportion `+++---` disparaissent (le nombre de lignes reste), ainsi que
 /// les lignes vides et les pieds `Signed-off-by` / `Co-authored-by`. Les trois premières
@@ -400,15 +442,24 @@ fn git_log_records(raw: &str) -> Option<String> {
             {
                 continue;
             }
-            // Titre + trois lignes de corps au plus. Le titre est une identité du commit : jamais
-            // coupé ; les lignes de corps le sont à 100 caractères.
+            // Titre + trois lignes de corps au plus, plus les bandes de preuve/sécurité.
+            // Le titre est une identité du commit : jamais coupé ; les lignes ordinaires de
+            // corps le sont à 100 caractères, les bandes conservées à 300.
+            let keep_trailer = ["Tested:", "Breaking:", "Security:", "Fixes:"]
+                .iter()
+                .any(|prefix| text.starts_with(prefix));
             if message_rows < 4 {
                 if message_rows == 0 {
                     out.push(format!("  {text}"));
+                } else if keep_trailer {
+                    out.push(format!("  {}", clipped(text, 300)));
                 } else {
                     out.push(format!("  {}", clipped(text, 100)));
                 }
                 message_rows += 1;
+            } else if keep_trailer {
+                flush(&mut out, &mut hidden);
+                out.push(format!("  {}", clipped(text, 300)));
             } else {
                 hidden += 1;
             }
@@ -675,6 +726,43 @@ mod tests {
         assert_eq!(
             git_log(raw, true),
             "commit aaaaaaaa\n  Author: Alice <a@example.test>\n  Date: today\n  title\n  ligne 1\n  ligne 2\n  ligne 3\n  [+2 message lines omitted]\ncommit bbbbbbbb (HEAD -> main)\n  Merge: aaaaaaa ccccccc\n  Author: Bob <b@example.test>\n  Date: yesterday\n  fusion\ncommit cccccccc\n  Author: Zoé <z@example.test>\n  Date: before"
+        );
+    }
+    #[test]
+    fn plain_log_keeps_tested_and_security_trailers_beyond_body_limit() {
+        let raw = concat!(
+            "commit 4c7d6858444264e97fb8079b386c159b0febbbae\n",
+            "Author: Alice <a@example.test>\n",
+            "Date:   Mon Nov 9 03:09:26 2026 +0100\n\n",
+            "    test: garder les empreintes cohérentes avec la recette corrigée\n\n",
+            "    Le manifeste historique couvre aussi env.ps1. Ses taille et empreintes suivent le préflight ripgrep ajouté pendant la reprise afin que les preuves restent contrôlables.\n\n",
+            "    Confidence: high\n",
+            "    Scope-risk: narrow\n",
+            "    Tested: 33 entrées des deux manifestes, tailles et SHA-256 bruts/gzip sans écart ; CSV de 2950 résultats\n\n",
+            "commit bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\n",
+            "Author: Bob <b@example.test>\n",
+            "Date:   Sun Nov 8 10:00:00 2026 +0100\n\n",
+            "    second sujet\n\n",
+            "    détail 1\n",
+            "    détail 2\n",
+            "    détail 3\n",
+            "    détail 4 omis\n",
+            "    détail 5 omis\n",
+            "    Security: vérification stricte des signatures avant extraction\n",
+            "    détail 6 omis\n",
+        );
+        let view = git_log(raw, true);
+        assert!(
+            view.contains(
+                "Tested: 33 entrées des deux manifestes, tailles et SHA-256 bruts/gzip sans écart ; CSV de 2950 résultats"
+            ),
+            "ligne Tested: absente ou tronquée dans:\n{view}"
+        );
+        assert!(
+            view.contains(
+                "  [+2 message lines omitted]\n  Security: vérification stricte des signatures avant extraction\n  [+1 message lines omitted]"
+            ),
+            "ordre des omissions et du trailer Security: inattendu dans:\n{view}"
         );
     }
     #[test]

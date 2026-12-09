@@ -31,6 +31,51 @@ fn write_records(state: &std::path::Path, records: &[Value]) {
     )
     .unwrap();
 }
+
+#[test]
+fn stats_group_git_log_by_subcommand() {
+    let state = tempfile::tempdir().unwrap().keep();
+    let repo_path = state.join("depot fictif");
+    fs::create_dir(&repo_path).unwrap();
+    let legacy = [
+        "git --no-pager log -1",
+        "git -C depot -c core.quotepath=false log -1",
+        "nice -n 10 git --git-dir=.git log -1",
+    ]
+    .map(|command| record("native:git-log", command, 40, 40, 0));
+    write_records(&state, &legacy);
+
+    let output = cli(
+        &state,
+        &[
+            "exec",
+            "--",
+            "git",
+            "-C",
+            repo_path.to_str().unwrap(),
+            "-c",
+            "core.pager=programme fictif",
+            "--git-dir",
+            ".git",
+            "log",
+            "-h",
+        ],
+    );
+    assert_eq!(output.status.code(), Some(129), "{output:?}");
+    let report = stats(&state);
+    let groups: Vec<_> = report["exec_history"]["by_command"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| (&row["name"], &row["commands"]))
+        .collect();
+    assert_eq!(
+        groups,
+        vec![(&json!("git log"), &json!(4))],
+        "Git global options must not split the git log bucket"
+    );
+}
+
 #[test]
 fn historical_mixed_filters_use_net_savings() {
     let state = tempfile::tempdir().unwrap();

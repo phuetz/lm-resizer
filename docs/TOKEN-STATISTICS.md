@@ -45,6 +45,11 @@ Cet encodage est une référence reproductible de la famille GPT-4o. Il ne mesur
 
 ### Octets et portée de `stats --json`
 
+`exec_history.exec_history_invalid_lines` compte les lignes non vides qui ne
+sont pas des objets JSON valides et ont été ignorées. Ce nombre concerne tout
+le fichier, y compris avec `--project`, car une ligne invalide ne peut pas être
+attribuée fiablement à un projet. La vue Markdown signale un compte non nul.
+
 `entries` et `empty` concernent uniquement le stockage CCR, identifié par `entries_scope: "ccr_store"`. `has_activity` signale au moins une entrée CCR, une commande enregistrée, une récupération ou une requête proxy ; un stockage vide n'implique donc pas un historique vide. Le filtre `--project` s'applique à l'historique d'exécution présenté ; les données CCR, les récupérations et le proxy restent globaux. Le même contrat est exposé par la CLI, MCP (`lm_resizer_stats`) et HTTP (`GET /stats`).
 
 Dans `exec_history` et ses ventilations, `bytes_saved` est signé : c'est la somme des différences `original_bytes - compressed_bytes` des enregistrements possédant les deux champs. `net_bytes_saved` conserve cette même valeur. Les anciens enregistrements incomplets ne contribuent ni aux totaux d’octets ni à ces sommes ; leur champ `bytes_saved` reste utilisé pour l'estimation historique des jetons. Les enregistrements ne sont pas modifiés. Le champ `bytes_saved` des rapports individuels et des nouveaux enregistrements est également signé, y compris pour `tool-output` et `pipe`.

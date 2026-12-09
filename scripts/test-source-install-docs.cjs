@@ -1,6 +1,12 @@
 // Guard the source install paths for both shells; no downloads or builds.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const version = fs.readFileSync('Cargo.toml', 'utf8').match(/^version\s*=\s*"([^"]+)"/m)?.[1];
+if (!version) throw new Error('Cargo.toml: package version required');
+const versionPattern = version.replace(/\./g, '\\.');
+const clonePattern = new RegExp(`git clone --branch v${versionPattern} https://github\\.com/phuetz/lm-resizer\\.git`);
 for (const file of ['README.md', 'README.fr.md', 'docs/CLAUDE_CODEX.md']) {
   const doc = fs.readFileSync(file, 'utf8');
   const blocks = [...doc.matchAll(/(?:```|~~~)powershell\r?\n([\s\S]*?)(?:```|~~~)/g)].map(m => m[1]);
@@ -32,25 +38,44 @@ for (const file of ['README.md', 'README.fr.md']) {
       `${file}: every installer must match rust-toolchain.toml`);
   }
   assert.match(doc, /\. "\$HOME\/\.cargo\/env"/);
-  assert.match(doc, /git clone --branch v0\.2\.7 https:\/\/github\.com\/phuetz\/lm-resizer\.git/);
-  assert.match(doc, /cd lm-resizer/);
+  const unpublished = /^release_key=''$/m.test(fs.readFileSync('install.sh', 'utf8'));
+  if (unpublished) {
+    assert.match(doc, /existing checkout|checkout existant/);
+    assert.doesNotMatch(doc, clonePattern);
+    assert.match(fs.readFileSync('docs/RELEASE.md', 'utf8'), clonePattern);
+  } else {
+    assert.match(doc, clonePattern);
+    assert.match(doc, /cd lm-resizer/);
+  }
   assert.match(doc, /ca-certificates curl git gcc g\+\+ libc6-dev/);
   assert.match(doc, /rust-toolchain\.toml/);
-  assert.match(doc, /lm-resizer 0\.2\.7/);
+  assert.match(doc, new RegExp(`lm-resizer ${versionPattern}`));
   assert.match(doc, /\[raw: [a-f0-9]{12}\]/);
   assert.match(doc, /\.log/);
+  const uninstall = doc.split(/^## (?:Uninstall|Désinstaller|Désinstallation)\s*$/m)[1]?.split(/^## /m)[0];
+  assert.ok(uninstall, `${file}: missing uninstall instructions`);
+  assert.doesNotMatch(uninstall, /rm -rf|Remove-Item[^\r\n]*-Recurse|tee purge --all/,
+    `${file}: uninstall must leave unrelated files in a shared state directory alone`);
+  assert.match(uninstall, /ccr\.sqlite3-wal/);
+  assert.match(uninstall, /exec-history\.jsonl/);
   for (const m of doc.matchAll(/(?:```|~~~)(?:bash|sh)\r?\n([\s\S]*?)(?:```|~~~)/g)) {
     if (process.platform !== 'win32') {
-      const check = require('node:child_process').spawnSync('bash', ['-n'], { input: m[1], encoding: 'utf8' });
-      assert.equal(check.status, 0, `${file}: invalid shell example: ${check.stderr}`);
+      // A file avoids a synchronous stdin pipe hanging on restricted hosts.
+      const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'lmr-shell-syntax-'));
+      try {
+        const sample = path.join(scratch, 'sample.sh');
+        fs.writeFileSync(sample, m[1], { mode: 0o600 });
+        const check = require('node:child_process').spawnSync('bash', ['-n', sample],
+          { encoding: 'utf8', timeout: 10000 });
+        assert.equal(check.status, 0, `${file}: invalid shell example: ${check.error || check.stderr}`);
+      } finally {
+        fs.rmSync(scratch, { recursive: true, force: true });
+      }
     }
   }
 }
-// Windows Node fallback: the script it writes is the script PowerShell runs, at the released version
-// (0.2.7 preparation changed the URL and `-File` but left `createWriteStream('lm-install-0.2.6.ps1')`).
+// Windows Node fallback: the script it writes is the script PowerShell runs, at the released version.
 {
-  const version = fs.readFileSync('Cargo.toml', 'utf8').match(/^version\s*=\s*"([^"]+)"/m)?.[1];
-  assert.ok(version, 'Cargo.toml: package version required');
   const doc = fs.readFileSync('docs/WINDOWS.md', 'utf8');
   const written = [...doc.matchAll(/createWriteStream\('([^']+)'/g)].map(m => m[1]);
   const run = [...doc.matchAll(/-File \.\\(lm-install-[^\s`]+\.ps1)/g)].map(m => m[1]);

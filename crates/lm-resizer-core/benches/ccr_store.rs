@@ -89,11 +89,7 @@ impl CcrStore for LegacyMutexStore {
 
     fn get(&self, hash: &str) -> Option<String> {
         let mut g = self.inner.lock().unwrap();
-        let expired = match g.map.get(hash) {
-            Some(e) => e.inserted.elapsed() > self.ttl,
-            None => return None,
-        };
-        if expired {
+        if g.map.get(hash)?.inserted.elapsed() > self.ttl {
             g.map.remove(hash);
             return None;
         }

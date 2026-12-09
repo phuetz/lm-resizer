@@ -1,16 +1,77 @@
-# LM Resizer 0.2.7
+# LM Resizer 0.2.7 — release preparation
 
-La 0.2.6 est publiée. Cette version change le rendu des lanceurs de tests, ajoute une vue JSON compacte et réversible, et garde exact le texte d'un fichier lu par `git show`, `head` ou `tail`. Détail dans le CHANGELOG.
+This release preserves test output, makes recovery and accounting more explicit,
+and hardens local configuration, image parsing and the HTTP proxy. It has not
+been published by this preparation process.
 
-- **Sécurité (audit du 21/10/2026).** Les installeurs n'acceptent plus qu'une archive signée par le mainteneur (fichier `.sig`, clé publique écrite dans `install.sh` et `install.ps1`) ; la somme `.sha256`, servie par la même release, ne voyait pas une archive remplacée. `install.sh` demande désormais `openssl`. Le proxy `serve`/`wrap` refuse (403) les requêtes qu'un navigateur envoie pour une page d'une autre origine, montée WebSocket comprise : une page web ne peut plus dépenser la clé d'API du proxy. Corrigés aussi : `share`, `shared-get` et `shared-list` ne suivent plus un lien à la place de la base, `learn --write` ne recopie plus de commandes de l'historique dans le projet, et un texte de commande ne masque plus le rappel `[tee:<id>]`. Détail : `CHANGELOG.md`.
-- **Changement visible : un lanceur de tests en échec rend sa sortie entière.** En 0.2.6, un `cargo test`, pytest, `go test`, jest, vitest ou `dotnet test` en échec rendait une vue réduite (`FAILURES (n)`, blocs d'échec, bilan) ; un lanceur réussi sortait déjà brut. En 0.2.7, tout lanceur reconnu rend son corps intégral (`lossless:test-output`), succès comme échec, par `exec`, `tool-output`, `pipe` et MCP : un test peut imprimer n'importe quoi (un `git log` relayé, un avertissement de sécurité) qu'un résumé cacherait. Le code de sortie et l'en-tête `[FAIL]` gardent leur contrat ; le crochet n'enveloppe plus les tests. Le résumé reste disponible sur demande : `lm-resizer summary|test|err -- <commande>`.
-- **Vue JSON compacte et réversible (`lossless:json-columns`).** Un document JSON, ou au moins trois lignes NDJSON, devient une vue indentée où un tableau d'objets est une table : ordre des clés, valeurs communes et majoritaires factorisées, objets imbriqués aplatis, longs préfixes d'URL ou de chemin factorisés. L'en-tête dit que la vue porte les mêmes données, pas les mêmes octets, et donne `lm-resizer tee read <id>` pour l'original exact. Le codec décode sa propre vue et la compare au document (ordre des clés compris) avant de la rendre ; sinon le texte reste tel quel. Une clé dupliquée ou un nombre que `serde_json` réécrirait (`-0`, `1E3`) fait refuser la table.
-- **Le texte d'un fichier reste exact, JSON compris** : `cat`, `head`, `tail`, `bat`, `less`, `more`, `nl`, `tac`, `sed -n`, `git show <rév>:<chemin>` et `git cat-file` rendent le fichier octet pour octet. En 0.2.6, `head` et `tail` d'un JSON entier rendaient du JSON minifié.
-- **Banc du 19 octobre, rejoué avec ce binaire** (10 cas figés, 47 477 jetons `o200k_base`, 38 marqueurs, corpus non inclus dans cet export public) : LM Resizer 29 709 jetons (−37,42 %, 38/38), Headroom 0.41.0 en mode agent 32 685 (−31,16 %, 38/38), Headroom en mode historique sans ML 21 545 (−54,62 %, 36/38). L'avance de LM Resizer vient des deux cas JSON ; il ne gagne rien sur cinq cas et coûte 12 jetons de plus sur un échec de compilation (en-tête `[FAIL]`). Le mode historique de Headroom compresse davantage, mais perd 2 marqueurs sur les journaux. Sept cas sur dix sont synthétiques.
-- **61 captures de commandes** (`bench/real/rejouer.sh --sans-headroom`, non inclus dans cet export public, rejoué avec ce binaire) : médiane 0 %, moyenne 20,81 %, 61/61 bruts récupérés et codes conservés, 34/61 vues égales à la référence. C'est la conséquence des tests bruts (0.2.6 : 4,87 % / 27,61 %) ; cette mesure reste sous les seuils actuels de 0,00 % / 23,09 % et le script sort en code 1.
-- README : l'exemple « See it work » est une vraie réponse de l'API GitHub en vue JSON, et son tableau, faux sur trois lignes sur quatre avec le binaire 0.2.6, est rejoué par `tests/readme_example.rs`.
-- Distribution : la dépendance `lm-resizer-core` de la crate `lm-resizer` porte aussi sa version, ce qu'exige un empaquetage pour crates.io. Les deux crates n'y sont pas publiées.
+## Changes
 
-Limites : la vue JSON ne s'applique qu'à un document entier ; un extrait (`head -n 3`) est rendu tel quel, et un JSON imprimé par `python3 -c` ou `awk` reste minifié, sans rappel `tee read`, comme en 0.2.6. Les gains du banc ne valent que pour ses corpus déclarés ; aucun gain universel ni coût fournisseur n'est promis. Windows et macOS n'ont pas été rejoués pour cette préparation. Le proxy n'authentifie toujours pas ses clients locaux (voir `SECURITY.md`).
+- Recognized test runners, including Cargo and Vitest, return their complete
+  output on success and failure (`lossless:test-output`). Exit codes are preserved.
+  This intentionally takes precedence over automatic test summaries. Use the
+  explicit `summary`, `test` or `err` commands when you request a summary.
+- JSON column views validate their decoded content before returning a compact
+  representation. File-reading commands preserve the original text. Recovery
+  references point to the original captured output.
+- Execution statistics count tokens consistently and expose signed net byte
+  savings. `entries` and `empty` describe the CCR store; `entries_scope` names
+  that scope and `has_activity` includes execution, retrieval and proxy activity.
+  Thus an empty CCR store can legitimately coexist with recorded commands.
+- Repeated consecutive journalctl short-format records are grouped only when
+  their host, unit, PID and message match exactly. The first and last timestamps,
+  repetition count and diagnostic lines remain visible. Original output remains
+  available through the execution's recovery reference.
+- Proxy response reads are bounded; user input and tool arguments are preserved.
+  Configuration writes reject unsafe symbolic links. Project-scoped removal
+  preserves global configuration. JPEG/GIF parsing rejects truncated images;
+  WASM input lengths are checked before forming slices.
+- Offline package assembly and acceptance scripts are explicitly allowed by the
+  Rust-only runtime check. Python is required for those development scripts,
+  not for running the native CLI.
 
-Sources des chiffres et détails : [CHANGELOG](https://github.com/phuetz/lm-resizer/blob/v0.2.7/CHANGELOG.md), [sorties de tests brutes](https://github.com/phuetz/lm-resizer/blob/v0.2.7/bench/native/test-output-raw-20261015.md), [limites des vues](https://github.com/phuetz/lm-resizer/blob/v0.2.7/docs/KNOWN-MISSES.md). Le corpus du banc du 19 octobre, ses résultats et le script de rejeu des 61 captures ne sont pas inclus dans cet export public : ces chiffres ne sont pas rejouables depuis le dépôt.
+## Validation and limitations
+
+Validation is platform- and revision-specific. Earlier Linux candidate checks
+exercised the suite with loopback sockets, including the networking checks in
+`api_key_hygiene`, `proxy_security` and `stats_interfaces`. These checks remain
+enabled; a restricted host that refuses loopback sockets cannot validate them.
+The earlier restricted run is not the final validation status of all Linux hosts.
+On 21 November 2026 the full `scripts/check-release.sh` run passed on Linux on the
+final candidate tree (1681 Rust tests passed, 0 failed, 2 ignored doctests, ending
+with `lm-resizer release check passed`). The 6 November run below is superseded for
+Linux; it says nothing about native Windows, SmartScreen, a non-administrator
+account or macOS.
+
+The 6 November publication preparation replayed the corrected portable byte
+control on Linux: all eight cases passed. Its full workspace run recorded
+1626 passed, nine failures at denied socket creation, and two ignored tests.
+`check-release.sh` stopped while fetching the pinned comparison archive because
+DNS was unavailable. It has not passed through to the signing gate on this host;
+the signing-key check, run separately, rejects the intentionally empty key.
+
+Windows x86_64 candidate validation on 5 November used Rust 1.95.0/MSVC:
+
+- The author recorded 441 passed tests, no failures, plus source installation.
+- An independent replay recorded 440 passed and one failure: ripgrep was absent
+  from that replay's PATH. This is a prerequisite limitation, not a fully green
+  independent Windows suite. Git and ripgrep must be available for the full run.
+- Native PowerShell/cmd producers, accented paths, CRLF, exit-code propagation
+  and byte-for-byte tee recovery were exercised. The portable Python byte
+  contract still needs its own native-Windows replay after the control fix.
+
+Portable checks on Linux do not constitute native Windows execution. Re-run the
+full release checks on the exact final publication tree and each claimed platform;
+prior results do not certify a later tree or a signed download.
+
+Large failing Vitest output is deliberately not reduced automatically. Synthetic
+fixtures exercise preservation of bytes and failure exit codes; they do not
+constitute a real Vitest execution or a compression improvement.
+Journal grouping currently handles English short timestamps only; other formats
+and nonidentical messages may remain unreduced.
+
+The local source archive is **unsigned**. Windows source validation is described
+above; **macOS was not executed**. Installer
+signature verification requires the maintainer's release key and signed release
+assets. The source archive is not an installer or a validated binary package.
+The local proxy does not authenticate local clients; see [SECURITY](../SECURITY.md).
+No universal compression ratio or provider billing savings are promised.

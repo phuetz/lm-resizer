@@ -182,7 +182,10 @@ pub fn emit_opaque_ccr_marker(
         .map(|b| format!("{b:02x}"))
         .collect();
     if let Some(s) = store {
-        s.put(&hash, payload);
+        if s.try_put(&hash, payload).is_err() || s.get(&hash).as_deref() != Some(payload) {
+            tracing::warn!("CCR storage failed; opaque payload preserved");
+            return payload.to_string();
+        }
     }
     let kind_str = match kind {
         OpaqueKind::Base64Blob => "base64",
@@ -212,6 +215,25 @@ pub fn compact_document(doc: Value) -> Value {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn failed_storage_preserves_opaque_payload() {
+        struct Reject;
+        impl crate::ccr::CcrStore for Reject {
+            fn put(&self, _: &str, _: &str) {}
+            fn get(&self, _: &str) -> Option<String> {
+                None
+            }
+            fn len(&self) -> usize {
+                0
+            }
+        }
+        let store: std::sync::Arc<dyn crate::ccr::CcrStore> = std::sync::Arc::new(Reject);
+        let payload = "x".repeat(1000);
+        assert_eq!(
+            super::emit_opaque_ccr_marker(&payload, &super::OpaqueKind::LongString, Some(&store)),
+            payload
+        );
+    }
     use super::*;
     use serde_json::json;
 

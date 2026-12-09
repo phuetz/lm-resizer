@@ -55,6 +55,26 @@ fn first_help_shows_a_working_example_before_the_command_list() {
 }
 
 #[test]
+fn exec_without_command_shows_double_dash_usage() {
+    let cli = IsolatedCli::new();
+    let output = cli.run(&["exec"]);
+    assert_eq!(output.status.code(), Some(2));
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        stderr.contains("Usage: lm-resizer exec [OPTIONS] -- <COMMAND>..."),
+        "{stderr}"
+    );
+
+    let help = cli.run(&["exec", "--help"]);
+    assert!(help.status.success());
+    let stdout = String::from_utf8(help.stdout).unwrap();
+    assert!(
+        stdout.contains("Usage: lm-resizer exec [OPTIONS] -- <COMMAND>..."),
+        "{stdout}"
+    );
+}
+
+#[test]
 fn missing_input_has_no_rust_backtrace() {
     IsolatedCli::new().assert_readable_error(
         &["compress", "--input", "absent.log"],

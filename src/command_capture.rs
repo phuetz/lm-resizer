@@ -163,6 +163,24 @@ fn spawn_producer(command: &mut Command) -> std::io::Result<std::process::Child>
     command.spawn()
 }
 
+fn configured_producer(command: &[String]) -> anyhow::Result<(&str, Command, bool)> {
+    let program = command
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("missing producer"))?;
+    let resolved = crate::resolve_command_path(program).unwrap_or_else(|| program.into());
+    let grouped = crate::capture_interrupt::should_create_process_group();
+    let waiting = if cfg!(unix) && grouped {
+        crate::exec_wrappers::with_waiting_setsid(command)
+    } else {
+        std::borrow::Cow::Borrowed(command)
+    };
+    let mut producer = build_command(&resolved, &waiting[1..]);
+    if grouped {
+        crate::capture_interrupt::configure_process_group(&mut producer);
+    }
+    Ok((program, producer, grouped))
+}
+
 /// Launch without an implicit shell on Unix. On Linux, also arrange for the
 /// producer to die with its parent.
 /// Linux : l'enfant reçoit SIGKILL quand `lm-resizer` meurt, même par `kill -9`, au lieu de lui
@@ -276,8 +294,13 @@ pub fn run(command: &[String]) -> anyhow::Result<Capture> {
 
 /// Capture stdout and stderr independently for the displayed view while the
 /// raw tee receives the unlabelled chunks in the order observed by the two
-/// drain workers. Streaming retains each channel's native destination.
-pub fn run_separated(command: &[String], stream: bool) -> anyhow::Result<Capture> {
+/// drain workers. In JSON streaming mode both live channels go to stderr so
+/// stdout remains available for the final machine-readable report.
+pub fn run_separated(
+    command: &[String],
+    stream: bool,
+    stdout_to_stderr: bool,
+) -> anyhow::Result<Capture> {
     #[derive(Clone, Copy)]
     enum Channel {
         Stdout,
@@ -305,16 +328,11 @@ pub fn run_separated(command: &[String], stream: bool) -> anyhow::Result<Capture
         }
     }
 
-    let (program, args) = command
-        .split_first()
-        .ok_or_else(|| anyhow::anyhow!("missing producer"))?;
-    let resolved = crate::resolve_command_path(program).unwrap_or_else(|| program.into());
-    let mut producer = build_command(&resolved, args);
+    let (program, mut producer, grouped) = configured_producer(command)?;
     producer
         .stdin(Stdio::inherit())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let grouped = crate::capture_interrupt::configure_process_group(&mut producer);
     let interrupt_guard = crate::capture_interrupt::relay_interruptions(grouped)
         .map_err(|error| anyhow::anyhow!("cannot install producer interruption relay: {error}"))?;
     let result = spawn_producer(&mut producer);
@@ -365,12 +383,14 @@ pub fn run_separated(command: &[String], stream: bool) -> anyhow::Result<Capture
                 Channel::Stdout => {
                     stdout_bytes.extend_from_slice(&chunk);
                     if show_stdout {
-                        let mut output = std::io::stdout().lock();
-                        if output
-                            .write_all(&chunk)
-                            .and_then(|()| output.flush())
-                            .is_err()
-                        {
+                        let written = if stdout_to_stderr {
+                            let mut output = std::io::stderr().lock();
+                            output.write_all(&chunk).and_then(|()| output.flush())
+                        } else {
+                            let mut output = std::io::stdout().lock();
+                            output.write_all(&chunk).and_then(|()| output.flush())
+                        };
+                        if written.is_err() {
                             show_stdout = false;
                         }
                     }
@@ -420,17 +440,12 @@ pub fn run_separated(command: &[String], stream: bool) -> anyhow::Result<Capture
 }
 
 fn run_shared(command: &[String]) -> anyhow::Result<Capture> {
-    let (program, args) = command
-        .split_first()
-        .ok_or_else(|| anyhow::anyhow!("missing producer"))?;
-    let resolved = crate::resolve_command_path(program).unwrap_or_else(|| program.into());
+    let (program, mut producer, grouped) = configured_producer(command)?;
     let (mut reader, writer) = std::io::pipe()?;
-    let mut producer = build_command(&resolved, args);
     producer
         .stdin(Stdio::inherit())
         .stdout(Stdio::from(writer.try_clone()?))
         .stderr(Stdio::from(writer));
-    let grouped = crate::capture_interrupt::configure_process_group(&mut producer);
     // Install before spawn so a signal cannot terminate lm-resizer in the
     // interval between creating the producer and registering the relay.
     let interrupt_guard = crate::capture_interrupt::relay_interruptions(grouped)

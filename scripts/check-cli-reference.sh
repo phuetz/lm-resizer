@@ -3,7 +3,7 @@
 # affichée par `lm-resizer --help` (récursivement) manque dans docs/CLI-REFERENCE.md.
 set -uo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-bin="${1:-${LM_RESIZER_BIN:-$root/target/release/lm-resizer}}"
+bin="${1:-${LM_RESIZER_BIN:-$("$root/scripts/cargo-target-dir.sh")/release/lm-resizer}}"
 ref="$root/docs/CLI-REFERENCE.md"
 [ -x "$bin" ] || { echo "binaire introuvable : $bin" >&2; exit 2; }
 [ -f "$ref" ] || { echo "référence introuvable : $ref" >&2; exit 2; }
