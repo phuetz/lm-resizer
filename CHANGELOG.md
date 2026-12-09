@@ -1,67 +1,10 @@
 # Changelog
 
-## [Unreleased]
-
-### Execution wrappers and statistics
-- Recognize POSIX/Linux execution wrappers (`env`, `nice`, `ionice`, `timeout`,
-  `stdbuf`, `nohup`, `setsid`, `chrt`, `taskset`) and chained combinations via a
-  single conservative unwrapper shared by filter routing, test-runner detection,
-  interactive/live-output guards, `rewrite`, `rewrite-shell`, the `PreToolUse`
-  hook and statistics aggregation. Unknown options or unreadable forms stay on
-  `lossless:generic`; output-adding wrappers (`time`, `strace`, `ltrace`,
-  `valgrind`, `perf`, `script`) are explicitly excluded so their output remains
-  verbatim. Wrapper diagnostic lines (such as `timeout -v` expiry messages) and
-  exit codes (e.g. `124`) are preserved by a wrapper-line guard.
-- **Conservative behavior on `setsid`, wrapped `git log`, and wrapped test
-  runners**:
-  - `setsid` without `-w`/`--wait` (including `setsid -c`, `setsid -f`, or
-    chained behind `nice`) is left untouched by `rewrite`, `rewrite-shell` and
-    `PreToolUse` hooks so detached non-TTY execution does not turn a child
-    failure into exit code `0`; `setsid -w`/`--wait` waits for the child and is
-    rewritten normally.
-  - Wrapped `git log` commands are intentionally not compacted (unwrapping
-    routes with `executed = false` to preserve the closed allowlist of
-    `git_log_compact_allowed`).
-  - Wrapped test runners (e.g. `nice -n 10 python3 -m pytest`,
-    `env A=1 nice -n 10 timeout 600 cargo test`) are now routed to
-    `lossless:test-output` and named by their inner command in `by_command`,
-    while their output remains verbatim/unreduced (0 bytes saved, as for
-    unwrapped test runners in 0.2.8).
-- **Statistics `by_command` key change**: `stats --json` (`summarize_history`)
-  recomputes `by_command` on read from the full command line stored in
-  `exec-history.jsonl`, so wrapped commands—including older `exec-history.jsonl`
-  entries written by previous versions—are reclassified on read under the inner
-  command name (e.g. `find src`, `cargo test`, `python3 -m` instead of `nice -n`
-  or `env FOO=1`). Only previously exported stats/snapshots keep the old
-  wrapper-prefixed keys, while `exec-history.jsonl` continues to record the full
-  executed command line.
-
-### Fixes and compatibility notes
-- Explicit `exec` without a terminal adds `-w` to recognized `setsid` wrappers
-  when capture creates a process group. A forked child is awaited and its exit
-  status is returned.
-- Successful `tee read` calls contribute to the `tee` source in retrieval
-  statistics, using the archive ID and the number of bytes delivered by a
-  full read, a line range, or a regex selection with context.
-- Execution statistics report signed byte and token savings, including in
-  `by_filter` and `by_command`, so larger views show measurable expansion.
-- `stats` groups Git commands by subcommand after skipping global options
-  such as `--no-pager`, `-C`, `-c`, and `--git-dir`. New Git history entries
-  preserve argument boundaries, including paths and values with spaces.
-- Recognized test runners preserve complete traces through
-  `lossless:test-output`, including diagnostics about Git identity.
-- `exec` prints a `[tee:…]` hint on stderr when it compacts JSON, keeping the
-  hint out of the JSON on stdout. Verbatim captures remain available through
-  `tee list` and `exec --json` without a visible recovery hint.
-- `tee list` shows captures newest first by modification time, with file
-  names breaking ties.
-- `rewrite` guards against self-wrapping by reporting `supported: false`
-  for `lm-resizer` invocations.
-
-## [0.2.8] - 2026-11-28
+## [0.2.8] - 2026-12-09
 
 Field-test fixes of 2026-11-23 (state directory, release tooling and tests),
-plus the publication-readiness corrections below.
+the publication-readiness corrections, and the recognition of execution
+wrappers with the related statistics fixes below.
 
 ### State directory
 - The default state directory is `~/.local/state/lm-resizer` on Linux and macOS
@@ -94,6 +37,10 @@ plus the publication-readiness corrections below.
   rustls-webpki, webpki-roots, url, tokio, anyhow, rustix and crossbeam-epoch
   among others. `cargo audit` reports no vulnerability; the two unmaintained
   transitive crates (`number_prefix`, `paste`) have no fixed upgrade.
+- `serde_json` moves to 1.0.157, which fixes RUSTSEC-2026-0649,
+  RUSTSEC-2026-0650 and RUSTSEC-2026-0659 (published on 2026-12-06).
+  `serde`, `serde_core` and `serde_derive` move to 1.0.230 and
+  `pin-project-lite` to 0.2.19, replacing versions yanked from crates.io.
 - The minimum Rust version for `lm-resizer-core` and `lm-resizer-wasm` rises
   from 1.86 to **1.89**. The RUSTSEC-2026-0459 fix forces it: `rusqlite` 0.43
   requires 1.89, `libsqlite3-sys` 0.40 and `encoding_rs` 0.8.44 require 1.88.
@@ -108,6 +55,62 @@ plus the publication-readiness corrections below.
   WASM crate (distributed through npm). The workspace author is set.
 
 Publication, signing and platform limitations: [release notes](docs/RELEASE-NOTES-0.2.8.md).
+
+### Execution wrappers and statistics
+- Recognize POSIX/Linux execution wrappers (`env`, `nice`, `ionice`, `timeout`,
+  `stdbuf`, `nohup`, `setsid`, `chrt`, `taskset`) and chained combinations via a
+  single conservative unwrapper shared by filter routing, test-runner detection,
+  interactive/live-output guards, `rewrite`, `rewrite-shell`, the `PreToolUse`
+  hook and statistics aggregation. Unknown options or unreadable forms stay on
+  `lossless:generic`; output-adding wrappers (`time`, `strace`, `ltrace`,
+  `valgrind`, `perf`, `script`) are explicitly excluded so their output remains
+  verbatim. Wrapper diagnostic lines (such as `timeout -v` expiry messages) and
+  exit codes (e.g. `124`) are preserved by a wrapper-line guard.
+- **Conservative behavior on `setsid`, wrapped `git log`, and wrapped test
+  runners**:
+  - `setsid` without `-w`/`--wait` (including `setsid -c`, `setsid -f`, or
+    chained behind `nice`) is left untouched by `rewrite`, `rewrite-shell` and
+    `PreToolUse` hooks so detached non-TTY execution does not turn a child
+    failure into exit code `0`; `setsid -w`/`--wait` waits for the child and is
+    rewritten normally.
+  - Wrapped `git log` commands are intentionally not compacted (unwrapping
+    routes with `executed = false` to preserve the closed allowlist of
+    `git_log_compact_allowed`).
+  - Wrapped test runners (e.g. `nice -n 10 python3 -m pytest`,
+    `env A=1 nice -n 10 timeout 600 cargo test`) are now routed to
+    `lossless:test-output` and named by their inner command in `by_command`,
+    while their output remains verbatim/unreduced (0 bytes saved, as for
+    unwrapped test runners).
+- **Statistics `by_command` key change**: `stats --json` (`summarize_history`)
+  recomputes `by_command` on read from the full command line stored in
+  `exec-history.jsonl`, so wrapped commands—including older `exec-history.jsonl`
+  entries written by previous versions—are reclassified on read under the inner
+  command name (e.g. `find src`, `cargo test`, `python3 -m` instead of `nice -n`
+  or `env FOO=1`). Only previously exported stats/snapshots keep the old
+  wrapper-prefixed keys, while `exec-history.jsonl` continues to record the full
+  executed command line.
+
+### Fixes and compatibility notes
+- Explicit `exec` without a terminal adds `-w` to recognized `setsid` wrappers
+  when capture creates a process group. A forked child is awaited and its exit
+  status is returned.
+- Successful `tee read` calls contribute to the `tee` source in retrieval
+  statistics, using the archive ID and the number of bytes delivered by a
+  full read, a line range, or a regex selection with context.
+- Execution statistics report signed byte and token savings, including in
+  `by_filter` and `by_command`, so larger views show measurable expansion.
+- `stats` groups Git commands by subcommand after skipping global options
+  such as `--no-pager`, `-C`, `-c`, and `--git-dir`. New Git history entries
+  preserve argument boundaries, including paths and values with spaces.
+- Recognized test runners preserve complete traces through
+  `lossless:test-output`, including diagnostics about Git identity.
+- `exec` prints a `[tee:…]` hint on stderr when it compacts JSON, keeping the
+  hint out of the JSON on stdout. Verbatim captures remain available through
+  `tee list` and `exec --json` without a visible recovery hint.
+- `tee list` shows captures newest first by modification time, with file
+  names breaking ties.
+- `rewrite` guards against self-wrapping by reporting `supported: false`
+  for `lm-resizer` invocations.
 
 ## [0.2.7] - unreleased, prepared 2026-11-06
 

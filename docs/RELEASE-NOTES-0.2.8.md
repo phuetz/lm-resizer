@@ -1,9 +1,10 @@
 # LM Resizer 0.2.8 — release preparation
 
 This release carries the field-test fixes of 2026-11-23 (state directory,
-release tooling and tests) and the publication-readiness corrections: a clippy
+release tooling and tests), the publication-readiness corrections (a clippy
 clean tree, a dependency lock without known vulnerabilities, and a version
-aligned to 0.2.8. It has not been published by this preparation process.
+aligned to 0.2.8), and the recognition of execution wrappers such as `nice`,
+`env` and `timeout`, with the related statistics fixes. It has not been published by this preparation process.
 
 ## Changes
 
@@ -28,6 +29,21 @@ aligned to 0.2.8. It has not been published by this preparation process.
   from 1.86 to 1.89, forced by the RUSTSEC-2026-0459 fix (`rusqlite` 0.43 needs
   1.89; `libsqlite3-sys` 0.40 and `encoding_rs` 0.8.44 need 1.88). The CLI
   keeps its 1.91 minimum.
+- `serde_json` moves to 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650 and
+  RUSTSEC-2026-0659, published on 2026-12-06); `serde` 1.0.230 and
+  `pin-project-lite` 0.2.19 replace yanked versions.
+- POSIX/Linux execution wrappers (`env`, `nice`, `ionice`, `timeout`,
+  `stdbuf`, `nohup`, `setsid`, `chrt`, `taskset`) are recognized by filter
+  routing, test-runner detection, `rewrite`, `rewrite-shell`, the
+  `PreToolUse` hook and statistics. Unknown forms stay on `lossless:generic`;
+  wrappers that add output (`time`, `strace`, `valgrind`, …) are excluded.
+  `setsid` without `--wait` and wrapped `git log` are left untouched.
+- `stats --json` reclassifies wrapped commands on read under their inner
+  command, including older history entries, and reports signed byte and
+  token savings. Git commands are grouped by subcommand after global options.
+- `exec` prints its `[tee:…]` hint on stderr when it compacts JSON, `tee list`
+  shows newest captures first, and `rewrite` refuses to wrap `lm-resizer`
+  itself.
 - Version 0.2.8 is aligned across the Cargo manifests, the lock, the npm
   package, the plugin metadata, both installers and the release documentation.
 - crates.io metadata is prepared: `documentation` for the CLI crate, a versioned
@@ -36,18 +52,20 @@ aligned to 0.2.8. It has not been published by this preparation process.
 
 ## Validation and limitations
 
-Validation is platform- and revision-specific. On 28 November 2026, on Linux
+Validation is platform- and revision-specific. On 9 December 2026, on Linux
 x86_64 with Rust 1.95.0, the following commands passed on the prepared tree:
 
-- `cargo build --workspace --release --locked`: exit 0, 223 crates compiled.
+- `cargo build --workspace --release --locked`: exit 0.
 - `cargo test --workspace --release --locked --no-fail-fast`: exit 0,
-  89 test binaries, 1701 passed, 0 failed, 2 ignored.
+  100 test binaries and the doc tests, 1795 passed, 0 failed, 2 ignored.
 - `cargo fmt --check`: exit 0.
 - `cargo clippy --workspace --all-targets --locked -- -D warnings`: exit 0.
 - `cargo audit`: exit 0, 0 vulnerability, 2 unmaintained warnings
   (`number_prefix`, `paste`) with no fixed upgrade available.
+- `cargo +1.89.0 check -p lm-resizer-core -p lm-resizer-wasm --locked`: exit 0.
 - `node scripts/check-release-version.cjs`: `Release versions aligned: 0.2.8`.
 
+The CLI minimum (Rust 1.91) was not checked with that toolchain here.
 Not exercised here: native Windows, macOS, the static musl artifact, the Docker
 matrix, a real signed installation, and the crates.io / npm publications. The
 Linux results certify neither another platform nor a later tree.
