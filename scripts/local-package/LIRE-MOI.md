@@ -1,4 +1,4 @@
-# LM Resizer 0.2.8 — prédistribution locale NON SIGNÉE
+# LM Resizer 0.2.9 — prédistribution locale NON SIGNÉE
 
 Cette archive d'essai contient les binaires Linux x86_64 statique et Windows
 x86_64, la licence Apache-2.0 et les notices tierces. Aucune compilation, aucun
@@ -29,7 +29,7 @@ dossier. Ne pas lancer les installateurs de publication `install.sh` ou
 Dans PowerShell, se placer dans le sous-dossier extrait `windows-x86_64` :
 
 ```powershell
-$dest = Join-Path $env:USERPROFILE 'LM Resizer local 0.2.8'
+$dest = Join-Path $env:USERPROFILE 'LM Resizer local 0.2.9'
 & .\manage-windows.ps1 -Action install -Destination $dest
 & "$dest\lm-resizer.exe" --version
 & "$dest\lm-resizer.exe" exec --json --raw-on-failure -- cmd.exe /d /c 'echo premier essai'
@@ -50,7 +50,7 @@ la redirection PowerShell 5.1 peut transcoder le texte.
 Se placer dans le sous-dossier extrait `linux-x86_64` :
 
 ```sh
-dest="$HOME/LM Resizer local 0.2.8"
+dest="$HOME/LM Resizer local 0.2.9"
 sh ./manage-linux.sh install "$dest"
 "$dest/lm-resizer" --version
 "$dest/lm-resizer" exec --json --raw-on-failure -- sh -c 'echo premier essai'
