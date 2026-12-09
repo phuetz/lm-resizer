@@ -18,7 +18,7 @@ Choose MCP for explicit tool calls, `install-hooks` for project instructions tha
 
 ## Install
 
-Follow the [README](../README.md) for official Rustup setup and native build prerequisites. This unpublished candidate requires an existing checkout; its prebuilt installer is usable only after v0.2.8 is published. Once you are in that checkout and Rustup is on PATH, build and
+Follow the [README](../README.md) for official Rustup setup and native build prerequisites. The v0.2.9 prebuilt installer is usable after the signed release is published. For a source build, follow the README to obtain the tagged checkout; once Rustup is on PATH, build and
 install from its root. Source builds require Rust 1.91 or newer for the CLI (core/wasm: 1.89; pinned toolchain: 1.95.0), Git and native C/C++ build tools (MSVC C++ tools and Windows SDK in Visual Studio Build Tools on Windows):
 
 Linux/macOS (Bash):
