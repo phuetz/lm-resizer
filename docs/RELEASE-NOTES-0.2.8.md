@@ -62,14 +62,14 @@ aligned to 0.2.8), and the recognition of execution wrappers such as `nice`,
 ## Validation and limitations
 
 Validation is platform- and revision-specific. On 9 December 2026, an archive
-of revision `037a41c85` was checked on Linux x86_64 with Rust 1.95.0. The only
-subsequent source change records these validation results:
+of revision `037a41c85` was checked on Linux x86_64 with Rust 1.95.0. The
+results below apply to that revision; subsequent documentation and third-party
+notice updates are not included in this Rust validation:
 
 - `nice -n 10 cargo build --workspace --locked --offline`: exit 0, debug profile.
 - `nice -n 10 cargo test --workspace --locked --offline --no-fail-fast -- --test-threads=4`:
   exit 0, 101 result blocks, 1,795 passed, 0 failed, 2 ignored. Loopback was
-  excluded from the proxy, npm ran offline, and test temporary files were
-  retained by a preservation runner.
+  excluded from the proxy and npm ran offline.
 - `nice -n 10 cargo fmt --all -- --check`: exit 0.
 - `nice -n 10 cargo clippy --workspace --all-targets --locked --offline -- -D warnings`:
   exit 0.
