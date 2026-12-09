@@ -60,20 +60,29 @@ aligned to 0.2.8), and the recognition of execution wrappers such as `nice`,
 
 ## Validation and limitations
 
-Validation is platform- and revision-specific. On 9 December 2026, on Linux
-x86_64 with Rust 1.95.0, the following commands passed on the prepared tree:
+Validation is platform- and revision-specific. On 9 December 2026, an archive
+of revision `037a41c85` was checked on Linux x86_64 with Rust 1.95.0. The only
+subsequent source change records these validation results:
 
-- `cargo build --workspace --release --locked`: exit 0.
-- `cargo test --workspace --release --locked --no-fail-fast`: exit 0,
-  100 test binaries and the doc tests, 1795 passed, 0 failed, 2 ignored.
-- `cargo fmt --check`: exit 0.
-- `cargo clippy --workspace --all-targets --locked -- -D warnings`: exit 0.
-- `cargo audit`: exit 0, 0 vulnerability, 2 unmaintained warnings
-  (`number_prefix`, `paste`) with no fixed upgrade available.
-- `cargo +1.89.0 check -p lm-resizer-core -p lm-resizer-wasm --locked`: exit 0.
-- `node scripts/check-release-version.cjs`: `Release versions aligned: 0.2.8`.
+- `nice -n 10 cargo build --workspace --locked --offline`: exit 0, debug profile.
+- `nice -n 10 cargo test --workspace --locked --offline --no-fail-fast -- --test-threads=4`:
+  exit 0, 101 result blocks, 1,795 passed, 0 failed, 2 ignored. Loopback was
+  excluded from the proxy, npm ran offline, and test temporary files were
+  retained by a preservation runner.
+- `nice -n 10 cargo fmt --all -- --check`: exit 0.
+- `nice -n 10 cargo clippy --workspace --all-targets --locked --offline -- -D warnings`:
+  exit 0.
+- `nice -n 10 cargo audit --no-fetch`: exit 0 against the local advisory
+  database (1,629 advisories, 393 dependencies), 0 vulnerabilities and 2
+  unmaintained warnings (`number_prefix`, `paste`) with no fixed upgrade.
+- `nice -n 10 node scripts/check-release-version.cjs`: exit 0,
+  `Release versions aligned: 0.2.8`.
 
-The CLI minimum (Rust 1.91) was not checked with that toolchain here.
+The installed `cargo fmt` and `cargo audit` reject `--locked`; the Node check
+has no such option. The `Cargo.lock` SHA-256 remained
+`e98c826beb0ea64d6897d69bc829dc4c1ce6376915e41709688a0a00ffb1022d`
+through the checks. The CLI minimum (Rust 1.91) and the crate minimum (1.89)
+were not checked with those toolchains here.
 Not exercised here: native Windows, macOS, the static musl artifact, the Docker
 matrix, a real signed installation, and the crates.io / npm publications. The
 Linux results certify neither another platform nor a later tree.
