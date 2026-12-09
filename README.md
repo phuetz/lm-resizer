@@ -22,7 +22,7 @@ Windows PowerShell:
 irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1 | iex
 ~~~
 
-The installers verify the archive signature with the embedded maintainer key, then its SHA-256 and binary version. Linux/macOS require `openssl`. `LM_RESIZER_INSTALL_DIR` selects the destination (default `~/.local/bin`). The Windows installer updates the user PATH. Prepared platforms are Linux x86_64, macOS x86_64/arm64 and Windows x86_64; each requires its own installation check. See [Install from source](#install-from-source), the [release checklist](docs/RELEASE.md#prepared-installation-text-after-publication), and [Windows: TLS fallback, PowerShell 5.1 and byte-exact recovery (FR)](docs/WINDOWS.md).
+The installers verify the archive’s SHA-256, its signature with the embedded maintainer key, and the binary version before installation. Linux/macOS require `openssl`. `LM_RESIZER_INSTALL_DIR` selects the destination (default `~/.local/bin`). The Windows installer updates the user PATH. Prepared platforms are Linux x86_64, macOS x86_64/arm64 and Windows x86_64; each requires its own installation check. See [Install from source](#install-from-source), the [release checklist](docs/RELEASE.md#prepared-installation-text-after-publication), and [Windows: TLS fallback, PowerShell 5.1 and byte-exact recovery (FR)](docs/WINDOWS.md).
 
 ## Reproduce a measured example
 
