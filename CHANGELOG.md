@@ -38,7 +38,9 @@ wrappers with the related statistics fixes below.
   among others. `cargo audit` reports no vulnerability; the two unmaintained
   transitive crates (`number_prefix`, `paste`) have no fixed upgrade.
 - `serde_json` moves to 1.0.157, which fixes RUSTSEC-2026-0649,
-  RUSTSEC-2026-0650 and RUSTSEC-2026-0659 (published on 2026-12-06).
+  RUSTSEC-2026-0650 and RUSTSEC-2026-0659. All three were reported on
+  2026-12-06; 0649 and 0650 were published on 2026-12-07, and 0659 on
+  2026-12-08.
   `serde`, `serde_core` and `serde_derive` move to 1.0.230 and
   `pin-project-lite` to 0.2.19, replacing versions yanked from crates.io.
 - The minimum Rust version for `lm-resizer-core` and `lm-resizer-wasm` rises

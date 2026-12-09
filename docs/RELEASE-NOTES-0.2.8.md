@@ -30,7 +30,8 @@ aligned to 0.2.8), and the recognition of execution wrappers such as `nice`,
   1.89; `libsqlite3-sys` 0.40 and `encoding_rs` 0.8.44 need 1.88). The CLI
   keeps its 1.91 minimum.
 - `serde_json` moves to 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650 and
-  RUSTSEC-2026-0659, published on 2026-12-06); `serde` 1.0.230 and
+  RUSTSEC-2026-0659, reported on 2026-12-06; the first two were published on
+  2026-12-07 and the third on 2026-12-08); `serde` 1.0.230 and
   `pin-project-lite` 0.2.19 replace yanked versions.
 - POSIX/Linux execution wrappers (`env`, `nice`, `ionice`, `timeout`,
   `stdbuf`, `nohup`, `setsid`, `chrt`, `taskset`) are recognized by filter
