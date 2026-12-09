@@ -34878,9 +34878,9 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== pin-project-lite 0.2.18 =====
+===== pin-project-lite 0.2.19 =====
 License: Apache-2.0 OR MIT
-Source: https://static.crates.io/crates/pin-project-lite/pin-project-lite-0.2.18.crate
+Source: https://static.crates.io/crates/pin-project-lite/pin-project-lite-0.2.19.crate
 
 --- LICENSE-APACHE ---
 
@@ -45574,9 +45574,9 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== serde 1.0.229 =====
+===== serde 1.0.230 =====
 License: MIT OR Apache-2.0
-Source: https://static.crates.io/crates/serde/serde-1.0.229.crate
+Source: https://static.crates.io/crates/serde/serde-1.0.230.crate
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -45781,9 +45781,9 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== serde_core 1.0.229 =====
+===== serde_core 1.0.230 =====
 License: MIT OR Apache-2.0
-Source: https://static.crates.io/crates/serde_core/serde_core-1.0.229.crate
+Source: https://static.crates.io/crates/serde_core/serde_core-1.0.230.crate
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -45988,9 +45988,9 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== serde_derive 1.0.229 =====
+===== serde_derive 1.0.230 =====
 License: MIT OR Apache-2.0
-Source: https://static.crates.io/crates/serde_derive/serde_derive-1.0.229.crate
+Source: https://static.crates.io/crates/serde_derive/serde_derive-1.0.230.crate
 
 --- LICENSE-APACHE ---
                               Apache License
@@ -46195,9 +46195,9 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR
 IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 
-===== serde_json 1.0.154 =====
+===== serde_json 1.0.157 =====
 License: MIT OR Apache-2.0
-Source: https://static.crates.io/crates/serde_json/serde_json-1.0.154.crate
+Source: https://static.crates.io/crates/serde_json/serde_json-1.0.157.crate
 
 --- LICENSE-APACHE ---
                               Apache License
