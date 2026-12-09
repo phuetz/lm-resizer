@@ -40,7 +40,8 @@ aligned to 0.2.8), and the recognition of execution wrappers such as `nice`,
   forms such as `env -S`; explicit `exec` may still apply a lossless codec to
   the entire structured output (for example JSON compaction). Wrappers that
   add output (`time`, `strace`, `valgrind`, …) are excluded.
-  `setsid` without `--wait` and wrapped `git log` are left untouched.
+  `setsid` without `--wait` is not automatically rewritten. Wrapped `git log`
+  may be rewritten, but its output is not compacted.
 - `stats --json` reclassifies wrapped commands on read under their inner
   command, including older history entries, and reports signed byte and
   token savings. Git commands are grouped by subcommand after global options.
