@@ -1,6 +1,6 @@
 # Windows : installation et récupération
 
-Ces commandes de release s’appliquent après publication de la version 0.2.8.
+Ces commandes de release s’appliquent après publication de la version 0.2.9.
 Depuis un checkout, le script local `install.ps1` est utilisable dès que
 l’archive, son fichier `.sha256` et sa signature `.sig` sont disponibles, et
 que le script porte la clé de release (celui d’un tag publié la porte).
@@ -39,8 +39,8 @@ télécharger le script avec son propre moteur TLS. Dans PowerShell ou cmd.exe :
 Node.js doit déjà être installé pour ce repli ; LM Resizer ne l’installe pas.
 
 ```text
-node -e "require('https').get('https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.8/install.ps1',{rejectUnauthorized:true},r=>{if(r.statusCode!==200)throw Error('HTTP '+r.statusCode);r.pipe(require('fs').createWriteStream('lm-install-0.2.8.ps1',{flags:'wx'}));}).on('error',e=>{throw e;})"
-powershell -NoProfile -ExecutionPolicy Bypass -File .\lm-install-0.2.8.ps1
+node -e "require('https').get('https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1',{rejectUnauthorized:true},r=>{if(r.statusCode!==200)throw Error('HTTP '+r.statusCode);r.pipe(require('fs').createWriteStream('lm-install-0.2.9.ps1',{flags:'wx'}));}).on('error',e=>{throw e;})"
+powershell -NoProfile -ExecutionPolicy Bypass -File .\lm-install-0.2.9.ps1
 ```
 
 Le fichier doit être nouveau. Le script essaie HTTPS PowerShell avec TLS 1.2,
