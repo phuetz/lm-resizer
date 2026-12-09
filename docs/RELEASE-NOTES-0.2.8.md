@@ -36,8 +36,10 @@ aligned to 0.2.8), and the recognition of execution wrappers such as `nice`,
 - POSIX/Linux execution wrappers (`env`, `nice`, `ionice`, `timeout`,
   `stdbuf`, `nohup`, `setsid`, `chrt`, `taskset`) are recognized by filter
   routing, test-runner detection, `rewrite`, `rewrite-shell`, the
-  `PreToolUse` hook and statistics. Unknown forms stay on `lossless:generic`;
-  wrappers that add output (`time`, `strace`, `valgrind`, …) are excluded.
+  `PreToolUse` hook and statistics. Automatic rewriting declines unreadable
+  forms such as `env -S`; explicit `exec` may still apply a lossless codec to
+  the entire structured output (for example JSON compaction). Wrappers that
+  add output (`time`, `strace`, `valgrind`, …) are excluded.
   `setsid` without `--wait` and wrapped `git log` are left untouched.
 - `stats --json` reclassifies wrapped commands on read under their inner
   command, including older history entries, and reports signed byte and

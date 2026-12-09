@@ -63,8 +63,11 @@ Publication, signing and platform limitations: [release notes](docs/RELEASE-NOTE
   `stdbuf`, `nohup`, `setsid`, `chrt`, `taskset`) and chained combinations via a
   single conservative unwrapper shared by filter routing, test-runner detection,
   interactive/live-output guards, `rewrite`, `rewrite-shell`, the `PreToolUse`
-  hook and statistics aggregation. Unknown options or unreadable forms stay on
-  `lossless:generic`; output-adding wrappers (`time`, `strace`, `ltrace`,
+  hook and statistics aggregation. `rewrite`, `rewrite-shell` and the hook
+  decline unknown options or unreadable forms such as `env -S`. An explicit
+  `exec` cannot identify the inner command in these cases, but may still apply
+  a lossless codec to an entire structured output, such as JSON compaction.
+  Output-adding wrappers (`time`, `strace`, `ltrace`,
   `valgrind`, `perf`, `script`) are explicitly excluded so their output remains
   verbatim. Wrapper diagnostic lines (such as `timeout -v` expiry messages) and
   exit codes (e.g. `124`) are preserved by a wrapper-line guard.
