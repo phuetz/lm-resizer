@@ -8,8 +8,8 @@ the published tag must not be changed.
 
 - The maintainer signs release archives outside GitHub with RSA-3072/SHA-256;
   the private key stays outside the repository and GitHub.
-- Linux/macOS and Windows installers verify the archive signature against the
-  embedded public key, then verify its SHA-256 checksum and binary version.
+- Linux/macOS and Windows installers verify the archive’s SHA-256 checksum, its signature against the
+  embedded public key, and the binary version before installation.
 - Both installer URLs and the source clone instructions are pinned to v0.2.9.
   The empty key intentionally blocks installation and draft preparation until
   the maintainer sets the real public key in a separate commit and publishes
