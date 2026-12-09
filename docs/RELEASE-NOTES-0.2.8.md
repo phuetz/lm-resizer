@@ -63,8 +63,8 @@ aligned to 0.2.8), and the recognition of execution wrappers such as `nice`,
 
 Validation is platform- and revision-specific. On 9 December 2026, an archive
 of revision `037a41c85` was checked on Linux x86_64 with Rust 1.95.0. The
-results below apply to that revision; subsequent documentation and third-party
-notice updates are not included in this Rust validation:
+results below apply to that revision; subsequent code, documentation and
+third-party notice updates are not included in this Rust validation:
 
 - `nice -n 10 cargo build --workspace --locked --offline`: exit 0, debug profile.
 - `nice -n 10 cargo test --workspace --locked --offline --no-fail-fast -- --test-threads=4`:
