@@ -89,14 +89,15 @@ Publication, signing and platform limitations: [release notes](docs/RELEASE-NOTE
 - **Statistics `by_command` key change**: `stats --json` (`summarize_history`)
   recomputes `by_command` on read from the full command line stored in
   `exec-history.jsonl`, so wrapped commands—including older `exec-history.jsonl`
-  entries written by previous versions—are reclassified on read under the inner
-  command name (e.g. `find src`, `cargo test`, `python3 -m` instead of `nice -n`
-  or `env FOO=1`). Only previously exported stats/snapshots keep the old
-  wrapper-prefixed keys, while `exec-history.jsonl` continues to record the full
-  executed command line. Older entries without `command_argv` are split on
-  whitespace, so arguments containing spaces can be grouped incorrectly: for
-  example, `env QA=two words nice -n 10 git status` becomes `words nice` rather
-  than `git status`. New entries retain argument boundaries.
+  entries written by previous versions—are reclassified under the inner command
+  when it can be identified (e.g. `find src`, `cargo test`, `python3 -m` instead
+  of `nice -n` or `env FOO=1`). Previously exported stats/snapshots keep their old
+  keys, while `exec-history.jsonl` continues to record the full command line.
+  Entries without `command_argv`, including older entries and new non-Git
+  entries, are split on whitespace, so arguments containing spaces can be
+  grouped incorrectly: `env QA=two words nice -n 10 git status` can become
+  `words nice` rather than `git status`. New Git entries whose subcommand is
+  identified retain argument boundaries.
 
 ### Fixes and compatibility notes
 - Explicit `exec` without a terminal adds `-w` to recognized `setsid` wrappers
