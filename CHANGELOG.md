@@ -112,7 +112,7 @@ Publication, signing and platform limitations: [release notes](docs/RELEASE-NOTE
 - `rewrite` guards against self-wrapping by reporting `supported: false`
   for `lm-resizer` invocations.
 
-## [0.2.7] - unreleased, prepared 2026-11-06
+## [0.2.7] - 2026-11-16 (prepared 2026-11-06)
 
 ### Output and recovery
 - Recognized test runners return their complete output on success and failure
