@@ -93,7 +93,10 @@ Publication, signing and platform limitations: [release notes](docs/RELEASE-NOTE
   command name (e.g. `find src`, `cargo test`, `python3 -m` instead of `nice -n`
   or `env FOO=1`). Only previously exported stats/snapshots keep the old
   wrapper-prefixed keys, while `exec-history.jsonl` continues to record the full
-  executed command line.
+  executed command line. Older entries without `command_argv` are split on
+  whitespace, so arguments containing spaces can be grouped incorrectly: for
+  example, `env QA=two words nice -n 10 git status` becomes `words nice` rather
+  than `git status`. New entries retain argument boundaries.
 
 ### Fixes and compatibility notes
 - Explicit `exec` without a terminal adds `-w` to recognized `setsid` wrappers
