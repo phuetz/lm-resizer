@@ -91,3 +91,41 @@ foreach ($source in @('install.ps1', 'scripts/test-install-binary.ps1')) {
   }
   Write-Host 'PASS version process wait, disposal and exit status'
 }
+
+& {
+  . (Read-Helper (Join-Path $root 'install.ps1') 'Install-LmResizerStagedBinary')
+  $directory = Join-Path ([IO.Path]::GetTempPath()) ('lm-resizer-lock-' + [guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Path $directory | Out-Null
+  $source = Join-Path $directory 'nouvelle version'
+  $destination = Join-Path $directory 'version installee'
+  [IO.File]::WriteAllText($source, 'new')
+  [IO.File]::WriteAllText($destination, 'old')
+
+  $lock = [IO.File]::Open($destination, 'Open', 'Read', 'Read')
+  $script:retryDelays = @()
+  $script:releaseOnRetry = $false
+  function Start-Sleep {
+    param([int]$Milliseconds)
+    $script:retryDelays += $Milliseconds
+    if ($script:releaseOnRetry) { $lock.Dispose() }
+  }
+  try {
+    $caught = $null
+    try { Install-LmResizerStagedBinary -Source $source -Destination $destination }
+    catch { $caught = $_.Exception.Message }
+    if ($caught -notlike '*after 10 attempts*' -or $script:retryDelays.Count -ne 9) {
+      throw "Expected a bounded sharing-violation retry, got '$caught'"
+    }
+    if ([IO.File]::ReadAllText($destination) -ne 'old' -or [IO.File]::ReadAllText($source) -ne 'new') {
+      throw 'Persistent lock changed the source or installed executable'
+    }
+
+    $script:retryDelays = @()
+    $script:releaseOnRetry = $true
+    Install-LmResizerStagedBinary -Source $source -Destination $destination
+    if ($script:retryDelays.Count -ne 1 -or [IO.File]::ReadAllText($destination) -ne 'new') {
+      throw 'Transient lock did not allow the staged executable to replace the old one'
+    }
+  } finally { $lock.Dispose() }
+  Write-Host 'PASS Windows staged replacement and bounded sharing-violation retries'
+}

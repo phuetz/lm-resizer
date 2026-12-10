@@ -23,6 +23,32 @@ function Invoke-LmResizerVersion {
   }
 }
 
+function Install-LmResizerStagedBinary {
+  param([string]$Source, [string]$Destination)
+  for ($attempt = 1; $attempt -le 10; $attempt++) {
+    $replacing = [IO.File]::Exists($Destination)
+    try {
+      if ($replacing) {
+        [IO.File]::Replace($Source, $Destination, [NullString]::Value)
+      } else {
+        [IO.File]::Move($Source, $Destination)
+      }
+      return
+    } catch {
+      $cause = $_.Exception.GetBaseException()
+      $code = $cause.HResult -band 0xffff
+      $locked = $code -in 32, 33
+      # Another installer may have published the destination after the check.
+      $changed = $code -in 2, 80, 183 -and $replacing -ne [IO.File]::Exists($Destination)
+      if ($cause -isnot [IO.IOException] -or (-not $locked -and -not $changed)) { throw }
+      if ($attempt -eq 10) {
+        throw [IO.IOException]::new("Could not install '$Destination' after $attempt attempts ($($cause.Message)).", $cause)
+      }
+      Start-Sleep -Milliseconds (100 * $attempt)
+    }
+  }
+}
+
 function Remove-LmResizerTemporaryPath {
   param([Parameter(Mandatory = $true)][string]$LiteralPath)
   # Processes are reaped before this call; antivirus/indexers can still hold
@@ -268,7 +294,7 @@ get(url, 5);
   $staged = Join-Path $destDir (".lm-resizer." + [guid]::NewGuid().ToString("N") + ".exe")
   try {
     Copy-Item -LiteralPath $source -Destination $staged
-    Move-Item -LiteralPath $staged -Destination (Join-Path $destDir "lm-resizer.exe") -Force
+    Install-LmResizerStagedBinary -Source $staged -Destination (Join-Path $destDir "lm-resizer.exe")
   } finally {
     Remove-LmResizerTemporaryPath -LiteralPath $staged
   }
