@@ -7,9 +7,8 @@ que le script porte la clé de release (celui d’un tag publié la porte).
 
 ## Binaire compilé localement, avant publication
 
-La candidate non publiée ne porte pas encore de clé : `install.ps1` refuse
-avec `RELEASE_KEY_NOT_CONFIGURED`, même avec un dossier d’archives local.
-Il n’accepte pas un simple `.exe` non signé. Pour compiler depuis ce checkout,
+La clé publique figure dans `install.ps1`. Une installation depuis une archive locale
+utilise également les fichiers `.sha256` et `.sig` de cette archive. Pour compiler depuis ce checkout,
 suivre les prérequis et le bloc PowerShell du [README](../README.fr.md#install-from-source).
 Si le binaire Release est déjà construit, une copie manuelle évite une seconde
 compilation et ne modifie que le PATH du terminal courant :
@@ -105,4 +104,5 @@ pwsh -NoProfile -File scripts/test-install-binary.ps1 -ArchiveDir target/release
 Le premier script indique le système réellement utilisé : un résultat Linux
 ne vaut pas une recette Windows. Le second vérifie installation, archive
 altérée, version incorrecte et absence de `Get-FileHash` avec un chemin de
-modules invalide. Il exerce également le PATH utilisateur et le restaure.
+modules invalide. Il installe deux fois le binaire dans un profil de test et vérifie
+que le PATH utilisateur conserve ses variables et contient une seule entrée pour le binaire.

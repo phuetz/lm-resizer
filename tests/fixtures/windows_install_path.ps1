@@ -1,6 +1,7 @@
 param(
   [Parameter(Mandatory = $true)][string]$InstallerPath,
-  [Parameter(Mandatory = $true)][string]$Sandbox
+  [Parameter(Mandatory = $true)][string]$Sandbox,
+  [switch]$RunInstaller
 )
 $ErrorActionPreference = 'Stop'
 $Sandbox = [IO.Path]::GetFullPath($Sandbox)
@@ -88,8 +89,21 @@ try {
           if ([Environment]::GetEnvironmentVariable('Path', 'User') -cne $resolvedPath) {
             throw 'Test profile isolation could not be verified'
           }
-          Add-LmResizerInstallPath -Directory $directory
-          Add-LmResizerInstallPath -Directory $directory
+          if ($RunInstaller) {
+            $env:LM_RESIZER_INSTALL_DIR = $directory
+            $env:LM_RESIZER_SKIP_PATH_UPDATE = '0'
+            & $InstallerPath
+            & $InstallerPath
+            if (-not [IO.File]::Exists((Join-Path $directory 'lm-resizer.exe'))) {
+              throw 'Isolated installer did not publish its executable'
+            }
+          } else {
+            Add-LmResizerInstallPath -Directory $directory
+            Add-LmResizerInstallPath -Directory $directory
+          }
+          if (@($env:PATH -split ';' | Where-Object { $_ -eq $directory }).Count -ne 1) {
+            throw 'Expected the install directory once in the process PATH'
+          }
           $actual = $environment.GetValue('Path', $null, 'DoNotExpandEnvironmentNames')
           $actualKind = $environment.GetValueKind('Path')
           if ($actual -cne "$rawPath;$directory" -or $actualKind -ne $pathKind) {

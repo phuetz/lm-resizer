@@ -43,7 +43,6 @@ $savedBase = $env:LM_RESIZER_RELEASE_BASE_URL
 $savedDest = $env:LM_RESIZER_INSTALL_DIR
 $savedSkip = $env:LM_RESIZER_SKIP_PATH_UPDATE
 $savedProcessPath = $env:PATH
-$savedUserPath = [Environment]::GetEnvironmentVariable("Path", "User")
 try {
   foreach ($name in @($archive, "$archive.sha256")) {
     Copy-Item -LiteralPath (Join-Path $sourceDir $name) -Destination $release
@@ -118,13 +117,11 @@ try {
   }
 
 
-  # Exercise the normal one-command PATH update, then restore it in finally.
-  $env:LM_RESIZER_SKIP_PATH_UPDATE = "0"
-  Get-Content -LiteralPath $installer -Raw | Invoke-Expression
-  $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-  if (@($userPath -split ';') -notcontains $installDir) { throw "User PATH was not updated" }
-  if (@($env:PATH -split ';') -notcontains $installDir) { throw "Process PATH was not updated" }
-  $env:LM_RESIZER_SKIP_PATH_UPDATE = "1"
+  # USERPROFILE alone does not isolate HKCU. Exercise the signed installer in
+  # a child whose current-user registry and desktop belong to this test.
+  $profileTest = Join-Path $root "tests/fixtures/windows_install_path.ps1"
+  & powershell.exe -NoProfile -NonInteractive -Mta -File $profileTest -InstallerPath $installer -Sandbox $tmp -RunInstaller
+  if ($LASTEXITCODE -ne 0) { throw "Isolated installer PATH test failed ($LASTEXITCODE)" }
 
   $repacked = Join-Path $tmp "repacked"
   Expand-Archive -LiteralPath (Join-Path $bad $archive) -DestinationPath $repacked
@@ -192,6 +189,5 @@ try {
   $env:LM_RESIZER_INSTALL_DIR = $savedDest
   $env:LM_RESIZER_SKIP_PATH_UPDATE = $savedSkip
   $env:PATH = $savedProcessPath
-  [Environment]::SetEnvironmentVariable("Path", $savedUserPath, "User")
   Remove-LmResizerTemporaryPath -LiteralPath $tmp
 }
