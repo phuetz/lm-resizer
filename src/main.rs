@@ -2730,7 +2730,17 @@ fn open_private_append(path: &Path) -> std::io::Result<std::fs::File> {
         refuse_unless_private(&file, path, LooseMode::Tighten)?;
         Ok(file)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options
+            .custom_flags(WINDOWS_OPEN_REPARSE_POINT)
+            .share_mode(WINDOWS_SHARE_READ_WRITE);
+        let file = options.open(path)?;
+        refuse_unless_single_windows_file(&file, path)?;
+        Ok(file)
+    }
+    #[cfg(all(not(unix), not(windows)))]
     {
         options.open(path)
     }
@@ -2743,11 +2753,19 @@ fn append_private_jsonl(path: &Path, record: &impl serde::Serialize) -> Result<(
     // Windows refuses an exclusive lock on an append-only handle. Request
     // read access here, while keeping the usual opener for other state files.
     #[cfg(windows)]
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .read(true)
-        .append(true)
-        .open(path)?;
+    let mut file = {
+        use std::os::windows::fs::OpenOptionsExt;
+        let mut options = std::fs::OpenOptions::new();
+        options
+            .create(true)
+            .read(true)
+            .append(true)
+            .custom_flags(WINDOWS_OPEN_REPARSE_POINT)
+            .share_mode(WINDOWS_SHARE_READ_WRITE);
+        options.open(path)?
+    };
+    #[cfg(windows)]
+    refuse_unless_single_windows_file(&file, path)?;
     #[cfg(not(windows))]
     let mut file = open_private_append(path)?;
     // Keep the lock across write_all retries; closing the file releases it.
@@ -2762,7 +2780,21 @@ fn append_private_jsonl(path: &Path, record: &impl serde::Serialize) -> Result<(
 fn write_private_state(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     #[cfg(unix)]
     let mut file = open_private_append(path)?;
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    let mut file = {
+        use std::os::windows::fs::OpenOptionsExt;
+        let mut options = std::fs::OpenOptions::new();
+        options
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .custom_flags(WINDOWS_OPEN_REPARSE_POINT)
+            .share_mode(WINDOWS_SHARE_READ_WRITE);
+        options.open(path)?
+    };
+    #[cfg(windows)]
+    refuse_unless_single_windows_file(&file, path)?;
+    #[cfg(all(not(unix), not(windows)))]
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -2773,12 +2805,108 @@ fn write_private_state(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// Refus d'un fichier d'état : erreur `PermissionDenied` sans code système, qui nomme le fichier.
-#[cfg(unix)]
 fn refused_state_file(path: &Path, why: &str) -> std::io::Error {
     std::io::Error::new(
         std::io::ErrorKind::PermissionDenied,
         format!("{} {why}", path.display()),
     )
+}
+
+#[cfg(windows)]
+const WINDOWS_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+#[cfg(windows)]
+const WINDOWS_FILE_ATTRIBUTE_DIRECTORY: u32 = 0x0000_0010;
+#[cfg(windows)]
+const WINDOWS_FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+#[cfg(windows)]
+const WINDOWS_SHARE_READ_WRITE: u32 = 0x0000_0001 | 0x0000_0002;
+
+#[cfg(windows)]
+#[repr(C)]
+struct WindowsFileStandardInformation {
+    allocation_size: i64,
+    end_of_file: i64,
+    number_of_links: u32,
+    delete_pending: u8,
+    directory: u8,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct WindowsFileIdInformation {
+    volume_serial_number: u64,
+    file_id: [u8; 16],
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetFileInformationByHandleEx(
+        file: std::os::windows::io::RawHandle,
+        information_class: i32,
+        information: *mut std::ffi::c_void,
+        information_size: u32,
+    ) -> i32;
+}
+
+/// Contrôle Windows sur le handle déjà ouvert : ni dossier ni point de réanalyse, et un seul nom
+/// de fichier. Le volume et l'identifiant sont lus depuis ce même handle pour reconnaître l'objet sans
+/// refaire une inspection vulnérable du chemin.
+#[cfg(windows)]
+fn refuse_unless_single_windows_file(
+    file: &std::fs::File,
+    path: &Path,
+) -> std::io::Result<(u64, [u8; 16])> {
+    use std::os::windows::fs::MetadataExt;
+    use std::os::windows::io::AsRawHandle;
+
+    const FILE_STANDARD_INFO: i32 = 1;
+    const FILE_ID_INFO: i32 = 18;
+    let mut standard = std::mem::MaybeUninit::<WindowsFileStandardInformation>::uninit();
+    // SAFETY: `file` owns a valid handle and `standard` has the documented FILE_STANDARD_INFO
+    // layout and size. A successful call initializes every field.
+    if unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FILE_STANDARD_INFO,
+            standard.as_mut_ptr().cast(),
+            std::mem::size_of::<WindowsFileStandardInformation>() as u32,
+        )
+    } == 0
+    {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: GetFileInformationByHandleEx succeeded above.
+    let standard = unsafe { standard.assume_init() };
+    let attributes = file.metadata()?.file_attributes();
+    if attributes & (WINDOWS_FILE_ATTRIBUTE_DIRECTORY | WINDOWS_FILE_ATTRIBUTE_REPARSE_POINT) != 0
+        || standard.directory != 0
+    {
+        return Err(refused_state_file(
+            path,
+            "n'est pas un fichier ordinaire Windows",
+        ));
+    }
+    let links = standard.number_of_links;
+    if links != 1 {
+        return Err(refused_state_file(path, &format!("a {links} liens durs")));
+    }
+    let mut identity = std::mem::MaybeUninit::<WindowsFileIdInformation>::uninit();
+    // SAFETY: same handle contract; `identity` matches FILE_ID_INFO.
+    if unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FILE_ID_INFO,
+            identity.as_mut_ptr().cast(),
+            std::mem::size_of::<WindowsFileIdInformation>() as u32,
+        )
+    } == 0
+    {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: GetFileInformationByHandleEx succeeded above.
+    let identity = unsafe { identity.assume_init() };
+    Ok((identity.volume_serial_number, identity.file_id))
 }
 
 /// Erreur d'ouverture sans suivre de lien : lien symbolique (`ELOOP`), FIFO sans lecteur
@@ -2874,7 +3002,7 @@ fn secure_existing_state_file(path: &Path) -> std::io::Result<()> {
 }
 
 /// Écrit `bytes` dans `path` (hors Unix ; sous Unix, voir [`write_private_archive`]).
-#[cfg(not(unix))]
+#[cfg(all(not(unix), not(windows)))]
 fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::OpenOptions::new()
         .create(true)
@@ -2974,10 +3102,18 @@ fn is_legacy_state_dir(dir: &Path) -> bool {
 
 fn open_store(path: Option<PathBuf>) -> Result<Box<dyn CcrStore>> {
     let path = path.unwrap_or(default_store_path()?);
+    #[cfg(windows)]
+    let checked = check_private_store(&path)
+        .with_context(|| format!("failed to prepare CCR store at {}", path.display()))?;
+    #[cfg(not(windows))]
     check_private_store(&path)
         .with_context(|| format!("failed to prepare CCR store at {}", path.display()))?;
     let cfg = CcrBackendConfig::sqlite_default(path.clone());
-    from_config(&cfg).with_context(|| format!("failed to open CCR store at {}", path.display()))
+    let store = from_config(&cfg)
+        .with_context(|| format!("failed to open CCR store at {}", path.display()))?;
+    #[cfg(windows)]
+    ensure_same_state_file(&checked, &path)?;
+    Ok(store)
 }
 
 /// Contrôles d'une base SQLite d'état avant que SQLite ne l'ouvre par son chemin (base CCR et
@@ -3016,7 +3152,22 @@ fn ensure_same_state_file(checked: &std::fs::File, path: &Path) -> std::io::Resu
         }
     }
     #[cfg(not(unix))]
-    let _ = (checked, path);
+    {
+        #[cfg(windows)]
+        {
+            let before = refuse_unless_single_windows_file(checked, path)?;
+            let now = open_private_append(path)?;
+            let after = refuse_unless_single_windows_file(&now, path)?;
+            if before != after {
+                return Err(refused_state_file(
+                    path,
+                    "a été remplacé pendant son ouverture",
+                ));
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = (checked, path);
+    }
     Ok(())
 }
 
@@ -6950,7 +7101,42 @@ fn write_private_archive(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         }
         Ok(())
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use std::io::Seek;
+        use std::os::windows::fs::OpenOptionsExt;
+
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .custom_flags(WINDOWS_OPEN_REPARSE_POINT)
+            .share_mode(WINDOWS_SHARE_READ_WRITE)
+            .open(path)
+        {
+            Ok(mut file) => return file.write_all(bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(WINDOWS_OPEN_REPARSE_POINT)
+            .share_mode(WINDOWS_SHARE_READ_WRITE)
+            .open(path)?;
+        refuse_unless_single_windows_file(&file, path)?;
+        let metadata = file.metadata()?;
+        let mut existing = Vec::new();
+        if metadata.len() == bytes.len() as u64 {
+            file.read_to_end(&mut existing)?;
+        }
+        if existing != bytes {
+            file.seek(std::io::SeekFrom::Start(0))?;
+            file.set_len(0)?;
+            file.write_all(bytes)?;
+        }
+        Ok(())
+    }
+    #[cfg(all(not(unix), not(windows)))]
     {
         write_private_file(path, bytes)
     }
