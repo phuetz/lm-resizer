@@ -141,3 +141,40 @@ foreach ($source in @('install.ps1', 'scripts/test-install-binary.ps1')) {
   } finally { $env:LM_RESIZER_INSTALL_DIR = $originalDirectory }
   Write-Host 'PASS non-filesystem destination refused before staging'
 }
+
+& {
+  $directory = Join-Path ([IO.Path]::GetTempPath()) ('lm-resizer-publish-' + [guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Path $directory | Out-Null
+  $helper = (Read-Helper (Join-Path $root 'install.ps1') 'Install-LmResizerStagedBinary').ToString()
+  $barrier = [Threading.Barrier]::new(4)
+  $workers = @()
+  $publish = {
+    param($helper, $directory, $index, $barrier)
+    $ErrorActionPreference = 'Stop'
+    . ([scriptblock]::Create($helper))
+    $target = Join-Path $directory 'installed.exe'
+    for ($i = 0; $i -lt 12; $i++) {
+      $source = Join-Path $directory "stage-$index-$i"
+      [IO.File]::WriteAllText($source, "$index/$i")
+      if (-not $barrier.SignalAndWait(10000)) { throw 'Concurrent publisher timed out' }
+      Install-LmResizerStagedBinary $source $target
+    }
+  }
+  try {
+    foreach ($index in 1..4) {
+      $shell = [PowerShell]::Create()
+      $null = $shell.AddScript($publish).AddArgument($helper).AddArgument($directory).AddArgument($index).AddArgument($barrier)
+      $workers += @{ Shell = $shell; Result = $shell.BeginInvoke() }
+    }
+    $failures = foreach ($worker in $workers) {
+      try { $null = $worker.Shell.EndInvoke($worker.Result) } catch { $_.Exception.GetBaseException().Message }
+    }
+    if ($failures) { throw "Concurrent publication failed: $failures" }
+    if ([IO.File]::ReadAllText((Join-Path $directory 'installed.exe')) -notmatch '^[1-4]/11$' -or
+        [IO.Directory]::GetFiles($directory).Length -ne 1) { throw 'Incomplete concurrent publication' }
+  } finally {
+    foreach ($worker in $workers) { $worker.Shell.Dispose() }
+    $barrier.Dispose()
+  }
+  Write-Host 'PASS 48 concurrent publications, complete final file and no pending staged files'
+}

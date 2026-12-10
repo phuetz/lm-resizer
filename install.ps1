@@ -25,27 +25,41 @@ function Invoke-LmResizerVersion {
 
 function Install-LmResizerStagedBinary {
   param([string]$Source, [string]$Destination)
-  for ($attempt = 1; $attempt -le 10; $attempt++) {
-    $replacing = [IO.File]::Exists($Destination)
-    try {
-      if ($replacing) {
-        [IO.File]::Replace($Source, $Destination, [NullString]::Value)
-      } else {
-        [IO.File]::Move($Source, $Destination)
+  # ReplaceFile can fail after renaming the old file if two installers race.
+  # Serialize publication for this user, including sessions and path aliases.
+  $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+  try { $sid = $identity.User.Value } finally { $identity.Dispose() }
+  $mutex = [Threading.Mutex]::new($false, "Global\lm-resizer-publish-$sid")
+  $owned = $false
+  try {
+    try { $owned = $mutex.WaitOne(10000) }
+    catch [Threading.AbandonedMutexException] { $owned = $true }
+    if (-not $owned) { throw "Timed out waiting to install '$Destination'." }
+    for ($attempt = 1; $attempt -le 10; $attempt++) {
+      $replacing = [IO.File]::Exists($Destination)
+      try {
+        if ($replacing) {
+          [IO.File]::Replace($Source, $Destination, [NullString]::Value)
+        } else {
+          [IO.File]::Move($Source, $Destination)
+        }
+        return
+      } catch {
+        $cause = $_.Exception.GetBaseException()
+        $code = $cause.HResult -band 0xffff
+        $locked = $code -in 32, 33
+        # Another installer may have published the destination after the check.
+        $changed = $code -in 2, 80, 183 -and $replacing -ne [IO.File]::Exists($Destination)
+        if ($cause -isnot [IO.IOException] -or (-not $locked -and -not $changed)) { throw }
+        if ($attempt -eq 10) {
+          throw [IO.IOException]::new("Could not install '$Destination' after $attempt attempts ($($cause.Message)).", $cause)
+        }
+        Start-Sleep -Milliseconds (100 * $attempt)
       }
-      return
-    } catch {
-      $cause = $_.Exception.GetBaseException()
-      $code = $cause.HResult -band 0xffff
-      $locked = $code -in 32, 33
-      # Another installer may have published the destination after the check.
-      $changed = $code -in 2, 80, 183 -and $replacing -ne [IO.File]::Exists($Destination)
-      if ($cause -isnot [IO.IOException] -or (-not $locked -and -not $changed)) { throw }
-      if ($attempt -eq 10) {
-        throw [IO.IOException]::new("Could not install '$Destination' after $attempt attempts ($($cause.Message)).", $cause)
-      }
-      Start-Sleep -Milliseconds (100 * $attempt)
     }
+  } finally {
+    if ($owned) { $mutex.ReleaseMutex() }
+    $mutex.Dispose()
   }
 }
 
