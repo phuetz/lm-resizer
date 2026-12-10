@@ -107,8 +107,10 @@ try {
     Push-Location -LiteralPath $tmp
     try {
       $env:PSModulePath = Join-Path $tmp "no modules"
-      $env:LM_RESIZER_INSTALL_DIR = ".\bin de test"
+      $env:LM_RESIZER_INSTALL_DIR = ".\relative bin"
       Get-Content -LiteralPath $installer -Raw | Invoke-Expression
+      $relativeBinary = Join-Path $tmp 'relative bin\lm-resizer.exe'
+      if (-not [IO.File]::Exists($relativeBinary)) { throw 'Binary missing from the relative PowerShell destination' }
     } finally {
       Pop-Location
       $env:LM_RESIZER_INSTALL_DIR = $installDir
