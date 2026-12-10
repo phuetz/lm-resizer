@@ -124,14 +124,23 @@ namespace LmResizer {
 
   # The process PATH can already contain the install directory even when the
   # persistent user PATH does not. Check and update the two scopes separately.
+  function Test-InstallPathEntry([string]$PathValue) {
+    $expected = $Directory.Replace('/', '\').TrimEnd('\')
+    foreach ($entry in ($PathValue -split ';')) {
+      # A drive-relative entry (C:) is distinct from the drive root (C:\).
+      if (-not $entry -or $entry -match '^[A-Za-z]:$') { continue }
+      $candidate = $entry.Replace('/', '\').TrimEnd('\')
+      if ([string]::Equals($candidate, $expected, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return $false
+  }
+
   $userPath = & $GetUserPath
-  $userParts = @($userPath.Expanded -split ';' | Where-Object { $_ })
-  if ($userParts -notcontains $Directory) {
+  if (-not (Test-InstallPathEntry $userPath.Expanded)) {
     & $SetUserPath "$($userPath.Raw);$Directory".TrimStart(';')
   }
 
-  $sessionParts = @($env:PATH -split ';' | Where-Object { $_ })
-  if ($sessionParts -notcontains $Directory) {
+  if (-not (Test-InstallPathEntry $env:PATH)) {
     $env:PATH = "$Directory;$env:PATH"
   }
 }

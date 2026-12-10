@@ -110,6 +110,17 @@ try {
             throw "Expected an ExpandString PATH preserving the existing variable. Got $actualKind '$actual'."
           }
           Write-Output 'PASS Windows installer preserves expandable user PATH on reinstall'
+          # Preserve the user's spelling when an equivalent entry already exists.
+          $spelledPath = "$rawPath;$directory\"
+          $environment.SetValue('Path', $spelledPath, $pathKind)
+          $env:PATH = $directory.Replace('\', '/') + '/;' + $env:SystemRoot
+          $sessionBefore = $env:PATH
+          Add-LmResizerInstallPath -Directory $directory
+          if ($environment.GetValue('Path', $null, 'DoNotExpandEnvironmentNames') -cne $spelledPath -or
+              $env:PATH -cne $sessionBefore) {
+            throw 'Reinstallation duplicated an existing directory with a trailing separator'
+          }
+          Write-Output 'PASS equivalent directory spellings keep both PATH values intact'
         } finally {
           [InstallerTestProfile]::SetCurrentUser([IntPtr]::Zero)
         }
