@@ -1,6 +1,35 @@
 mod support;
 use support::*;
 
+#[cfg(windows)]
+#[test]
+fn cmd_named_batch_keeps_literal_arguments() {
+    let dir = sandbox();
+    let batch = dir.path().join("cmd.bat");
+    std::fs::write(&batch, b"@echo [%2]\r\n").unwrap();
+
+    for switch in ["/c", "/k"] {
+        let args = [switch, "a&echo", "tail"];
+        let direct = std::process::Command::new(&batch)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(direct.status.success(), "{direct:?}");
+        let wrapped = lm(dir.path())
+            .args(["exec", "--json", "--"])
+            .arg(&batch)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(wrapped.status.success(), "{wrapped:?}");
+        assert_eq!(
+            String::from_utf8_lossy(&recovered(dir.path(), &report(&wrapped))),
+            String::from_utf8_lossy(&direct.stdout),
+            "{switch}"
+        );
+    }
+}
+
 #[test]
 #[cfg(unix)] // Invalid Windows images can open an OS dialog in unattended tests.
 fn invalid_executable_is_126_in_every_exec_mode() {
