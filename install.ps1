@@ -220,7 +220,10 @@ $base = if ($env:LM_RESIZER_RELEASE_BASE_URL) {
   "https://github.com/phuetz/lm-resizer/releases/download/v$version"
 }
 $destDir = if ($env:LM_RESIZER_INSTALL_DIR) { $env:LM_RESIZER_INSTALL_DIR } else { Join-Path $HOME ".local\bin" }
-$destDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($destDir)
+$provider = $null
+$drive = $null
+$destDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($destDir, [ref]$provider, [ref]$drive)
+if ($provider.Name -ne 'FileSystem') { throw 'The installation directory must be a filesystem path.' }
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("lm-resizer-install-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {

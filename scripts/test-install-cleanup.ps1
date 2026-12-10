@@ -129,3 +129,15 @@ foreach ($source in @('install.ps1', 'scripts/test-install-binary.ps1')) {
   } finally { $lock.Dispose() }
   Write-Host 'PASS Windows staged replacement and bounded sharing-violation retries'
 }
+
+& {
+  $originalDirectory = $env:LM_RESIZER_INSTALL_DIR
+  try {
+    $env:LM_RESIZER_INSTALL_DIR = 'Env:\LM_RESIZER_TEST_DESTINATION'
+    function New-Item { throw 'Installer reached staging with a non-filesystem destination' }
+    $caught = $null
+    try { & (Join-Path $root 'install.ps1') } catch { $caught = $_.Exception.Message }
+    if ($caught -notlike '*must be a filesystem path*') { throw "Unexpected destination check: $caught" }
+  } finally { $env:LM_RESIZER_INSTALL_DIR = $originalDirectory }
+  Write-Host 'PASS non-filesystem destination refused before staging'
+}
