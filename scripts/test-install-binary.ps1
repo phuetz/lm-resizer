@@ -36,7 +36,7 @@ $release = Join-Path $tmp "release"
 $bad = Join-Path $tmp "bad"
 $wrongName = Join-Path $tmp "wrong-name"
 $wrongVersion = Join-Path $tmp "wrong-version"
-$installDir = Join-Path $tmp "bin"
+$installDir = Join-Path $tmp "bin de test"
 New-Item -ItemType Directory -Path $release, $bad, $wrongName, $wrongVersion | Out-Null
 $savedVersion = $env:LM_RESIZER_VERSION
 $savedBase = $env:LM_RESIZER_RELEASE_BASE_URL
@@ -105,10 +105,14 @@ try {
   & {
     function Get-FileHash { throw "Get-FileHash must not be required by the installer" }
     $savedModules = $env:PSModulePath
+    Push-Location -LiteralPath $tmp
     try {
       $env:PSModulePath = Join-Path $tmp "no modules"
+      $env:LM_RESIZER_INSTALL_DIR = ".\bin de test"
       Get-Content -LiteralPath $installer -Raw | Invoke-Expression
     } finally {
+      Pop-Location
+      $env:LM_RESIZER_INSTALL_DIR = $installDir
       $env:PSModulePath = $savedModules
     }
   }
