@@ -63,12 +63,10 @@ fn option_modes_archive_original_mixed_stream_bytes() {
         } else {
             assert_eq!(value["streams"]["stdout_bytes"], 21);
             assert_eq!(value["streams"]["stderr_bytes"], 13);
-            assert!(
-                value["output"]
-                    .as_str()
-                    .unwrap()
-                    .contains("\n[stderr]\nERROR été\r\n")
-            );
+            assert!(value["output"]
+                .as_str()
+                .unwrap()
+                .contains("\n[stderr]\nERROR été\r\n"));
         }
         let tee = recovered(dir.path(), &value);
         if options.is_empty() {
