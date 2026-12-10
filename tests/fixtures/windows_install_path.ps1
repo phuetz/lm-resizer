@@ -121,6 +121,20 @@ try {
             throw 'Reinstallation duplicated an existing directory with a trailing separator'
           }
           Write-Output 'PASS equivalent directory spellings keep both PATH values intact'
+
+          if ($RunInstaller) {
+            # Exercise the documented manual removal in the private profile.
+            $binary = Join-Path $directory 'lm-resizer.exe'
+            Move-Item -LiteralPath $binary -Destination (Join-Path $Sandbox 'retired-lm-resizer.exe')
+            $current = $environment.GetValue('Path', $null, 'DoNotExpandEnvironmentNames')
+            $remaining = @($current -split ';' | Where-Object { $_ -ne "$directory\" })
+            $environment.SetValue('Path', ($remaining -join ';'), $environment.GetValueKind('Path'))
+            if ([IO.File]::Exists($binary) -or $environment.GetValueKind('Path') -ne $pathKind -or
+                $environment.GetValue('Path', $null, 'DoNotExpandEnvironmentNames') -cne $rawPath) {
+              throw 'Manual removal did not restore the private installation profile'
+            }
+            Write-Output 'PASS manual removal preserves the original user PATH and its registry type'
+          }
         } finally {
           [InstallerTestProfile]::SetCurrentUser([IntPtr]::Zero)
         }

@@ -66,6 +66,19 @@ Aucune validation TLS n’est désactivée. Un réseau exigeant un proxy ou une
 autorité d’entreprise peut encore demander sa configuration habituelle ; le
 repli n’est pas une réparation de Schannel.
 
+## Retirer le binaire installé par `install.ps1`
+
+Fermez les processus LM Resizer qui utilisent le binaire. Retirez uniquement
+`lm-resizer.exe` du dossier affiché par l’installeur. Vous pouvez le déplacer
+dans un dossier hors du PATH pour conserver la copie.
+
+Si l’installeur a ajouté un dossier dédié à LM Resizer au PATH utilisateur,
+ouvrez **Variables d’environnement → Variables utilisateur → Path → Modifier**
+et retirez la ligne de ce dossier. Conservez une entrée partagée avec d’autres
+outils. Avec `LM_RESIZER_SKIP_PATH_UPDATE=1`, la mise à jour du PATH de
+l’exemple précédent expire à la fermeture du terminal. Ouvrez un nouveau
+terminal pour vérifier les chemins encore disponibles avec `where.exe lm-resizer`.
+
 ## Commandes et octets
 
 `exec` lance un programme, pas les alias du shell. Utiliser explicitement
