@@ -144,3 +144,15 @@ try {
     } finally { $environment.Dispose() }
   } finally { $profile.Dispose() }
 } finally { $hive.Dispose() }
+
+# A fresh profile and a minimal process environment have no PATH entries yet.
+$previousPath = $env:PATH
+try {
+  $env:PATH = ''
+  $written = @{}
+  Add-LmResizerInstallPath -Directory $directory -GetUserPath { @{ Raw = $null; Expanded = $null } } -SetUserPath { param($value) $written.Path = $value }
+  if ($written.Path -cne $directory -or $env:PATH -cne $directory) {
+    throw 'Empty PATH must contain just the install directory after installation'
+  }
+  Write-Output 'PASS first PATH entry in an empty profile and process'
+} finally { $env:PATH = $previousPath }

@@ -156,7 +156,7 @@ namespace LmResizer {
   }
 
   if (-not (Test-InstallPathEntry $env:PATH)) {
-    $env:PATH = "$Directory;$env:PATH"
+    $env:PATH = if ($env:PATH) { "$Directory;$env:PATH" } else { $Directory }
   }
 }
 # LM_RESIZER_PATH_HELPER_END
