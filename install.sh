@@ -2,7 +2,7 @@
 # Install a prebuilt lm-resizer binary, signed by the maintainer. No Rust toolchain needed.
 set -eu
 
-version="${LM_RESIZER_VERSION:-0.2.8}"
+version="${LM_RESIZER_VERSION:-0.2.9}"
 case "$version" in
   ''|*[!0-9A-Za-z.+-]*) echo "invalid version: $version" >&2; exit 2 ;;
 esac
@@ -21,7 +21,7 @@ esac
 # archive before publishing the release (docs/RELEASE.md). The .sha256 file comes from the same
 # release as the archive: it detects a damaged download, not a replaced one. Only this signature
 # ties the archive to the maintainer. Set by scripts/set-release-key.sh; same key in install.ps1.
-release_key=''
+release_key='MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwKrx6Y1WFfGgBGEm+rIc9mW92je7hI/7CX4id5Q6/Nwfqjq+LKd2X2KOyfA62qDsFLte2dBFA5/4TSNmUtgnaaI238GJCa5oQzWDBfP7/Y6FCVLFmy0Cifuz+Pm9sK24XGPa9VsIbbmgbf96e3z3lN+rwM8hy4UWo3JFX1ZZCqfexQF6V5mfA4uz/wf6Rq33jnMH1be/3Ta3g3l2oBsVrOOJqHbzUDKmVNcJDKOqXMnt9QG2ghcyCvkIyoCGJMzvCp9loalL2W2My4NXNyBm3ZdQo7gr54caJqlyuhQn+YXIMCklf0OFy6Nt9AJjUa4gKsFwN/C5l4yUZMHAx0DaKeJO2Ph/cTPu25IqoBk/jERAZiddFvhvUkXnmGjKJTXPKTN6ajouxOihTmCWrWqBxnFNw37qNnrNeuLjrvIE9TXjPOGKFACe8zMcSwdhlLu3B9dFddv0D9yyWMngxNqRkQTMBMWsr6EB6w0pZgjvi9+migCxupEWnm97I9gUBKWbAgMBAAE='
 if [ -z "$release_key" ]; then
   echo "RELEASE_KEY_NOT_CONFIGURED: this copy of install.sh carries no release signing key: it cannot verify any archive." >&2
   echo "Use the install.sh of a published release tag, or build from source (see the README)." >&2

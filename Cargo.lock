@@ -1443,7 +1443,7 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "lm-resizer"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "anyhow",
  "axum",
@@ -1491,7 +1491,7 @@ dependencies = [
 
 [[package]]
 name = "lm-resizer-core"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "aho-corasick",
  "blake3",
@@ -1526,7 +1526,7 @@ dependencies = [
 
 [[package]]
 name = "lm-resizer-wasm"
-version = "0.2.8"
+version = "0.2.9"
 dependencies = [
  "lm-resizer-core",
  "serde_json",

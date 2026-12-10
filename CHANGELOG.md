@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.9] - 2026-12-09
+
+### Signed binary release
+- Prepares the first binary release since v0.2.6. The published v0.2.8
+  installers have no release key and refuse every archive; its tag stays fixed.
+- Release archives are signed outside GitHub with RSA-3072 and SHA-256. Both
+  installers verify the signature, checksum and binary version before install.
+- Installer and source instructions are pinned to v0.2.9. The maintainer must
+  first add the real public key, sign the assets and publish the release.
+
+See the [0.2.9 release notes](docs/RELEASE-NOTES-0.2.9.md).
+
 ## [0.2.8] - 2026-12-09
 
 Field-test fixes of 2026-11-23 (state directory, release tooling and tests),

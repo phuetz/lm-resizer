@@ -574,13 +574,29 @@ fn wrapper_rewrite_shell_and_pretooluse_hook_respect_inner_command() {
 
 #[test]
 fn wrapper_timeout_expiry_preserves_exit_124_and_diagnostic_lines() {
+    match Command::new("timeout")
+        .arg("--version")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+    {
+        Ok(_) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            // Write directly so the message remains visible under the test
+            // harness's default output capture, including in CI logs.
+            let _ = writeln!(
+                std::io::stderr(),
+                "[SKIP] timeout absent du PATH : expiration réelle non testée"
+            );
+            return;
+        }
+        Err(error) => panic!("impossible de lancer timeout : {error}"),
+    }
     // 1. Exécution réelle d'un `timeout -v` qui expire sur un faux `npm install` :
     //    le code de sortie 124 et la ligne `timeout: sending signal TERM` restent visibles.
     let dir = tempfile::tempdir().unwrap();
     let state_expire = dir.path().join("state-expire");
-    let state_ok = dir.path().join("state-ok");
     std::fs::create_dir_all(&state_expire).unwrap();
-    std::fs::create_dir_all(&state_ok).unwrap();
 
     let fake_npm_slow = dir.path().join("npm");
     std::fs::write(
@@ -624,8 +640,13 @@ fn wrapper_timeout_expiry_preserves_exit_124_and_diagnostic_lines() {
         vec![expected_key],
         "by_command doit nommer le programme intérieur même en timeout : {stats_exp}"
     );
+}
 
-    // 2. Garde sans perte sur un filtre qui réorganise/indente les lignes (`find` et `docker build`) :
+#[test]
+fn wrapper_timeout_diagnostic_lines_survive_find_and_docker_filters() {
+    // Cette garde reste exercée même lorsque `timeout` n'est pas installé.
+    let state_ok = tempfile::tempdir().unwrap();
+    // Garde sans perte sur un filtre qui réorganise/indente les lignes (`find` et `docker build`) :
     //    une ligne `timeout: sending signal TERM...` ne doit jamais disparaître ni être altérée.
     let find_raw = format!(
         "{}timeout: sending signal TERM to command 'find'\n",
@@ -633,7 +654,7 @@ fn wrapper_timeout_expiry_preserves_exit_124_and_diagnostic_lines() {
             .map(|i| format!("src/subdir/file_{i:02}.rs\n"))
             .collect::<String>()
     );
-    let find_report = tool_output_json(&state_ok, "timeout -v 1 find src", &find_raw, 124);
+    let find_report = tool_output_json(state_ok.path(), "timeout -v 1 find src", &find_raw, 124);
     assert!(
         find_report["output"]
             .as_str()
@@ -647,7 +668,12 @@ fn wrapper_timeout_expiry_preserves_exit_124_and_diagnostic_lines() {
 #2 [1/2] FROM alpine:3.20\n\
 #3 [2/2] RUN sleep 60\n\
 timeout: sending signal TERM to command 'docker'\n";
-    let docker_report = tool_output_json(&state_ok, "timeout -v 1 docker build .", docker_raw, 124);
+    let docker_report = tool_output_json(
+        state_ok.path(),
+        "timeout -v 1 docker build .",
+        docker_raw,
+        124,
+    );
     assert!(
         docker_report["output"]
             .as_str()

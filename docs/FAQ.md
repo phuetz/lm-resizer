@@ -25,6 +25,6 @@ In the standalone output module (not wired into the HTTP proxy), for Anthropic r
 In the six small source-code fixtures of the benchmark, the output stays unchanged without an external code index. This is not a guarantee for all source files: long files can produce an approximate structural summary. `compress --input` and `smart` try indexed Code Explorer symbols when available (`docs/COMPRESSION-SYNTAXIQUE.md`) and fall back to ordinary compression when advice is unavailable. Inspect the original through CCR when you need the complete source.
 
 ### Can it be installed with one command? What about Windows?
-The unpublished candidate uses an existing-checkout source installation with Cargo. The release checklist holds the prepared installer commands for after publication of the signed v0.2.8 assets; installers verify the archive signature, SHA-256 and binary version. `scripts/install-grok-skill.sh` installs an optional skill, not the binary (`README.md`, `docs/RELEASE.md`).
+After publication of the signed v0.2.9 assets, use the pinned Linux/macOS and Windows installer commands in the README. Installers verify the archive signature, SHA-256 and binary version; a tagged source build with Cargo is also documented. `scripts/install-grok-skill.sh` installs an optional skill, not the binary (`README.md`, `docs/RELEASE.md`).
 
 Recognized test runners retain their complete output on success and failure (`lossless:test-output`). The PreToolUse hook leaves them unchanged.

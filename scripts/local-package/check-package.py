@@ -97,7 +97,7 @@ def main():
         cases[label] = {'exit_code': code, 'tee_id': hint[1], 'recovered_exactly': True,
                         'original_bytes': report['original_bytes'], 'compressed_bytes': report['compressed_bytes'],
                         'stats_commands': stats['commands']}
-    assert run('version', [binary, '--version']).strip() == b'lm-resizer 0.2.8'
+    assert run('version', [binary, '--version']).strip() == b'lm-resizer 0.2.9'
     original_binary = binary.read_bytes()
     run('refuse-existing', manage('install'), None)
     assert binary.read_bytes() == original_binary
