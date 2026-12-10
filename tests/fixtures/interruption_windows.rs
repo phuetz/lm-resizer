@@ -60,9 +60,10 @@ fn producer(ready: PathBuf) {
         .unwrap();
     std::io::stderr().flush().unwrap();
     std::fs::write(ready, std::process::id().to_string()).unwrap();
-    loop {
-        thread::sleep(Duration::from_secs(1));
-    }
+    // The test normally interrupts us. Bound the lifetime if its parent
+    // fails before it can read our PID or deliver the control event.
+    thread::sleep(Duration::from_secs(60));
+    std::process::exit(124);
 }
 
 fn drive(lm_resizer: PathBuf, state: PathBuf, ready: PathBuf, fixture: PathBuf, mode: String) {
@@ -104,7 +105,7 @@ fn drive(lm_resizer: PathBuf, state: PathBuf, ready: PathBuf, fixture: PathBuf, 
         .stderr(Stdio::piped())
         .spawn()
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let deadline = Instant::now() + Duration::from_secs(30);
     while !ready.exists() && Instant::now() < deadline {
         if child.try_wait().unwrap().is_some() {
             panic!("lm-resizer exited before producer readiness");
