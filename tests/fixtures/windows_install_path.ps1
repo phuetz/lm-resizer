@@ -70,9 +70,9 @@ if (-not $pathHelper.Success) { throw 'Installer PATH helper was not found' }
 . ([scriptblock]::Create($pathHelper.Value))
 
 $pathKind = [Microsoft.Win32.RegistryValueKind]::ExpandString
-$rawPath = '%LM_RESIZER_QA_PROFILE%\existing tools'
+$rawPath = ';%LM_RESIZER_QA_PROFILE%\existing tools'
 $env:LM_RESIZER_QA_PROFILE = $Sandbox
-$resolvedPath = Join-Path $Sandbox 'existing tools'
+$resolvedPath = ';' + (Join-Path $Sandbox 'existing tools')
 $directory = Join-Path $Sandbox 'installed programs'
 
 $hive = [Microsoft.Win32.RegistryKey]::FromHandle([InstallerTestProfile]::Load((Join-Path $Sandbox 'user.hiv')))

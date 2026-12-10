@@ -137,7 +137,8 @@ namespace LmResizer {
 
   $userPath = & $GetUserPath
   if (-not (Test-InstallPathEntry $userPath.Expanded)) {
-    & $SetUserPath "$($userPath.Raw);$Directory".TrimStart(';')
+    $newUserPath = if ($userPath.Raw) { "$($userPath.Raw);$Directory" } else { $Directory }
+    & $SetUserPath $newUserPath
   }
 
   if (-not (Test-InstallPathEntry $env:PATH)) {
