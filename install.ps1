@@ -47,16 +47,61 @@ function Remove-LmResizerTemporaryPath {
 function Add-LmResizerInstallPath {
   param(
     [Parameter(Mandatory = $true)][string]$Directory,
-    [scriptblock]$GetUserPath = { [Environment]::GetEnvironmentVariable("Path", "User") },
-    [scriptblock]$SetUserPath = { param($value) [Environment]::SetEnvironmentVariable("Path", $value, "User") }
+    [scriptblock]$GetUserPath = {
+      $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment")
+      if (-not $key) { return @{ Raw = $null; Expanded = $null } }
+      try {
+        @{
+          Raw = $key.GetValue("Path", $null, "DoNotExpandEnvironmentNames")
+          Expanded = $key.GetValue("Path")
+        }
+      } finally {
+        $key.Dispose()
+      }
+    },
+    [scriptblock]$SetUserPath = {
+      param($value)
+      $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Environment")
+      try {
+        if ($null -eq $key.GetValue("Path") -or $key.GetValueKind("Path") -ne "ExpandString") {
+          [Environment]::SetEnvironmentVariable("Path", $value, "User")
+          return
+        }
+
+        # Environment.SetEnvironmentVariable stores REG_SZ. Retain the
+        # expandable value and send the usual Windows change notification.
+        if (-not ('LmResizer.UserEnvironment' -as [type])) {
+          Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace LmResizer {
+    public static class UserEnvironment {
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wParam,
+            string lParam, uint flags, uint timeout, out UIntPtr result);
+
+        public static void Notify() {
+            UIntPtr result;
+            SendMessageTimeout(new IntPtr(0xffff), 0x001a, UIntPtr.Zero, "Environment", 0x0002, 1000, out result);
+        }
+    }
+}
+'@
+        }
+        $key.SetValue("Path", $value, [Microsoft.Win32.RegistryValueKind]::ExpandString)
+        [LmResizer.UserEnvironment]::Notify()
+      } finally {
+        $key.Dispose()
+      }
+    }
   )
 
   # The process PATH can already contain the install directory even when the
   # persistent user PATH does not. Check and update the two scopes separately.
   $userPath = & $GetUserPath
-  $userParts = @($userPath -split ';' | Where-Object { $_ })
+  $userParts = @($userPath.Expanded -split ';' | Where-Object { $_ })
   if ($userParts -notcontains $Directory) {
-    & $SetUserPath "$userPath;$Directory".TrimStart(';')
+    & $SetUserPath "$($userPath.Raw);$Directory".TrimStart(';')
   }
 
   $sessionParts = @($env:PATH -split ';' | Where-Object { $_ })
