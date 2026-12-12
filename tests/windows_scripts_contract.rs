@@ -23,7 +23,7 @@ mod windows {
         path
     }
 
-    fn run_isolated_powershell(sandbox: &Path, harness: &Path) -> Output {
+    fn isolated_powershell(sandbox: &Path) -> Command {
         let profile = sandbox.join("profile");
         let app_data = profile.join("AppData/Roaming");
         let local_app_data = profile.join("AppData/Local");
@@ -32,9 +32,9 @@ mod windows {
             fs::create_dir_all(directory).expect("create isolated PowerShell directory");
         }
 
-        Command::new("powershell")
-            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-            .arg(harness)
+        let mut command = Command::new("powershell");
+        command
+            .arg("-NoProfile")
             .env("HOME", &profile)
             .env("USERPROFILE", &profile)
             .env("APPDATA", &app_data)
@@ -44,7 +44,14 @@ mod windows {
             .env(
                 "PSModulePath",
                 r"C:\Windows\System32\WindowsPowerShell\v1.0\Modules",
-            )
+            );
+        command
+    }
+
+    fn run_isolated_powershell(sandbox: &Path, harness: &Path) -> Output {
+        isolated_powershell(sandbox)
+            .args(["-ExecutionPolicy", "Bypass", "-File"])
+            .arg(harness)
             .output()
             .expect("run isolated Windows PowerShell contract harness")
     }
@@ -64,6 +71,27 @@ mod windows {
         );
         fs::remove_dir_all(&sandbox).expect("remove sandbox");
         assert!(output.status.success(), "cleanup contract: {output:?}");
+    }
+
+    #[test]
+    fn installer_keeps_expandable_user_path() {
+        let sandbox = sandbox("expandable-path");
+        let root = repository_root();
+        let output = isolated_powershell(&sandbox)
+            .args(["-NonInteractive", "-Mta", "-File"])
+            .arg(root.join("tests/fixtures/windows_install_path.ps1"))
+            .arg("-InstallerPath")
+            .arg(root.join("install.ps1"))
+            .arg("-Sandbox")
+            .arg(&sandbox)
+            .output()
+            .expect("run installer in isolated user registry");
+        assert!(
+            output.status.success(),
+            "installer PATH contract failed:\n{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 
     fn braced_block_from<'a>(text: &'a str, needle: &str) -> &'a str {
@@ -100,7 +128,7 @@ mod windows {
             format!(
                 r#"{helper}
 Add-LmResizerInstallPath -Directory $destination `
-  -GetUserPath {{ $script:mockUserPath }} `
+  -GetUserPath {{ @{{ Raw = $script:mockUserPath; Expanded = $script:mockUserPath }} }} `
   -SetUserPath {{ param($value) $script:writtenUserPath = $value }}
 "#
             )

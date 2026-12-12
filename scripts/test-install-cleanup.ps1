@@ -91,3 +91,99 @@ foreach ($source in @('install.ps1', 'scripts/test-install-binary.ps1')) {
   }
   Write-Host 'PASS version process wait, disposal and exit status'
 }
+
+& {
+  . (Read-Helper (Join-Path $root 'install.ps1') 'Install-LmResizerStagedBinary')
+  $directory = Join-Path ([IO.Path]::GetTempPath()) ('lm-resizer-lock-' + [guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Path $directory | Out-Null
+  $source = Join-Path $directory 'nouvelle version'
+  $destination = Join-Path $directory 'version installee'
+  [IO.File]::WriteAllText($source, 'new')
+  [IO.File]::WriteAllText($destination, 'old')
+
+  $lock = [IO.File]::Open($destination, 'Open', 'Read', 'Read')
+  $script:retryDelays = @()
+  $script:releaseOnRetry = $false
+  function Start-Sleep {
+    param([int]$Milliseconds)
+    $script:retryDelays += $Milliseconds
+    if ($script:releaseOnRetry) { $lock.Dispose() }
+  }
+  try {
+    $caught = $null
+    try { Install-LmResizerStagedBinary -Source $source -Destination $destination }
+    catch { $caught = $_.Exception.Message }
+    if ($caught -notlike '*after 10 attempts*' -or $script:retryDelays.Count -ne 9) {
+      throw "Expected a bounded sharing-violation retry, got '$caught'"
+    }
+    if ([IO.File]::ReadAllText($destination) -ne 'old' -or [IO.File]::ReadAllText($source) -ne 'new') {
+      throw 'Persistent lock changed the source or installed executable'
+    }
+
+    $script:retryDelays = @()
+    $script:releaseOnRetry = $true
+    Install-LmResizerStagedBinary -Source $source -Destination $destination
+    if ($script:retryDelays.Count -ne 1 -or [IO.File]::ReadAllText($destination) -ne 'new') {
+      throw 'Transient lock did not allow the staged executable to replace the old one'
+    }
+  } finally { $lock.Dispose() }
+  Write-Host 'PASS Windows staged replacement and bounded sharing-violation retries'
+}
+
+& {
+  # Only exercise the function. No installer invocation, registry change or download.
+  . (Read-Helper (Join-Path $root 'install.ps1') 'Resolve-LmResizerInstallDirectory')
+  $directory = Join-Path ([IO.Path]::GetTempPath()) ('install ' + [char]0xe9 + [guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Path $directory | Out-Null
+  Push-Location -LiteralPath $directory
+  try {
+    $relative = Resolve-LmResizerInstallDirectory '.\relative bin'
+    if ($relative -cne (Join-Path $directory 'relative bin')) { throw "Relative path persisted: $relative" }
+    $caught = $null
+    try { Resolve-LmResizerInstallDirectory 'Env:\LM_RESIZER_TEST_DESTINATION' } catch { $caught = $_.Exception.Message }
+    if ($caught -notlike '*must be a filesystem path*') { throw "Unexpected destination check: $caught" }
+    $caught = $null
+    try { Resolve-LmResizerInstallDirectory '.\two;parts' } catch { $caught = $_.Exception.Message }
+    if ($caught -notlike '*semicolon*') { throw "Expected refusal before splitting PATH: $caught" }
+    $literal = Resolve-LmResizerInstallDirectory '.\two;parts' -SkipPathUpdate
+    if ($literal -cne (Join-Path $directory 'two;parts')) { throw "Changed literal path: $literal" }
+  } finally { Pop-Location }
+  Write-Host 'PASS absolute destination, filesystem provider and semicolon handling'
+}
+
+& {
+  $directory = Join-Path ([IO.Path]::GetTempPath()) ('lm-resizer-publish-' + [guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Path $directory | Out-Null
+  $helper = (Read-Helper (Join-Path $root 'install.ps1') 'Install-LmResizerStagedBinary').ToString()
+  $barrier = [Threading.Barrier]::new(4)
+  $workers = @()
+  $publish = {
+    param($helper, $directory, $index, $barrier)
+    $ErrorActionPreference = 'Stop'
+    . ([scriptblock]::Create($helper))
+    $target = Join-Path $directory 'installed.exe'
+    for ($i = 0; $i -lt 12; $i++) {
+      $source = Join-Path $directory "stage-$index-$i"
+      [IO.File]::WriteAllText($source, "$index/$i")
+      if (-not $barrier.SignalAndWait(10000)) { throw 'Concurrent publisher timed out' }
+      Install-LmResizerStagedBinary $source $target
+    }
+  }
+  try {
+    foreach ($index in 1..4) {
+      $shell = [PowerShell]::Create()
+      $null = $shell.AddScript($publish).AddArgument($helper).AddArgument($directory).AddArgument($index).AddArgument($barrier)
+      $workers += @{ Shell = $shell; Result = $shell.BeginInvoke() }
+    }
+    $failures = foreach ($worker in $workers) {
+      try { $null = $worker.Shell.EndInvoke($worker.Result) } catch { $_.Exception.GetBaseException().Message }
+    }
+    if ($failures) { throw "Concurrent publication failed: $failures" }
+    if ([IO.File]::ReadAllText((Join-Path $directory 'installed.exe')) -notmatch '^[1-4]/11$' -or
+        [IO.Directory]::GetFiles($directory).Length -ne 1) { throw 'Incomplete concurrent publication' }
+  } finally {
+    foreach ($worker in $workers) { $worker.Shell.Dispose() }
+    $barrier.Dispose()
+  }
+  Write-Host 'PASS 48 concurrent publications, complete final file and no pending staged files'
+}
