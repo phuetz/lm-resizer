@@ -92,6 +92,9 @@ foreach ($source in @('install.ps1', 'scripts/test-install-binary.ps1')) {
   Write-Host 'PASS version process wait, disposal and exit status'
 }
 
+# Windows PowerShell 5.1 predates the $IsWindows automatic variable.
+$windowsHost = $PSVersionTable.PSEdition -eq 'Desktop' -or $IsWindows
+
 & {
   # Test the shipped verifier in memory, without running the installer or
   # exporting a private key. Reuse the smoke test's PowerShell 5.1 DER writer.
@@ -99,7 +102,11 @@ foreach ($source in @('install.ps1', 'scripts/test-install-binary.ps1')) {
   foreach ($name in 'ConvertTo-Der', 'ConvertTo-DerInteger', 'Get-SubjectPublicKeyInfo') {
     . (Read-Helper (Join-Path $root 'scripts/test-install-binary.ps1') $name)
   }
-  $key = [Security.Cryptography.RSACng]::new(3072)
+  $key = if ($windowsHost) {
+    [Security.Cryptography.RSACng]::new(3072)
+  } else {
+    [Security.Cryptography.RSA]::Create(3072)
+  }
   try {
     $public = Get-SubjectPublicKeyInfo $key
     $data = [byte[]](0, 130, 255, 13, 10)
@@ -112,6 +119,11 @@ foreach ($source in @('install.ps1', 'scripts/test-install-binary.ps1')) {
     if (Test-LmResizerReleaseSignature $public $data $signature) { throw 'Changed signature accepted' }
   } finally { $key.Dispose() }
   Write-Host 'PASS valid signature, modified data and modified signature'
+}
+
+if (-not $windowsHost) {
+  Write-Host 'SKIP Windows-only checks: sharing violations, installation paths and concurrent publication'
+  return
 }
 
 & {

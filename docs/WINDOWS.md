@@ -183,6 +183,11 @@ cargo test --locked --test windows_scripts_contract --test windows_utf16_contrac
 
 Le premier script indique le système utilisé. Les autres contrôles exercent
 les fonctions PowerShell, le PATH dans un profil privé et l’encodage des sorties
-sans lancer l’installeur. Le test de publication `scripts/test-install-binary.ps1`
+sans lancer l’installeur. Sous Windows, le banc `test-install-cleanup.ps1`
+exécute sept groupes de contrôles. Sur les autres systèmes, PowerShell 7
+vérifie les deux fonctions de nettoyage, le retour de la commande de version
+et la signature. Il signale les trois groupes réservés à Windows par `SKIP`.
+
+Le test de publication `scripts/test-install-binary.ps1`
 est distinct. Il exige l’archive dans le dossier passé à `-ArchiveDir` et
 exécute réellement le script d’installation sur des données de test.
