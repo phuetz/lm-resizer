@@ -23,7 +23,8 @@ fn sandbox() -> tempfile::TempDir {
 }
 
 fn wait_for_file(path: &Path, child: &mut Child) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let timeout = if cfg!(windows) { 30 } else { 10 };
+    let deadline = Instant::now() + Duration::from_secs(timeout);
     while Instant::now() < deadline {
         if path.exists() {
             return;

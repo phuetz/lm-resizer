@@ -23,6 +23,46 @@ function Invoke-LmResizerVersion {
   }
 }
 
+function Install-LmResizerStagedBinary {
+  param([string]$Source, [string]$Destination)
+  # ReplaceFile can fail after renaming the old file if two installers race.
+  # Serialize publication for this user, including sessions and path aliases.
+  $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+  try { $sid = $identity.User.Value } finally { $identity.Dispose() }
+  $mutex = [Threading.Mutex]::new($false, "Global\lm-resizer-publish-$sid")
+  $owned = $false
+  try {
+    try { $owned = $mutex.WaitOne(10000) }
+    catch [Threading.AbandonedMutexException] { $owned = $true }
+    if (-not $owned) { throw "Timed out waiting to install '$Destination'." }
+    for ($attempt = 1; $attempt -le 10; $attempt++) {
+      $replacing = [IO.File]::Exists($Destination)
+      try {
+        if ($replacing) {
+          [IO.File]::Replace($Source, $Destination, [NullString]::Value)
+        } else {
+          [IO.File]::Move($Source, $Destination)
+        }
+        return
+      } catch {
+        $cause = $_.Exception.GetBaseException()
+        $code = $cause.HResult -band 0xffff
+        $locked = $code -in 32, 33
+        # Another installer may have published the destination after the check.
+        $changed = $code -in 2, 80, 183 -and $replacing -ne [IO.File]::Exists($Destination)
+        if ($cause -isnot [IO.IOException] -or (-not $locked -and -not $changed)) { throw }
+        if ($attempt -eq 10) {
+          throw [IO.IOException]::new("Could not install '$Destination' after $attempt attempts ($($cause.Message)).", $cause)
+        }
+        Start-Sleep -Milliseconds (100 * $attempt)
+      }
+    }
+  } finally {
+    if ($owned) { $mutex.ReleaseMutex() }
+    $mutex.Dispose()
+  }
+}
+
 function Remove-LmResizerTemporaryPath {
   param([Parameter(Mandatory = $true)][string]$LiteralPath)
   # Processes are reaped before this call; antivirus/indexers can still hold
@@ -47,26 +87,81 @@ function Remove-LmResizerTemporaryPath {
 function Add-LmResizerInstallPath {
   param(
     [Parameter(Mandatory = $true)][string]$Directory,
-    [scriptblock]$GetUserPath = { [Environment]::GetEnvironmentVariable("Path", "User") },
-    [scriptblock]$SetUserPath = { param($value) [Environment]::SetEnvironmentVariable("Path", $value, "User") }
+    [scriptblock]$GetUserPath = {
+      $key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment")
+      if (-not $key) { return @{ Raw = $null; Expanded = $null } }
+      try {
+        @{
+          Raw = $key.GetValue("Path", $null, "DoNotExpandEnvironmentNames")
+          Expanded = $key.GetValue("Path")
+        }
+      } finally {
+        $key.Dispose()
+      }
+    },
+    [scriptblock]$SetUserPath = {
+      param($value)
+      $key = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Environment")
+      try {
+        if ($null -eq $key.GetValue("Path") -or $key.GetValueKind("Path") -ne "ExpandString") {
+          [Environment]::SetEnvironmentVariable("Path", $value, "User")
+          return
+        }
+
+        # Environment.SetEnvironmentVariable stores REG_SZ. Retain the
+        # expandable value and send the usual Windows change notification.
+        if (-not ('LmResizer.UserEnvironment' -as [type])) {
+          Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace LmResizer {
+    public static class UserEnvironment {
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, UIntPtr wParam,
+            string lParam, uint flags, uint timeout, out UIntPtr result);
+
+        public static void Notify() {
+            UIntPtr result;
+            SendMessageTimeout(new IntPtr(0xffff), 0x001a, UIntPtr.Zero, "Environment", 0x0002, 1000, out result);
+        }
+    }
+}
+'@
+        }
+        $key.SetValue("Path", $value, [Microsoft.Win32.RegistryValueKind]::ExpandString)
+        [LmResizer.UserEnvironment]::Notify()
+      } finally {
+        $key.Dispose()
+      }
+    }
   )
 
   # The process PATH can already contain the install directory even when the
   # persistent user PATH does not. Check and update the two scopes separately.
-  $userPath = & $GetUserPath
-  $userParts = @($userPath -split ';' | Where-Object { $_ })
-  if ($userParts -notcontains $Directory) {
-    & $SetUserPath "$userPath;$Directory".TrimStart(';')
+  function Test-InstallPathEntry([string]$PathValue) {
+    $expected = $Directory.Replace('/', '\').TrimEnd('\')
+    foreach ($entry in ($PathValue -split ';')) {
+      # A drive-relative entry (C:) is distinct from the drive root (C:\).
+      if (-not $entry -or $entry -match '^[A-Za-z]:$') { continue }
+      $candidate = $entry.Replace('/', '\').TrimEnd('\')
+      if ([string]::Equals($candidate, $expected, [StringComparison]::OrdinalIgnoreCase)) { return $true }
+    }
+    return $false
   }
 
-  $sessionParts = @($env:PATH -split ';' | Where-Object { $_ })
-  if ($sessionParts -notcontains $Directory) {
-    $env:PATH = "$Directory;$env:PATH"
+  $userPath = & $GetUserPath
+  if (-not (Test-InstallPathEntry $userPath.Expanded)) {
+    $newUserPath = if ($userPath.Raw) { "$($userPath.Raw);$Directory" } else { $Directory }
+    & $SetUserPath $newUserPath
+  }
+
+  if (-not (Test-InstallPathEntry $env:PATH)) {
+    $env:PATH = if ($env:PATH) { "$Directory;$env:PATH" } else { $Directory }
   }
 }
 # LM_RESIZER_PATH_HELPER_END
 
-$version = if ($env:LM_RESIZER_VERSION) { $env:LM_RESIZER_VERSION } else { "0.2.8" }
+$version = if ($env:LM_RESIZER_VERSION) { $env:LM_RESIZER_VERSION } else { "0.2.9" }
 if ($version -notmatch '^[0-9A-Za-z.+-]+$') { throw "Invalid version: $version" }
 if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne [Runtime.InteropServices.Architecture]::X64) {
   throw "Only Windows x86_64 is supported"
@@ -77,7 +172,7 @@ if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne [Runtime.In
 # holds the private key outside GitHub (docs/RELEASE.md). The .sha256 file comes from the same
 # release as the archive: it detects a damaged download, not a replaced one. Only this signature
 # ties the archive to the maintainer.
-$releaseKey = ''
+$releaseKey = 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwKrx6Y1WFfGgBGEm+rIc9mW92je7hI/7CX4id5Q6/Nwfqjq+LKd2X2KOyfA62qDsFLte2dBFA5/4TSNmUtgnaaI238GJCa5oQzWDBfP7/Y6FCVLFmy0Cifuz+Pm9sK24XGPa9VsIbbmgbf96e3z3lN+rwM8hy4UWo3JFX1ZZCqfexQF6V5mfA4uz/wf6Rq33jnMH1be/3Ta3g3l2oBsVrOOJqHbzUDKmVNcJDKOqXMnt9QG2ghcyCvkIyoCGJMzvCp9loalL2W2My4NXNyBm3ZdQo7gr54caJqlyuhQn+YXIMCklf0OFy6Nt9AJjUa4gKsFwN/C5l4yUZMHAx0DaKeJO2Ph/cTPu25IqoBk/jERAZiddFvhvUkXnmGjKJTXPKTN6ajouxOihTmCWrWqBxnFNw37qNnrNeuLjrvIE9TXjPOGKFACe8zMcSwdhlLu3B9dFddv0D9yyWMngxNqRkQTMBMWsr6EB6w0pZgjvi9+migCxupEWnm97I9gUBKWbAgMBAAE='
 if (-not $releaseKey) {
   throw "RELEASE_KEY_NOT_CONFIGURED: this copy of install.ps1 carries no release signing key: it cannot verify any archive. Use the install.ps1 of a published release tag, or build from source (see the README)."
 }
@@ -140,6 +235,13 @@ $base = if ($env:LM_RESIZER_RELEASE_BASE_URL) {
   "https://github.com/phuetz/lm-resizer/releases/download/v$version"
 }
 $destDir = if ($env:LM_RESIZER_INSTALL_DIR) { $env:LM_RESIZER_INSTALL_DIR } else { Join-Path $HOME ".local\bin" }
+$provider = $null
+$drive = $null
+$destDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($destDir, [ref]$provider, [ref]$drive)
+if ($provider.Name -ne 'FileSystem') { throw 'The installation directory must be a filesystem path.' }
+if ($env:LM_RESIZER_SKIP_PATH_UPDATE -ne '1' -and $destDir.Contains(';')) {
+  throw 'The installation directory contains a semicolon. Choose another directory or set LM_RESIZER_SKIP_PATH_UPDATE=1 to leave PATH unchanged.'
+}
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("lm-resizer-install-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {
@@ -222,7 +324,7 @@ get(url, 5);
   $staged = Join-Path $destDir (".lm-resizer." + [guid]::NewGuid().ToString("N") + ".exe")
   try {
     Copy-Item -LiteralPath $source -Destination $staged
-    Move-Item -LiteralPath $staged -Destination (Join-Path $destDir "lm-resizer.exe") -Force
+    Install-LmResizerStagedBinary -Source $staged -Destination (Join-Path $destDir "lm-resizer.exe")
   } finally {
     Remove-LmResizerTemporaryPath -LiteralPath $staged
   }

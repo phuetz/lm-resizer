@@ -45,23 +45,24 @@ fn stats_group_git_log_by_subcommand() {
     .map(|command| record("native:git-log", command, 40, 40, 0));
     write_records(&state, &legacy);
 
-    let output = cli(
-        &state,
-        &[
-            "exec",
-            "--",
-            "git",
-            "-C",
-            repo_path.to_str().unwrap(),
-            "-c",
-            "core.pager=programme fictif",
-            "--git-dir",
-            ".git",
-            "log",
-            "-h",
-        ],
-    );
-    assert_eq!(output.status.code(), Some(129), "{output:?}");
+    let git_args = [
+        "-C",
+        repo_path.to_str().unwrap(),
+        "-c",
+        "core.pager=programme fictif",
+        "--git-dir",
+        ".git",
+        "log",
+        "-h",
+    ];
+    // Git versions differ on the exit status for `log -h`; the wrapper must
+    // preserve the status returned by the Git executable on this machine.
+    let direct = Command::new("git").args(git_args).output().unwrap();
+    let direct_code = direct.status.code().expect("git terminated by signal");
+    let mut args = vec!["exec", "--", "git"];
+    args.extend_from_slice(&git_args);
+    let output = cli(&state, &args);
+    assert_eq!(output.status.code(), Some(direct_code), "{output:?}");
     let report = stats(&state);
     let groups: Vec<_> = report["exec_history"]["by_command"]
         .as_array()

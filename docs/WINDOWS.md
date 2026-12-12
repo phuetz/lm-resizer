@@ -1,15 +1,14 @@
 # Windows : installation et récupération
 
-Ces commandes de release s’appliquent après publication de la version 0.2.8.
+Ces commandes de release s’appliquent après publication de la version 0.2.9.
 Depuis un checkout, le script local `install.ps1` est utilisable dès que
 l’archive, son fichier `.sha256` et sa signature `.sig` sont disponibles, et
 que le script porte la clé de release (celui d’un tag publié la porte).
 
 ## Binaire compilé localement, avant publication
 
-La candidate non publiée ne porte pas encore de clé : `install.ps1` refuse
-avec `RELEASE_KEY_NOT_CONFIGURED`, même avec un dossier d’archives local.
-Il n’accepte pas un simple `.exe` non signé. Pour compiler depuis ce checkout,
+La clé publique figure dans `install.ps1`. Une installation depuis une archive locale
+utilise également les fichiers `.sha256` et `.sig` de cette archive. Pour compiler depuis ce checkout,
 suivre les prérequis et le bloc PowerShell du [README](../README.fr.md#install-from-source).
 Si le binaire Release est déjà construit, une copie manuelle évite une seconde
 compilation et ne modifie que le PATH du terminal courant :
@@ -39,8 +38,8 @@ télécharger le script avec son propre moteur TLS. Dans PowerShell ou cmd.exe :
 Node.js doit déjà être installé pour ce repli ; LM Resizer ne l’installe pas.
 
 ```text
-node -e "require('https').get('https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.8/install.ps1',{rejectUnauthorized:true},r=>{if(r.statusCode!==200)throw Error('HTTP '+r.statusCode);r.pipe(require('fs').createWriteStream('lm-install-0.2.8.ps1',{flags:'wx'}));}).on('error',e=>{throw e;})"
-powershell -NoProfile -ExecutionPolicy Bypass -File .\lm-install-0.2.8.ps1
+node -e "require('https').get('https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1',{rejectUnauthorized:true},r=>{if(r.statusCode!==200)throw Error('HTTP '+r.statusCode);r.pipe(require('fs').createWriteStream('lm-install-0.2.9.ps1',{flags:'wx'}));}).on('error',e=>{throw e;})"
+powershell -NoProfile -ExecutionPolicy Bypass -File .\lm-install-0.2.9.ps1
 ```
 
 Le fichier doit être nouveau. Le script essaie HTTPS PowerShell avec TLS 1.2,
@@ -66,6 +65,19 @@ lm-resizer --version
 Aucune validation TLS n’est désactivée. Un réseau exigeant un proxy ou une
 autorité d’entreprise peut encore demander sa configuration habituelle ; le
 repli n’est pas une réparation de Schannel.
+
+## Retirer le binaire installé par `install.ps1`
+
+Fermez les processus LM Resizer qui utilisent le binaire. Retirez uniquement
+`lm-resizer.exe` du dossier affiché par l’installeur. Vous pouvez le déplacer
+dans un dossier hors du PATH pour conserver la copie.
+
+Si l’installeur a ajouté un dossier dédié à LM Resizer au PATH utilisateur,
+ouvrez **Variables d’environnement → Variables utilisateur → Path → Modifier**
+et retirez la ligne de ce dossier. Conservez une entrée partagée avec d’autres
+outils. Avec `LM_RESIZER_SKIP_PATH_UPDATE=1`, la mise à jour du PATH de
+l’exemple précédent expire à la fermeture du terminal. Ouvrez un nouveau
+terminal pour vérifier les chemins encore disponibles avec `where.exe lm-resizer`.
 
 ## Commandes et octets
 
@@ -105,4 +117,5 @@ pwsh -NoProfile -File scripts/test-install-binary.ps1 -ArchiveDir target/release
 Le premier script indique le système réellement utilisé : un résultat Linux
 ne vaut pas une recette Windows. Le second vérifie installation, archive
 altérée, version incorrecte et absence de `Get-FileHash` avec un chemin de
-modules invalide. Il exerce également le PATH utilisateur et le restaure.
+modules invalide. Il installe deux fois le binaire dans un profil de test et vérifie
+que le PATH utilisateur conserve ses variables et contient une seule entrée pour le binaire.

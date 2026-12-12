@@ -2,22 +2,27 @@
 
 LM Resizer est un CLI Rust local qui réduit les sorties de commande bruyantes avant leur entrée dans le contexte d'un agent IA. Il lance les commandes, construit des vues compactes des formats reconnus et conserve les octets originaux pour les relire. Il propose aussi des outils MCP et un proxy HTTP. Le CLI fonctionne sans compte ni modèle de langage. Sur la démonstration JSON synthétique fournie, il réduit 36751 octets à 2700 et 12735 jetons à 1340 (`o200k_base`, comptage exact), avec récupération identique à l’octet. Ces mesures décrivent uniquement cette fixture ; elles se reproduisent avec `python3 scripts/demo.py` (voir plus bas).
 
-**Version candidate 0.2.8, non publiée.** L'installation précompilée sera disponible après configuration de la clé de signature et publication des artefacts signés par le mainteneur. L'objectif d'une première installation est inférieur à cinq minutes avec un binaire précompilé ; cette durée n'a pas été vérifiée sur une machine vierge. La compilation exige les prérequis indiqués plus bas et peut prendre davantage de temps. La validation antérieure de la candidate 0.2.7 a exercé la suite Linux avec sockets locales ainsi que le build, les tests et l’installation depuis les sources sous Windows. Le contrôle complet de release sous Linux (`scripts/check-release.sh`) a réussi le 21 novembre 2026 sur l’arbre final de la candidate 0.2.7, avec la suite Rust du workspace (sockets locales) et la source de comparaison épinglée. La revue Windows a relevé le prérequis ripgrep manquant ; voir [le détail de validation de la 0.2.7](docs/RELEASE-NOTES-0.2.7.md#validation-and-limitations). Les contrôles de la 0.2.8 sont listés dans les [notes de version 0.2.8](docs/RELEASE-NOTES-0.2.8.md#validation-and-limitations). L’installation précompilée signée et la validation macOS restent à faire.
+**Version 0.2.9.** Les téléchargements de binaires signés seront utilisables après configuration de la clé publique et publication des artefacts signés par le mainteneur. L’objectif d’une première installation est inférieur à cinq minutes ; cette durée n’a pas été mesurée sur une machine vierge. La validation précédente figure dans les [notes de version 0.2.8](docs/RELEASE-NOTES-0.2.8.md#validation-and-limitations). Voir les [notes de version 0.2.9](docs/RELEASE-NOTES-0.2.9.md#validation-and-limitations) pour les contrôles de plateforme restants.
 
 [English](README.md) · [Référence CLI](docs/CLI-REFERENCE.md) · [Conditions de publication](docs/PUBLICATION.md)
 
 ## Installation
 
-Avant publication de la release signée, les URL de téléchargement versionnées sont indisponibles. Pour cette candidate, suivre la section **Compiler depuis les sources** dans un checkout existant.
+Après publication de la release signée v0.2.9, installez sous Linux ou macOS :
 
-Suivre [Compiler depuis les sources](#install-from-source) avec les prérequis ci-dessous.
-Les téléchargements signés ne sont pas disponibles pour cette candidate. La
-[procédure de release](docs/RELEASE.md#prepared-installation-text-after-publication)
-contient le texte d'installation prêt pour la publication. La dernière release
-binaire publiée est [v0.2.6](https://github.com/phuetz/lm-resizer/releases/tag/v0.2.6)
-(12 octobre 2026, sommes SHA-256 sans signature) ; ses étapes d'installation sont
-dans le README de ce tag. Ce README décrit la version suivante, non publiée.
-[Windows : repli TLS, PowerShell 5.1 et récupération exacte (FR)](docs/WINDOWS.md).
+~~~sh
+curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.sh -o install.sh && sh install.sh
+export PATH="$HOME/.local/bin:$PATH"
+lm-resizer --version
+~~~
+
+Windows PowerShell :
+
+~~~powershell
+irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1 | iex
+~~~
+
+Les installeurs vérifient le SHA-256 de l’archive, sa signature avec la clé intégrée du mainteneur et la version du binaire avant installation. Linux/macOS exigent `openssl`. `LM_RESIZER_INSTALL_DIR` choisit la destination (`~/.local/bin` par défaut). L’installeur Windows met à jour le PATH utilisateur. Les plateformes préparées sont Linux x86_64, macOS x86_64/arm64 et Windows x86_64 ; chacune exige sa propre vérification d’installation. Voir [Compiler depuis les sources](#install-from-source), la [procédure de release](docs/RELEASE.md#prepared-installation-text-after-publication) et [Windows : repli TLS, PowerShell 5.1 et récupération exacte des octets](docs/WINDOWS.md).
 
 ## Reproduire un exemple mesuré
 
@@ -89,7 +94,7 @@ Sous Windows, la première commande est `lm-resizer exec -- cmd.exe /d /c echo h
 
 ## Récupérer la sortie exacte
 
-Prenez un identifiant dans la sortie, dans le champ JSON `tee_hint` ou dans `tee list`, puis lancez `lm-resizer tee read <id>`. Un rappel JSON ressemble à `[raw: 5891b5b522d5]` ; les archives portent l'extension `.log`. `lm-resizer --version` affiche `lm-resizer 0.2.8`.
+Prenez un identifiant dans la sortie, dans le champ JSON `tee_hint` ou dans `tee list`, puis lancez `lm-resizer tee read <id>`. Un rappel JSON ressemble à `[raw: 5891b5b522d5]` ; les archives portent l'extension `.log`. `lm-resizer --version` affiche `lm-resizer 0.2.9`.
 
 ~~~bash
 lm-resizer tee read <id> --lines 120:140
@@ -143,14 +148,14 @@ sudo apt-get install -y --no-install-recommends ca-certificates curl git gcc g++
 
 Des compilations et installations antérieures de la candidate sont vérifiées sous Linux x86_64 et Windows x86_64 avec Rust 1.95.0. Ce parcours est distinct de l’installation signée ; voir le détail de validation ci-dessus. Les autres plateformes restent à vérifier.
 
-Pour cette candidate non publiée, utiliser un checkout existant. Les commandes
-ci-dessous se lancent à sa racine. Les instructions de téléchargement des sources
-tagguées sont préparées dans la
-[procédure de release](docs/RELEASE.md#prepared-installation-text-after-publication)
-pour après publication. Un checkout peut se placer n'importe où, `~/lm-resizer`
-compris : le dossier d'état par défaut est désormais `~/.local/state/lm-resizer`
-(les versions antérieures utilisaient `~/lm-resizer`, le dossier que crée
-`git clone` lancé depuis HOME).
+Après publication, récupérez les sources taguées dans le dossier parent de votre choix :
+
+~~~sh
+git clone --branch v0.2.9 https://github.com/phuetz/lm-resizer.git
+cd lm-resizer
+~~~
+
+Le dépôt peut se placer n’importe où, `~/lm-resizer` compris : le dossier d’état par défaut est `~/.local/state/lm-resizer` (les versions antérieures utilisaient `~/lm-resizer`, également créé par `git clone` depuis HOME).
 
 Les blocs Rust ci-dessous s'exécutent depuis la racine de ce checkout. Si vous êtes déjà dans un checkout, ne le clonez pas une deuxième fois.
 

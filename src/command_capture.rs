@@ -23,9 +23,9 @@ pub struct Streams {
 #[cfg_attr(not(windows), allow(dead_code))]
 pub fn is_cmd_program(program: &std::path::Path) -> bool {
     program
-        .file_stem()
+        .file_name()
         .and_then(|s| s.to_str())
-        .is_some_and(|s| s.eq_ignore_ascii_case("cmd"))
+        .is_some_and(|s| s.eq_ignore_ascii_case("cmd.exe") || s.eq_ignore_ascii_case("cmd"))
 }
 
 /// Index of the first `/c` or `/k` switch (case-insensitive), when present.
@@ -608,6 +608,9 @@ mod tests {
     #[test]
     fn cmd_detection() {
         assert!(is_cmd_program(std::path::Path::new("cmd.exe")));
+        assert!(is_cmd_program(std::path::Path::new("CMD")));
+        assert!(!is_cmd_program(std::path::Path::new("cmd.bat")));
+        assert!(!is_cmd_program(std::path::Path::new("cmd.cmd")));
         assert!(!is_cmd_program(std::path::Path::new("cargo")));
         assert_eq!(cmd_switch_index(&v(&["/d", "/C", "x"])), Some(1));
         assert_eq!(cmd_switch_index(&v(&["/d", "x"])), None);
