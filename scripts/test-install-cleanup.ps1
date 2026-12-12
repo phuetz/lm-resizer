@@ -93,6 +93,28 @@ foreach ($source in @('install.ps1', 'scripts/test-install-binary.ps1')) {
 }
 
 & {
+  # Test the shipped verifier in memory, without running the installer or
+  # exporting a private key. Reuse the smoke test's PowerShell 5.1 DER writer.
+  . (Read-Helper (Join-Path $root 'install.ps1') 'Test-LmResizerReleaseSignature')
+  foreach ($name in 'ConvertTo-Der', 'ConvertTo-DerInteger', 'Get-SubjectPublicKeyInfo') {
+    . (Read-Helper (Join-Path $root 'scripts/test-install-binary.ps1') $name)
+  }
+  $key = [Security.Cryptography.RSACng]::new(3072)
+  try {
+    $public = Get-SubjectPublicKeyInfo $key
+    $data = [byte[]](0, 130, 255, 13, 10)
+    $signature = $key.SignData($data, [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+    if (-not (Test-LmResizerReleaseSignature $public $data $signature)) { throw 'Valid signature refused' }
+    $data[0] = 1
+    if (Test-LmResizerReleaseSignature $public $data $signature) { throw 'Changed bytes accepted' }
+    $data[0] = 0
+    $signature[0] = $signature[0] -bxor 1
+    if (Test-LmResizerReleaseSignature $public $data $signature) { throw 'Changed signature accepted' }
+  } finally { $key.Dispose() }
+  Write-Host 'PASS valid signature, modified data and modified signature'
+}
+
+& {
   . (Read-Helper (Join-Path $root 'install.ps1') 'Install-LmResizerStagedBinary')
   $directory = Join-Path ([IO.Path]::GetTempPath()) ('lm-resizer-lock-' + [guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $directory | Out-Null
