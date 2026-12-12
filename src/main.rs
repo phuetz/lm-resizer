@@ -3023,6 +3023,20 @@ fn default_store_path() -> Result<PathBuf> {
 /// vide, fréquente dans un script ou une CI, valait avant `PathBuf::from("")`, c'est-à-dire le
 /// dossier courant : l'état se dispersait dans chaque dossier de travail (essai du 23/11/2026, G7).
 fn env_path(name: &str) -> Option<PathBuf> {
+    // Les appels directs du harnais unitaire écrivent aussi les historiques et
+    // les archives. Ne pas modifier l'environnement partagé entre tests. Les
+    // tests d'intégration lancent la vraie CLI avec leur propre environnement.
+    #[cfg(test)]
+    match name {
+        "LM_RESIZER_STATE_DIR" => {
+            thread_local! {
+                static STATE: tempfile::TempDir = tempfile::tempdir().expect("unit test state");
+            }
+            return Some(STATE.with(|dir| dir.path().to_path_buf()));
+        }
+        "LM_RESIZER_STORE" => return None,
+        _ => {}
+    }
     std::env::var_os(name)
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
@@ -14036,6 +14050,18 @@ impl axum::response::IntoResponse for HttpError {
 mod tests {
     use super::*;
     use lm_resizer_core::ccr::InMemoryCcrStore;
+
+    #[test]
+    fn unit_tests_keep_history_tee_and_store_private_to_each_thread() {
+        let state = default_state_dir().unwrap();
+        let other = std::thread::spawn(default_state_dir)
+            .join()
+            .unwrap()
+            .unwrap();
+        assert_ne!(state, other, "unit tests share the parent state directory");
+        assert_eq!(tee_dir().unwrap(), state.join("tee"));
+        assert_eq!(default_store_path().unwrap(), state.join("ccr.sqlite3"));
+    }
 
     #[test]
     fn shared_mcp_update_refuses_a_registry_changed_after_reading() {
