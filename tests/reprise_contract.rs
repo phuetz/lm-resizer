@@ -472,8 +472,12 @@ fn reprise_stream_json_is_strict_and_live_cross_platform() {
     use std::sync::mpsc;
     use std::time::Duration;
     let f = Fixture::new("reporter");
-    let mut child = f
-        .lm("live")
+    let mut command = f.lm("live");
+    #[cfg(windows)]
+    let ready = f.dir.path().join("live.ready");
+    #[cfg(windows)]
+    command.env("LMR_REPRISE_READY", &ready);
+    let mut child = command
         .args(["exec", "--stream", "--json", "--"])
         .arg(&f.program)
         .stdin(Stdio::piped())
@@ -493,6 +497,19 @@ fn reprise_stream_json_is_strict_and_live_cross_platform() {
         }
         all
     });
+    // On a busy Windows host launching the freshly linked producer can take
+    // longer than the streaming deadline. Start that clock at its first write.
+    #[cfg(windows)]
+    let started = {
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        while !ready.exists() && std::time::Instant::now() < deadline {
+            if child.try_wait().unwrap().is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        ready.exists()
+    };
     let mut live = Vec::new();
     while live.len() < 2 {
         match receiver.recv_timeout(Duration::from_secs(5)) {
@@ -501,11 +518,16 @@ fn reprise_stream_json_is_strict_and_live_cross_platform() {
             Err(_) => break,
         }
     }
-    child.stdin.take().unwrap().write_all(b"x").unwrap();
+    let sent = child.stdin.take().unwrap().write_all(b"x");
     let out = child.wait_with_output().unwrap();
     let stderr = reader.join().unwrap();
+    #[cfg(windows)]
+    assert!(started, "producer readiness timeout: {stderr:?}");
+    sent.unwrap();
     assert_eq!(out.status.code(), Some(7));
     assert_eq!(live.len(), 2, "{stderr:?}");
+    assert!(live.iter().any(|line| line == b"ETUDE_STDOUT\n"));
+    assert!(live.iter().any(|line| line == b"ETUDE_STDERR\n"));
     let value = report(&out);
     assert_eq!(value["exit_code"], 7);
     assert_eq!(value["streams"]["stdout_bytes"], 13);
