@@ -87,3 +87,61 @@ fn option_modes_archive_original_mixed_stream_bytes() {
         }
     }
 }
+
+#[cfg(windows)]
+#[test]
+fn shell_accents_and_crlf_round_trip_byte_for_byte() {
+    let dir = sandbox();
+    for (code_page, expected) in [
+        (850, &b"\x82t\x82 d\x82j\x85 re\x87u\r\n"[..]),
+        (1252, &b"\xe9t\xe9 d\xe9j\xe0 re\xe7u\r\n"[..]),
+        (65001, "été déjà reçu\r\n".as_bytes()),
+    ] {
+        let script = format!(
+            "[Console]::OutputEncoding = [Text.Encoding]::GetEncoding({code_page}); \
+             [Console]::WriteLine('été déjà reçu')"
+        );
+        assert_shell_tee(
+            dir.path(),
+            "powershell.exe",
+            &["-NoProfile", "-NonInteractive", "-Command", &script],
+            expected,
+        );
+    }
+
+    let utf16le: Vec<u8> = "été déjà reçu\r\n"
+        .encode_utf16()
+        .flat_map(u16::to_le_bytes)
+        .collect();
+    assert_shell_tee(
+        dir.path(),
+        "cmd.exe",
+        &["/d", "/q", "/u", "/c", "echo été déjà reçu"],
+        &utf16le,
+    );
+}
+
+#[cfg(windows)]
+fn assert_shell_tee(root: &std::path::Path, shell: &str, args: &[&str], expected: &[u8]) {
+    let direct = std::process::Command::new(shell)
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(
+        direct.status.success() && direct.stderr.is_empty(),
+        "{direct:?}"
+    );
+    assert_eq!(direct.stdout, expected, "{shell} {args:?}");
+
+    let wrapped = lm(root)
+        .args(["exec", "--json", "--", shell])
+        .args(args)
+        .output()
+        .unwrap();
+    assert!(wrapped.status.success(), "{wrapped:?}");
+    assert_eq!(
+        recovered(root, &report(&wrapped)),
+        direct.stdout,
+        "{shell} {args:?}"
+    );
+}
