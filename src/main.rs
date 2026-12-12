@@ -148,7 +148,7 @@ const NATIVE_TOOLS: &[&str] = &[
 
 #[derive(Parser)]
 #[command(name = "lm-resizer")]
-#[command(about = "Rust-native context compression for LLM agents")]
+#[command(about = "Shorten command output and recover the original bytes with tee read")]
 #[command(version)]
 #[cfg_attr(
     windows,
@@ -501,8 +501,8 @@ enum Commands {
         /// created only when the re-encode is strictly smaller; otherwise the
         /// command succeeds and writes nothing (no `saved` line). The inspection
         /// line is still printed: format, byte size, dimensions and a
-        /// recommendation such as `small image: safe to keep inline when the
-        /// model needs visual detail`. The output extension must match the
+        /// recommendation such as `small image: keep inline to preserve detail`.
+        /// The output extension must match the
         /// input format (`input and output formats must match`; PNG to .jpg is
         /// refused). Never overwrites (`output already exists`).
         #[arg(long)]
@@ -7337,7 +7337,15 @@ fn resolve_tee_file(file: &str) -> Result<PathBuf> {
             .filter(|entry| entry.name.starts_with(file))
             .collect();
         if matches.len() != 1 {
-            anyhow::bail!("tee reference {file} matched {} files; run lm-resizer tee list to see available archives", matches.len());
+            let reason = if matches.is_empty() {
+                "archive introuvable"
+            } else {
+                "référence ambiguë"
+            };
+            anyhow::bail!(
+                "tee reference {file} matched {} files ({reason}). List archives / Voir les archives: lm-resizer tee list",
+                matches.len()
+            );
         }
         PathBuf::from(&matches[0].path)
     } else if candidate.components().count() == 1 {
@@ -7346,7 +7354,7 @@ fn resolve_tee_file(file: &str) -> Result<PathBuf> {
         candidate
     };
     let canonical = path.canonicalize().with_context(|| {
-        format!("tee file not found: {file}; run lm-resizer tee list to see available archives")
+        format!("tee file not found: {file} (archive introuvable). List archives / Voir les archives: lm-resizer tee list")
     })?;
     let canonical_dir = dir.canonicalize().unwrap_or(dir);
     if !canonical.starts_with(&canonical_dir) {
@@ -8735,11 +8743,11 @@ fn image_recommendation(bytes: u64, width: Option<u32>, height: Option<u32>) -> 
         .map(|(w, h)| (w as u64 * h as u64) as f64 / 1_000_000.0)
         .unwrap_or(0.0);
     if bytes > 2_000_000 || megapixels > 4.0 {
-        "large image: downsample or summarize before sending to an LLM".to_string()
+        "large image: resize or summarize before sharing".to_string()
     } else if bytes > 500_000 {
         "medium image: prefer resizing if visual detail is not required".to_string()
     } else {
-        "small image: safe to keep inline when the model needs visual detail".to_string()
+        "small image: keep inline to preserve detail".to_string()
     }
 }
 
@@ -17289,6 +17297,17 @@ Successfully tagged localhost/app:latest\n";
         assert!(markdown.contains("# lm-resizer Stats"));
         assert!(markdown.contains("| `cargo_test` | 2 | 100 | 25 | 0 |"));
         assert!(markdown.contains("- CCR retrievals: 4"));
+    }
+
+    #[test]
+    fn image_advice_describes_size_and_detail_only() {
+        for bytes in [100, 800_000, 3_000_000] {
+            let advice = image_recommendation(bytes, None, None);
+            assert!(
+                !advice.contains("LLM") && !advice.contains("model"),
+                "{advice}"
+            );
+        }
     }
 
     #[test]
