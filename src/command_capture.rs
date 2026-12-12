@@ -163,11 +163,48 @@ fn spawn_producer(command: &mut Command) -> std::io::Result<std::process::Child>
     command.spawn()
 }
 
+/// CreateProcessW can reject an existing image at MAX_PATH even when Rust's
+/// filesystem calls found it. Normalize before adding the verbatim prefix:
+/// Windows no longer interprets forward slashes or ".." under that prefix.
+#[cfg(windows)]
+fn windows_program_path(path: std::path::PathBuf) -> std::path::PathBuf {
+    use std::ffi::OsString;
+    use std::os::windows::ffi::OsStrExt;
+    use std::path::{Component, Prefix};
+
+    const MAX_PATH: usize = 260; // UTF-16 code units, including the terminator
+    if path.as_os_str().encode_wide().nth(MAX_PATH - 1).is_none() {
+        return path;
+    }
+    let Ok(absolute) = std::path::absolute(&path) else {
+        return path;
+    };
+    let mut parts = absolute.components();
+    let Some(Component::Prefix(prefix)) = parts.next() else {
+        return path;
+    };
+    let mut extended = OsString::from(r"\\?\");
+    match prefix.kind() {
+        Prefix::Disk(_) => extended.push(prefix.as_os_str()),
+        Prefix::UNC(server, share) => {
+            extended.push(r"UNC\");
+            extended.push(server);
+            extended.push(r"\");
+            extended.push(share);
+        }
+        _ => return path, // Already verbatim or a device path.
+    }
+    extended.push(parts.as_path());
+    extended.into()
+}
+
 fn configured_producer(command: &[String]) -> anyhow::Result<(&str, Command, bool)> {
     let program = command
         .first()
         .ok_or_else(|| anyhow::anyhow!("missing producer"))?;
     let resolved = crate::resolve_command_path(program).unwrap_or_else(|| program.into());
+    #[cfg(windows)]
+    let resolved = windows_program_path(resolved);
     let grouped = crate::capture_interrupt::should_create_process_group();
     let waiting = if cfg!(unix) && grouped {
         crate::exec_wrappers::with_waiting_setsid(command)
@@ -614,6 +651,31 @@ mod tests {
         assert!(!is_cmd_program(std::path::Path::new("cargo")));
         assert_eq!(cmd_switch_index(&v(&["/d", "/C", "x"])), Some(1));
         assert_eq!(cmd_switch_index(&v(&["/d", "x"])), None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_program_paths_use_utf16_length_and_preserve_unc_roots() {
+        let short = format!(r"C:\apps\{}.exe", "é".repeat(247));
+        assert_eq!(
+            windows_program_path(short.clone().into()),
+            std::path::Path::new(&short)
+        );
+        let long = format!(r"C:\apps\{}🚀.exe", "é".repeat(246));
+        assert_eq!(
+            windows_program_path(long.clone().into()),
+            std::path::PathBuf::from(format!(r"\\?\{long}"))
+        );
+        let name = "a".repeat(240);
+        assert_eq!(
+            windows_program_path(format!("C:/répertoire/sous-dossier/../suite/{name}.exe").into()),
+            std::path::PathBuf::from(format!(r"\\?\C:\répertoire\suite\{name}.exe"))
+        );
+        let unc = format!(r"\\serveur\partage\dossier\{name}.exe");
+        let extended =
+            std::path::PathBuf::from(format!(r"\\?\UNC\serveur\partage\dossier\{name}.exe"));
+        assert_eq!(windows_program_path(unc.into()), extended);
+        assert_eq!(windows_program_path(extended.clone()), extended);
     }
 
     #[cfg(windows)]
