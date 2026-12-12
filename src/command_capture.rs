@@ -526,8 +526,8 @@ pub fn launch_failure(program: &str, error: &std::io::Error) -> Capture {
 fn launch_error_message(program: &str, error: &std::io::Error) -> String {
     if error.kind() == std::io::ErrorKind::NotFound {
         format!(
-            "lm-resizer: cannot execute {program}: command not found (not in PATH, or no such file). \
-             Install it, or check the spelling; nothing was run.\n"
+            "lm-resizer: cannot execute {program}: command not found (nothing was run). Check the name or PATH.\n\
+             lm-resizer: commande introuvable. Vérifiez le nom ou le PATH. Aucun programme lancé.\n"
         )
     } else {
         format!("lm-resizer: cannot execute {program}: {error}\n")

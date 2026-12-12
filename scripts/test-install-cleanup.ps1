@@ -92,6 +92,40 @@ foreach ($source in @('install.ps1', 'scripts/test-install-binary.ps1')) {
   Write-Host 'PASS version process wait, disposal and exit status'
 }
 
+# Windows PowerShell 5.1 predates the $IsWindows automatic variable.
+$windowsHost = $PSVersionTable.PSEdition -eq 'Desktop' -or $IsWindows
+
+& {
+  # Test the shipped verifier in memory, without running the installer or
+  # exporting a private key. Reuse the smoke test's PowerShell 5.1 DER writer.
+  . (Read-Helper (Join-Path $root 'install.ps1') 'Test-LmResizerReleaseSignature')
+  foreach ($name in 'ConvertTo-Der', 'ConvertTo-DerInteger', 'Get-SubjectPublicKeyInfo') {
+    . (Read-Helper (Join-Path $root 'scripts/test-install-binary.ps1') $name)
+  }
+  $key = if ($windowsHost) {
+    [Security.Cryptography.RSACng]::new(3072)
+  } else {
+    [Security.Cryptography.RSA]::Create(3072)
+  }
+  try {
+    $public = Get-SubjectPublicKeyInfo $key
+    $data = [byte[]](0, 130, 255, 13, 10)
+    $signature = $key.SignData($data, [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+    if (-not (Test-LmResizerReleaseSignature $public $data $signature)) { throw 'Valid signature refused' }
+    $data[0] = 1
+    if (Test-LmResizerReleaseSignature $public $data $signature) { throw 'Changed bytes accepted' }
+    $data[0] = 0
+    $signature[0] = $signature[0] -bxor 1
+    if (Test-LmResizerReleaseSignature $public $data $signature) { throw 'Changed signature accepted' }
+  } finally { $key.Dispose() }
+  Write-Host 'PASS valid signature, modified data and modified signature'
+}
+
+if (-not $windowsHost) {
+  Write-Host 'SKIP Windows-only checks: sharing violations, installation paths and concurrent publication'
+  return
+}
+
 & {
   . (Read-Helper (Join-Path $root 'install.ps1') 'Install-LmResizerStagedBinary')
   $directory = Join-Path ([IO.Path]::GetTempPath()) ('lm-resizer-lock-' + [guid]::NewGuid().ToString('N'))
@@ -131,39 +165,24 @@ foreach ($source in @('install.ps1', 'scripts/test-install-binary.ps1')) {
 }
 
 & {
-  $originalDirectory = $env:LM_RESIZER_INSTALL_DIR
+  # Only exercise the function. No installer invocation, registry change or download.
+  . (Read-Helper (Join-Path $root 'install.ps1') 'Resolve-LmResizerInstallDirectory')
+  $directory = Join-Path ([IO.Path]::GetTempPath()) ('install ' + [char]0xe9 + [guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory -Path $directory | Out-Null
+  Push-Location -LiteralPath $directory
   try {
-    $env:LM_RESIZER_INSTALL_DIR = 'Env:\LM_RESIZER_TEST_DESTINATION'
-    function New-Item { throw 'Installer reached staging with a non-filesystem destination' }
+    $relative = Resolve-LmResizerInstallDirectory '.\relative bin'
+    if ($relative -cne (Join-Path $directory 'relative bin')) { throw "Relative path persisted: $relative" }
     $caught = $null
-    try { & (Join-Path $root 'install.ps1') } catch { $caught = $_.Exception.Message }
+    try { Resolve-LmResizerInstallDirectory 'Env:\LM_RESIZER_TEST_DESTINATION' } catch { $caught = $_.Exception.Message }
     if ($caught -notlike '*must be a filesystem path*') { throw "Unexpected destination check: $caught" }
-  } finally { $env:LM_RESIZER_INSTALL_DIR = $originalDirectory }
-  Write-Host 'PASS non-filesystem destination refused before staging'
-}
-
-& {
-  $originalDirectory = $env:LM_RESIZER_INSTALL_DIR
-  $originalSkip = $env:LM_RESIZER_SKIP_PATH_UPDATE
-  try {
-    $env:LM_RESIZER_INSTALL_DIR = Join-Path $root 'two;parts'
-    function New-Item { throw 'Reached staging' }
-    foreach ($skip in '1', '0') {
-      $env:LM_RESIZER_SKIP_PATH_UPDATE = $skip
-      $caught = $null
-      try { & (Join-Path $root 'install.ps1') } catch { $caught = $_.Exception.Message }
-      if ($skip -eq '1' -and $caught -ne 'Reached staging') {
-        throw "Expected a literal directory when skipping PATH updates, got '$caught'"
-      }
-      if ($skip -eq '0' -and $caught -notlike '*semicolon*') {
-        throw "Expected refusal before splitting the destination across PATH entries, got '$caught'"
-      }
-    }
-  } finally {
-    $env:LM_RESIZER_INSTALL_DIR = $originalDirectory
-    $env:LM_RESIZER_SKIP_PATH_UPDATE = $originalSkip
-  }
-  Write-Host 'PASS semicolon in destination allowed only when PATH update is skipped'
+    $caught = $null
+    try { Resolve-LmResizerInstallDirectory '.\two;parts' } catch { $caught = $_.Exception.Message }
+    if ($caught -notlike '*semicolon*') { throw "Expected refusal before splitting PATH: $caught" }
+    $literal = Resolve-LmResizerInstallDirectory '.\two;parts' -SkipPathUpdate
+    if ($literal -cne (Join-Path $directory 'two;parts')) { throw "Changed literal path: $literal" }
+  } finally { Pop-Location }
+  Write-Host 'PASS absolute destination, filesystem provider and semicolon handling'
 }
 
 & {

@@ -148,7 +148,7 @@ const NATIVE_TOOLS: &[&str] = &[
 
 #[derive(Parser)]
 #[command(name = "lm-resizer")]
-#[command(about = "Rust-native context compression for LLM agents")]
+#[command(about = "Shorten command output and recover the original bytes with tee read")]
 #[command(version)]
 #[cfg_attr(
     windows,
@@ -501,8 +501,8 @@ enum Commands {
         /// created only when the re-encode is strictly smaller; otherwise the
         /// command succeeds and writes nothing (no `saved` line). The inspection
         /// line is still printed: format, byte size, dimensions and a
-        /// recommendation such as `small image: safe to keep inline when the
-        /// model needs visual detail`. The output extension must match the
+        /// recommendation such as `small image: keep inline to preserve detail`.
+        /// The output extension must match the
         /// input format (`input and output formats must match`; PNG to .jpg is
         /// refused). Never overwrites (`output already exists`).
         #[arg(long)]
@@ -1687,7 +1687,9 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Commands::Read { input, head_lines } => {
             let raw = std::fs::read(&input)?;
-            let (text, non_utf8) = decode_captured_bytes(&raw);
+            let (text, non_utf8) = utf16_text(&raw, false)
+                .map(|text| (text, false))
+                .unwrap_or_else(|| decode_captured_bytes(&raw));
             let mut view = if let Some(n) = head_lines {
                 text.split_inclusive('\n').take(n).collect::<String>()
             } else {
@@ -3655,7 +3657,11 @@ fn run_inspected_command(
 ) -> Result<ExecReport> {
     let started = Instant::now();
     let captured = command_capture::run(command)?;
-    let (raw, non_utf8) = decode_captured_bytes(&captured.raw);
+    let unicode = utf16_view(command, &captured);
+    let decoded = unicode.is_some();
+    let (raw, non_utf8) = unicode
+        .map(|text| (text, false))
+        .unwrap_or_else(|| decode_captured_bytes(&captured.raw));
     let mut omitted_lines = 0;
     let has_launch_error = captured.launch_error.is_some();
     let (filter, mut output) = if let Some(error) = captured.launch_error {
@@ -3733,8 +3739,7 @@ fn run_inspected_command(
     let mut restored_without_archive = false;
     let mut restored_for_omissions = false;
     if let Some(hint) = &tee_hint {
-        if let Some(preview) = mode
-            .is_none()
+        if let Some(preview) = (mode.is_none() && !decoded)
             .then(|| bounded_binary_capture_view(&captured.raw, hint, &filter, captured.code))
             .flatten()
         {
@@ -3810,6 +3815,8 @@ fn run_exec_command(
     }
     let started = Instant::now();
     let captured = command_capture::run_separated(command, stream, json)?;
+    let unicode = utf16_view(command, &captured);
+    let decoded = unicode.is_some();
     let exit_code = captured.code;
     let raw_bytes = captured.raw;
     let view_bytes = captured
@@ -3825,7 +3832,9 @@ fn run_exec_command(
     let failed_to_launch = launch_error.is_some();
     let (raw, non_utf8) = match launch_error {
         Some(error) => (error, false),
-        None => decode_captured_bytes(&view_bytes),
+        None => unicode
+            .map(|text| (text, false))
+            .unwrap_or_else(|| decode_captured_bytes(&view_bytes)),
     };
     perf_stage("capture", started.elapsed());
     let phase = Instant::now();
@@ -3951,7 +3960,7 @@ fn run_exec_command(
     let mut restored_without_archive = false;
     let mut restored_for_omissions = false;
     if let Some(hint) = &tee_hint {
-        if let Some(preview) = (!(stream || raw_on_failure && exit_code != 0))
+        if let Some(preview) = (!(decoded || stream || raw_on_failure && exit_code != 0))
             .then(|| bounded_binary_capture_view(&raw_bytes, hint, &filter, exit_code))
             .flatten()
         {
@@ -4165,6 +4174,78 @@ fn child_exit_code(status: std::process::ExitStatus) -> i32 {
     #[cfg(not(unix))]
     let interrupted = None;
     status.code().or(interrupted).unwrap_or(1)
+}
+
+/// Only switches before /c or /k belong to cmd.exe. A later /a cancels /u.
+fn cmd_uses_unicode(command: &[String]) -> bool {
+    let Some((program, args)) = command.split_first() else {
+        return false;
+    };
+    if !cfg!(windows) || !command_capture::is_cmd_program(Path::new(program)) {
+        return false;
+    }
+    let Some(end) = command_capture::cmd_switch_index(args) else {
+        return false;
+    };
+    args[..end]
+        .iter()
+        .rev()
+        .find(|arg| arg.eq_ignore_ascii_case("/u") || arg.eq_ignore_ascii_case("/a"))
+        .is_some_and(|arg| arg.eq_ignore_ascii_case("/u"))
+}
+
+/// External programs under cmd /u still choose their own encoding. Require
+/// a UTF-16LE line ending and valid text before accepting an unmarked stream.
+fn utf16_text(bytes: &[u8], cmd_unicode: bool) -> Option<String> {
+    let (body, little_endian, marked) = match bytes {
+        [0xff, 0xfe, rest @ ..] => (rest, true, true),
+        [0xfe, 0xff, rest @ ..] => (rest, false, true),
+        _ if cmd_unicode && bytes.ends_with(b"\r\0\n\0") => (bytes, true, false),
+        _ => return None,
+    };
+    let (pairs, remainder) = body.as_chunks::<2>();
+    if !remainder.is_empty() {
+        return None;
+    }
+    let units = pairs.iter().map(|&pair| {
+        if little_endian {
+            u16::from_le_bytes(pair)
+        } else {
+            u16::from_be_bytes(pair)
+        }
+    });
+    let text = char::decode_utf16(units)
+        .collect::<Result<String, _>>()
+        .ok()?;
+    (marked || is_console_text(&text)).then_some(text)
+}
+
+fn is_console_text(text: &str) -> bool {
+    !text
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n' | '\x1b'))
+}
+
+/// Decode the individual streams before adding the UTF-8 stderr boundary.
+/// The caller still archives the untouched capture in arrival order.
+fn utf16_view(command: &[String], capture: &command_capture::Capture) -> Option<String> {
+    let unicode = cmd_uses_unicode(command);
+    let Some(streams) = &capture.streams else {
+        return utf16_text(&capture.raw, unicode);
+    };
+    let stdout = utf16_text(&streams.stdout, unicode);
+    let stderr = utf16_text(&streams.stderr, unicode);
+    if stdout.is_none() && stderr.is_none() {
+        return None;
+    }
+    fn text(bytes: &[u8]) -> Option<&str> {
+        std::str::from_utf8(bytes)
+            .ok()
+            .filter(|s| is_console_text(s))
+    }
+    let stdout = stdout.as_deref().or_else(|| text(&streams.stdout))?;
+    let stderr = stderr.as_deref().or_else(|| text(&streams.stderr))?;
+    String::from_utf8(combine_command_bytes(stdout.as_bytes(), stderr.as_bytes())).ok()
 }
 
 fn combine_command_bytes(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
@@ -4393,26 +4474,6 @@ fn is_binary_capture(bytes: &[u8]) -> bool {
 /// [`NON_UTF8_BANNER`]. The flag comes from the bytes, never from the text: a valid UTF-8
 /// output that merely starts with the banner's words is not a non-UTF-8 capture.
 fn decode_captured_bytes(bytes: &[u8]) -> (String, bool) {
-    // Decode only a complete, valid BOM-tagged UTF-16 capture. The tee always
-    // retains the original bytes, including the BOM and Windows line endings.
-    let utf16_le = bytes.starts_with(&[0xff, 0xfe]);
-    let utf16_be = bytes.starts_with(&[0xfe, 0xff]);
-    if (utf16_le || utf16_be) && bytes.len().is_multiple_of(2) {
-        let (pairs, _) = bytes[2..].as_chunks::<2>();
-        let units: Vec<u16> = pairs
-            .iter()
-            .map(|&pair| {
-                if utf16_le {
-                    u16::from_le_bytes(pair)
-                } else {
-                    u16::from_be_bytes(pair)
-                }
-            })
-            .collect();
-        if let Ok(text) = String::from_utf16(&units) {
-            return (text, false);
-        }
-    }
     if let Ok(text) = std::str::from_utf8(bytes) {
         return (text.to_string(), false);
     }
@@ -7337,7 +7398,15 @@ fn resolve_tee_file(file: &str) -> Result<PathBuf> {
             .filter(|entry| entry.name.starts_with(file))
             .collect();
         if matches.len() != 1 {
-            anyhow::bail!("tee reference {file} matched {} files; run lm-resizer tee list to see available archives", matches.len());
+            let reason = if matches.is_empty() {
+                "archive introuvable"
+            } else {
+                "référence ambiguë"
+            };
+            anyhow::bail!(
+                "tee reference {file} matched {} files ({reason}). List archives / Voir les archives: lm-resizer tee list",
+                matches.len()
+            );
         }
         PathBuf::from(&matches[0].path)
     } else if candidate.components().count() == 1 {
@@ -7346,7 +7415,7 @@ fn resolve_tee_file(file: &str) -> Result<PathBuf> {
         candidate
     };
     let canonical = path.canonicalize().with_context(|| {
-        format!("tee file not found: {file}; run lm-resizer tee list to see available archives")
+        format!("tee file not found: {file} (archive introuvable). List archives / Voir les archives: lm-resizer tee list")
     })?;
     let canonical_dir = dir.canonicalize().unwrap_or(dir);
     if !canonical.starts_with(&canonical_dir) {
@@ -8735,11 +8804,11 @@ fn image_recommendation(bytes: u64, width: Option<u32>, height: Option<u32>) -> 
         .map(|(w, h)| (w as u64 * h as u64) as f64 / 1_000_000.0)
         .unwrap_or(0.0);
     if bytes > 2_000_000 || megapixels > 4.0 {
-        "large image: downsample or summarize before sending to an LLM".to_string()
+        "large image: resize or summarize before sharing".to_string()
     } else if bytes > 500_000 {
         "medium image: prefer resizing if visual detail is not required".to_string()
     } else {
-        "small image: safe to keep inline when the model needs visual detail".to_string()
+        "small image: keep inline to preserve detail".to_string()
     }
 }
 
@@ -14052,6 +14121,39 @@ mod tests {
     use lm_resizer_core::ccr::InMemoryCcrStore;
 
     #[test]
+    fn utf16_view_requires_complete_characters_and_explicit_encoding() {
+        let line = b"a\0\r\0\n\0";
+        assert_eq!(utf16_text(line, true).as_deref(), Some("a\r\n"));
+        assert_eq!(utf16_text(line, false), None);
+        for bytes in [
+            &b"plain text\r\n"[..],
+            b"\xff\xfeX",
+            b"\xfe\xff\xd8\0",
+            b"\0\xd8\r\0\n\0",
+            b"\0\0\r\0\n\0",
+        ] {
+            assert_eq!(utf16_text(bytes, true), None, "{bytes:?}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cmd_unicode_mode_only_uses_the_shell_switches() {
+        let uses_unicode = |line: &str| {
+            cmd_uses_unicode(
+                &line
+                    .split_whitespace()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert!(uses_unicode("CMD.EXE /a /U /c echo test"));
+        assert!(!uses_unicode("cmd /u /a /c echo test"));
+        assert!(!uses_unicode("cmd /c echo /u"));
+        assert!(!uses_unicode("cmd.cmd /u /c echo test"));
+    }
+
+    #[test]
     fn unit_tests_keep_history_tee_and_store_private_to_each_thread() {
         let state = default_state_dir().unwrap();
         let other = std::thread::spawn(default_state_dir)
@@ -17289,6 +17391,17 @@ Successfully tagged localhost/app:latest\n";
         assert!(markdown.contains("# lm-resizer Stats"));
         assert!(markdown.contains("| `cargo_test` | 2 | 100 | 25 | 0 |"));
         assert!(markdown.contains("- CCR retrievals: 4"));
+    }
+
+    #[test]
+    fn image_advice_describes_size_and_detail_only() {
+        for bytes in [100, 800_000, 3_000_000] {
+            let advice = image_recommendation(bytes, None, None);
+            assert!(
+                !advice.contains("LLM") && !advice.contains("model"),
+                "{advice}"
+            );
+        }
     }
 
     #[test]

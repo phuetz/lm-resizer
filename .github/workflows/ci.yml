@@ -56,6 +56,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Test portable PowerShell installer helpers
+        shell: pwsh
+        run: ./scripts/test-install-cleanup.ps1
+
       - name: Install Rust
         uses: dtolnay/rust-toolchain@stable
         with:

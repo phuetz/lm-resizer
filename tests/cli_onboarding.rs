@@ -43,6 +43,53 @@ impl IsolatedCli {
 }
 
 #[test]
+fn first_help_describes_the_product_in_terms_of_command_output() {
+    let cli = IsolatedCli::new();
+    for args in [&[][..], &["--help"]] {
+        let out = cli.run(args);
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+        assert!(text.contains("command output"));
+        assert!(!text
+            .split_whitespace()
+            .any(|word| matches!(word, "LLM" | "AI" | "IA")));
+    }
+}
+
+#[test]
+fn missing_program_has_the_same_actionable_english_and_french_hint() {
+    let cli = IsolatedCli::new();
+    let out = cli.run(&["exec", "--json", "--", "programme été absent.exe"]);
+    assert_eq!(out.status.code(), Some(127));
+    let value: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let message = value["output"].as_str().unwrap();
+    for part in [
+        "programme été absent.exe",
+        "command not found",
+        "commande introuvable",
+        "PATH",
+    ] {
+        assert!(message.contains(part), "{message}");
+    }
+}
+
+#[test]
+fn missing_archive_explains_recovery_in_both_languages() {
+    let cli = IsolatedCli::new();
+    let args = ["tee", "read", "absent.log"];
+    for part in [
+        "matched 0 files",
+        "archive introuvable",
+        "lm-resizer tee list",
+    ] {
+        cli.assert_readable_error(&args, part);
+    }
+}
+
+#[test]
 fn first_help_shows_a_working_example_before_the_command_list() {
     let output = IsolatedCli::new().run(&["--help"]);
     assert!(output.status.success());

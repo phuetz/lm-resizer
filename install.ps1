@@ -23,6 +23,18 @@ function Invoke-LmResizerVersion {
   }
 }
 
+function Resolve-LmResizerInstallDirectory {
+  param([Parameter(Mandatory = $true)][string]$Directory, [switch]$SkipPathUpdate)
+  $provider = $null
+  $drive = $null
+  $Directory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Directory, [ref]$provider, [ref]$drive)
+  if ($provider.Name -ne 'FileSystem') { throw 'The installation directory must be a filesystem path.' }
+  if (-not $SkipPathUpdate -and $Directory.Contains(';')) {
+    throw 'The installation directory contains a semicolon. Choose another directory or set LM_RESIZER_SKIP_PATH_UPDATE=1 to leave PATH unchanged.'
+  }
+  return $Directory
+}
+
 function Install-LmResizerStagedBinary {
   param([string]$Source, [string]$Destination)
   # ReplaceFile can fail after renaming the old file if two installers race.
@@ -235,13 +247,7 @@ $base = if ($env:LM_RESIZER_RELEASE_BASE_URL) {
   "https://github.com/phuetz/lm-resizer/releases/download/v$version"
 }
 $destDir = if ($env:LM_RESIZER_INSTALL_DIR) { $env:LM_RESIZER_INSTALL_DIR } else { Join-Path $HOME ".local\bin" }
-$provider = $null
-$drive = $null
-$destDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($destDir, [ref]$provider, [ref]$drive)
-if ($provider.Name -ne 'FileSystem') { throw 'The installation directory must be a filesystem path.' }
-if ($env:LM_RESIZER_SKIP_PATH_UPDATE -ne '1' -and $destDir.Contains(';')) {
-  throw 'The installation directory contains a semicolon. Choose another directory or set LM_RESIZER_SKIP_PATH_UPDATE=1 to leave PATH unchanged.'
-}
+$destDir = Resolve-LmResizerInstallDirectory $destDir -SkipPathUpdate:($env:LM_RESIZER_SKIP_PATH_UPDATE -eq '1')
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("lm-resizer-install-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {

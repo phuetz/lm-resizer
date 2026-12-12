@@ -84,6 +84,31 @@ try {
   Copy-Item -LiteralPath (Join-Path $release "$archive.sig") -Destination $bad
   $env:LM_RESIZER_VERSION = $version
   $env:LM_RESIZER_RELEASE_BASE_URL = $release
+
+  # Exercise the installer's environment handling, stopping before any staging.
+  & {
+    function New-Item { throw 'Reached staging' }
+    $env:LM_RESIZER_INSTALL_DIR = 'Env:\LM_RESIZER_TEST_DESTINATION'
+    $caught = $null
+    try { & $installer } catch { $caught = $_.Exception.Message }
+    if ($caught -notlike '*must be a filesystem path*') { throw "Unexpected destination check: $caught" }
+    Write-Host 'PASS non-filesystem destination refused before staging'
+
+    $env:LM_RESIZER_INSTALL_DIR = Join-Path $tmp 'two;parts'
+    foreach ($skip in '1', '0') {
+      $env:LM_RESIZER_SKIP_PATH_UPDATE = $skip
+      $caught = $null
+      try { & $installer } catch { $caught = $_.Exception.Message }
+      if ($skip -eq '1' -and $caught -ne 'Reached staging') {
+        throw "Expected a literal directory when skipping PATH updates, got '$caught'"
+      }
+      if ($skip -eq '0' -and $caught -notlike '*semicolon*') {
+        throw "Expected refusal before splitting the destination across PATH entries, got '$caught'"
+      }
+    }
+    Write-Host 'PASS semicolon in destination allowed only when PATH update is skipped'
+  }
+
   $env:LM_RESIZER_INSTALL_DIR = $installDir
   $env:LM_RESIZER_SKIP_PATH_UPDATE = "1"
   Get-Content -LiteralPath $installer -Raw | Invoke-Expression

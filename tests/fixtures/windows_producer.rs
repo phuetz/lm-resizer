@@ -9,6 +9,15 @@ fn main() {
             }
             io::stdout().write_all(&bytes).unwrap();
         }
+        Some("mixed-utf16") => {
+            io::stdout().write_all("début UTF-8\r\n".as_bytes()).unwrap();
+            io::stdout().flush().unwrap();
+            let bytes: Vec<_> = "\u{feff}ERROR été\r\n"
+                .encode_utf16()
+                .flat_map(u16::to_be_bytes)
+                .collect();
+            io::stderr().write_all(&bytes).unwrap();
+        }
         Some("dual") => {
             io::stdout().write_all(b"OUT begin\r\n").unwrap();
             io::stdout().flush().unwrap();
