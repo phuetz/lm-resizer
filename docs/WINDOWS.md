@@ -117,6 +117,10 @@ La commande `lm-resizer uninstall` retire des entrées MCP et laisse le binaire 
 
 ## Commandes et octets
 
+Pour afficher l’aide dans un script, utilisez `lm-resizer --help` (code **0**).
+Sans argument, `lm-resizer` affiche l’aide sur la sortie d’erreur et renvoie
+le code **2** pour signaler qu’il manque une commande.
+
 `exec` lance un programme, pas les alias du shell. Utiliser explicitement
 l’hôte pour un script PowerShell ou une commande interne :
 
