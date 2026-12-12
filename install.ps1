@@ -239,6 +239,9 @@ $provider = $null
 $drive = $null
 $destDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($destDir, [ref]$provider, [ref]$drive)
 if ($provider.Name -ne 'FileSystem') { throw 'The installation directory must be a filesystem path.' }
+if ($env:LM_RESIZER_SKIP_PATH_UPDATE -ne '1' -and $destDir.Contains(';')) {
+  throw 'The installation directory contains a semicolon. Choose another directory or set LM_RESIZER_SKIP_PATH_UPDATE=1 to leave PATH unchanged.'
+}
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("lm-resizer-install-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Path $tmp | Out-Null
 try {

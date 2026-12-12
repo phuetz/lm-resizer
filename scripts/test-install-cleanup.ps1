@@ -143,6 +143,30 @@ foreach ($source in @('install.ps1', 'scripts/test-install-binary.ps1')) {
 }
 
 & {
+  $originalDirectory = $env:LM_RESIZER_INSTALL_DIR
+  $originalSkip = $env:LM_RESIZER_SKIP_PATH_UPDATE
+  try {
+    $env:LM_RESIZER_INSTALL_DIR = Join-Path $root 'two;parts'
+    function New-Item { throw 'Reached staging' }
+    foreach ($skip in '1', '0') {
+      $env:LM_RESIZER_SKIP_PATH_UPDATE = $skip
+      $caught = $null
+      try { & (Join-Path $root 'install.ps1') } catch { $caught = $_.Exception.Message }
+      if ($skip -eq '1' -and $caught -ne 'Reached staging') {
+        throw "Expected a literal directory when skipping PATH updates, got '$caught'"
+      }
+      if ($skip -eq '0' -and $caught -notlike '*semicolon*') {
+        throw "Expected refusal before splitting the destination across PATH entries, got '$caught'"
+      }
+    }
+  } finally {
+    $env:LM_RESIZER_INSTALL_DIR = $originalDirectory
+    $env:LM_RESIZER_SKIP_PATH_UPDATE = $originalSkip
+  }
+  Write-Host 'PASS semicolon in destination allowed only when PATH update is skipped'
+}
+
+& {
   $directory = Join-Path ([IO.Path]::GetTempPath()) ('lm-resizer-publish-' + [guid]::NewGuid().ToString('N'))
   New-Item -ItemType Directory -Path $directory | Out-Null
   $helper = (Read-Helper (Join-Path $root 'install.ps1') 'Install-LmResizerStagedBinary').ToString()
