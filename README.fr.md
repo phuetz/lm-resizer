@@ -232,8 +232,13 @@ lm-resizer uninstall --client all --scope all --project-dir .
 
 4. Le binaire : `cargo uninstall` comme indiqué dans « Compiler depuis les sources », ou supprimez `~/.local/bin/lm-resizer`.
 
-   Pour un binaire Windows copié manuellement, retirez le `lm-resizer.exe`
-   installé avec `Remove-Item -LiteralPath 'C:\your-install-directory\lm-resizer.exe'`.
+   Sous Windows, pour une copie manuelle ou une installation par `install.ps1`,
+   repérez le binaire avec `Get-Command lm-resizer.exe -All`. Fermez les processus
+   qui l’utilisent et déplacez uniquement le fichier choisi hors du PATH.
+   Dans les variables utilisateur, retirez uniquement une entrée ajoutée pour
+   ce programme si le dossier n’est pas partagé. Ouvrez un nouveau terminal
+   et lancez `where.exe lm-resizer` pour repérer les autres copies éventuelles.
+   Le [guide Windows](docs/WINDOWS.md) détaille aussi la mise à jour manuelle.
 
 ## Quand ne pas l'utiliser
 

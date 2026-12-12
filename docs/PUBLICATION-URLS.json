@@ -257,7 +257,7 @@
       "occurrences": [
         {
           "file": "install.ps1",
-          "line": 140
+          "line": 247
         },
         {
           "file": "install.sh",
@@ -309,7 +309,7 @@
         },
         {
           "file": "docs/WINDOWS.md",
-          "line": 42
+          "line": 66
         },
         {
           "file": "docs/index.html",
@@ -534,7 +534,7 @@
     },
     {
       "file": "docs/WINDOWS.md",
-      "line": 42,
+      "line": 66,
       "kind": "destination_reference",
       "text": "node -e \"require('https').get('https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1',{rejectUnauthorized:true},r=>{if(r.statusCode!==200)throw Error('HTTP '+r.statusCode);r.pipe(require('fs').createWriteStream('lm-install-0.2.9.ps1',{flags:'wx'}));}).on('error',e=>{throw e;})\""
     },
@@ -594,7 +594,7 @@
     },
     {
       "file": "install.ps1",
-      "line": 140,
+      "line": 247,
       "kind": "destination_reference",
       "text": "  \"https://github.com/phuetz/lm-resizer/releases/download/v$version\""
     },
@@ -708,7 +708,7 @@
     },
     {
       "file": "scripts/test-source-install-docs.cjs",
-      "line": 85,
+      "line": 95,
       "kind": "verification_pattern",
       "text": "  for (const m of doc.matchAll(/phuetz\\/lm-resizer\\/v([0-9.]+)\\//g)) {"
     },

@@ -228,8 +228,13 @@ lm-resizer uninstall --client all --scope all --project-dir .
 
 4. The binary: `cargo uninstall` as shown in "Install from source", or delete `~/.local/bin/lm-resizer`.
 
-   For a manually copied Windows binary, remove the installed `lm-resizer.exe`
-   with `Remove-Item -LiteralPath 'C:\your-install-directory\lm-resizer.exe'`.
+   On Windows, for a manual copy or an installation with `install.ps1`,
+   locate the binary with `Get-Command lm-resizer.exe -All`. Close processes
+   using it and move only the selected file outside PATH.
+   In user environment variables, remove an entry only if it was added for
+   this program and the directory is unshared. Open a new terminal
+   and run `where.exe lm-resizer` to check for other copies.
+   The [Windows guide](docs/WINDOWS.md) also covers manual updates.
 
 ## When not to use it
 

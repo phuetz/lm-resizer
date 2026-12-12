@@ -58,6 +58,8 @@ for (const file of ['README.md', 'README.fr.md']) {
     `${file}: uninstall must leave unrelated files in a shared state directory alone`);
   assert.match(uninstall, /ccr\.sqlite3-wal/);
   assert.match(uninstall, /exec-history\.jsonl/);
+  assert.match(uninstall, /install\.ps1[\s\S]*?PATH[\s\S]*?where\.exe lm-resizer/,
+    `${file}: explain how to check the Windows PATH after removing the binary`);
   for (const m of doc.matchAll(/(?:```|~~~)(?:bash|sh)\r?\n([\s\S]*?)(?:```|~~~)/g)) {
     if (process.platform !== 'win32') {
       // A file avoids a synchronous stdin pipe hanging on restricted hosts.
@@ -77,6 +79,14 @@ for (const file of ['README.md', 'README.fr.md']) {
 // Windows Node fallback: the script it writes is the script PowerShell runs, at the released version.
 {
   const doc = fs.readFileSync('docs/WINDOWS.md', 'utf8');
+  const keyed = /^\$releaseKey = '[A-Za-z0-9+/=]+'\r?$/m.test(fs.readFileSync('install.ps1', 'utf8'));
+  if (keyed) {
+    assert.doesNotMatch(doc, /ne porte pas encore de clé/,
+      'docs/WINDOWS.md: this installer already contains the verification key');
+  }
+  for (const example of ['where.exe lm-resizer', 'lm-resizer tee list', 'cmd.exe /d /u /c', 'LM_RESIZER_SKIP_PATH_UPDATE']) {
+    assert.ok(doc.includes(example), `docs/WINDOWS.md: missing ${example}`);
+  }
   const written = [...doc.matchAll(/createWriteStream\('([^']+)'/g)].map(m => m[1]);
   const run = [...doc.matchAll(/-File \.\\(lm-install-[^\s`]+\.ps1)/g)].map(m => m[1]);
   assert.ok(written.length > 0, 'docs/WINDOWS.md: Node fallback missing');
