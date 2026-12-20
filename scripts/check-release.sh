@@ -49,6 +49,7 @@ node scripts/build-release-artifact.cjs native
 # Rust paths are remapped by rustc; C sources compiled by build scripts need the same prefixes.
 node scripts/check-binary-paths.cjs "$target_dir/release/lm-resizer"
 python3 bench/public-checks/check_native_surface.py "$target_dir/release/lm-resizer"
+python3 bench/public-checks/replay-failures.py "$target_dir/release/lm-resizer"
 python3 bench/public-checks/check_windows_contract.py --binary "$target_dir/release/lm-resizer" --output "$target_dir/windows-contract.json"
 rm -rf "$target_dir/release-bench-smoke"
 python3 bench/public-checks/bench-long-lines.py --binary "$target_dir/release/lm-resizer" --work "$target_dir/release-bench-smoke/long-lines" --sizes 1024 >/dev/null

@@ -41,11 +41,11 @@ with tempfile.TemporaryDirectory(prefix='lmr-corpus-') as state:
         cmd = [binary, mode, '--json', *opts, '--', *emitter, '--emit', str(code)]
         out = subprocess.run(cmd, capture_output=True, env=env, check=False)
         assert out.returncode == code, (name, out.returncode, out.stderr)
-        data = out.stdout
         if '--stream' in opts:
-            assert data.startswith(original), (name, 'flux initial différent')
-            data = data[len(original):].lstrip()
-        report = json.loads(data)
+            # Avec --json, stderr porte le flux et stdout un seul objet JSON.
+            assert out.stderr == original, (name, 'flux stderr différent', len(out.stderr))
+        report = json.loads(out.stdout)
+        assert report['exit_code'] == code, (name, 'code JSON différent', report['exit_code'])
         view = report['output']
         missing = [line for line in ERRORS.values() if line not in view.splitlines()]
         assert not missing, (name, missing)
