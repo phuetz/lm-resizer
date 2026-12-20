@@ -1,28 +1,14 @@
 # LM Resizer
 
-LM Resizer est un CLI Rust local qui réduit les sorties de commande bruyantes avant leur entrée dans le contexte d'un agent IA. Il lance les commandes, construit des vues compactes des formats reconnus et conserve les octets originaux pour les relire. Il propose aussi des outils MCP et un proxy HTTP. Le CLI fonctionne sans compte ni modèle de langage. Sur la démonstration JSON synthétique fournie, il réduit 36751 octets à 2700 et 12735 jetons à 1340 (`o200k_base`, comptage exact), avec récupération identique à l’octet. Ces mesures décrivent uniquement cette fixture ; elles se reproduisent avec `python3 scripts/demo.py` (voir plus bas).
+LM Resizer est un CLI Rust local qui réduit les sorties de commande bruyantes. Il lance les commandes, construit des vues compactes des formats reconnus et conserve les octets originaux pour les relire. Il propose aussi des outils MCP et un proxy HTTP. Le CLI fonctionne sans compte ni modèle de langage. Sur la démonstration JSON synthétique fournie, il réduit 36751 octets à 2700 et 12735 jetons à 1340 (`o200k_base`, comptage exact), avec récupération identique à l’octet. Ces mesures décrivent uniquement cette fixture ; elles se reproduisent avec `python3 scripts/demo.py` (voir plus bas).
 
-**Version 0.2.9.** Les téléchargements de binaires signés seront utilisables après configuration de la clé publique et publication des artefacts signés par le mainteneur. L’objectif d’une première installation est inférieur à cinq minutes ; cette durée n’a pas été mesurée sur une machine vierge. La validation précédente figure dans les [notes de version 0.2.8](docs/RELEASE-NOTES-0.2.8.md#validation-and-limitations). Voir les [notes de version 0.2.9](docs/RELEASE-NOTES-0.2.9.md#validation-and-limitations) pour les contrôles de plateforme restants.
+**Version 0.2.9.** Les sources du tag `v0.2.9` sont publiques. Les deux installeurs contiennent la clé publique de vérification. Aucun binaire signé n’est disponible pour ce tag. Les [notes de version 0.2.8](docs/RELEASE-NOTES-0.2.8.md#validation-and-limitations) décrivent les essais précédents. Les [notes de version 0.2.9](docs/RELEASE-NOTES-0.2.9.md#validation-and-limitations) distinguent le tag des correctifs Windows plus récents.
 
 [English](README.md) · [Référence CLI](docs/CLI-REFERENCE.md) · [Conditions de publication](docs/PUBLICATION.md)
 
 ## Installation
 
-Après publication de la release signée v0.2.9, installez sous Linux ou macOS :
-
-~~~sh
-curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.sh -o install.sh && sh install.sh
-export PATH="$HOME/.local/bin:$PATH"
-lm-resizer --version
-~~~
-
-Windows PowerShell :
-
-~~~powershell
-irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1 | iex
-~~~
-
-Les installeurs vérifient le SHA-256 de l’archive, sa signature avec la clé intégrée du mainteneur et la version du binaire avant installation. Linux/macOS exigent `openssl`. `LM_RESIZER_INSTALL_DIR` choisit la destination (`~/.local/bin` par défaut). L’installeur Windows met à jour le PATH utilisateur. Les plateformes préparées sont Linux x86_64, macOS x86_64/arm64 et Windows x86_64 ; chacune exige sa propre vérification d’installation. Voir [Compiler depuis les sources](#install-from-source), la [procédure de release](docs/RELEASE.md#prepared-installation-text-after-publication) et [Windows : repli TLS, PowerShell 5.1 et récupération exacte des octets](docs/WINDOWS.md).
+[Installez depuis les sources](#install-from-source). Pour essayer les correctifs postérieurs au tag, utilisez un checkout existant qui les contient. Consultez le [guide Windows](docs/WINDOWS.md) pour le premier lancement et la récupération des octets. Les commandes de téléchargement restent dans le [guide de publication](docs/RELEASE.md#prepared-installation-text-after-publication) en attendant les archives signées.
 
 ## Reproduire un exemple mesuré
 
@@ -66,7 +52,7 @@ v1.0.147 v1.0.147 v1.0.147 62d6e8d6158ccc1608fb57d9a8a73cc8d15f5b2a 62d6e8d6158c
 
 Le JSON compte **1585** jetons d'origine et **967** dans la vue, en-tête compris. La vue porte les mêmes données, pas les mêmes octets : `lm-resizer tee read e66f04e5ad57` rend l'original octet pour octet (`lm-resizer tee read e66f04e5ad57 | cmp - fixtures/json-real/github-tags.json` n'affiche rien sous Bash avec `cmp` installé). Pour une capture binaire Windows sans `cmp`, voir [la récupération Windows](docs/WINDOWS.md#commandes-et-octets).
 
-Les lanceurs de tests sont le cas inverse. Depuis la 0.2.7, ils sortent bruts, succès comme échec, car un test peut imprimer n'importe quoi (un `git log` relayé, un avertissement de sécurité) qu'un résumé cacherait. Captures fournies, rejouées avec le binaire 0.2.7 et `o200k_base` :
+Depuis la 0.2.7, les lanceurs de tests reconnus conservent leur sortie brute en cas de succès comme d’échec. On peut ainsi relire un `git log` relayé ou un avertissement imprimé par un test. Les mesures suivantes ont été rejouées avec le binaire 0.2.9 et `o200k_base`.
 
 | Capture | `--command`, `--exit-code` | Origine | Sortie | Pourquoi |
 |---|---|---:|---:|---|
@@ -106,7 +92,7 @@ lm-resizer tee read <id> --pattern '-->'
 
 Le code de sortie est **0** en cas de succès, **1** si la lecture échoue, si la plage dépasse l’archive ou si le motif ne trouve aucune ligne, et **2** si les arguments sont invalides.
 
-La capture par défaut utilise un tube commun. Les modes à flux séparés (`--stream`, `--raw-on-failure`) conservent les octets et l'ordre de chaque flux, sans garantir la chronologie entre eux. Pour un échec court, le corps affiché reste brut et le code de sortie du processus reste inchangé. Le JSON décrit la provenance dans `streams` ; le mode flux ne répète pas la sortie déjà affichée. L'archive ne contient que les octets du producteur.
+La capture par défaut utilise un tube commun. Les modes à flux séparés (`--stream`, `--raw-on-failure`) conservent les octets et l'ordre de chaque flux, sans garantir la chronologie entre eux. Pour un échec court, le corps affiché reste brut et le code de sortie du processus reste inchangé. Le JSON décrit la provenance dans `streams`. Le flux s’affiche une seule fois. Avec `--json --stream`, le flux direct passe sur stderr et stdout contient un seul rapport JSON avec la vue `output` et le code `exit_code`. L'archive ne contient que les octets du producteur.
 
 `exec` archive la sortie jusqu’à EOF, sans plafond de 10 Mio. En modes à flux séparés, les blocs sont archivés dans l’ordre de leur drainage : un bloc peut tomber au milieu d’une longue ligne de l’autre flux. La vue peut ajouter une frontière `[stderr]` et une annotation sur cet ordre ; ces ajouts ne font pas partie du tee. Le champ `streams.layout` décrit le texte avant filtrage, pas forcément la vue finale.
 
@@ -148,7 +134,7 @@ sudo apt-get install -y --no-install-recommends ca-certificates curl git gcc g++
 
 Des compilations et installations antérieures de la candidate sont vérifiées sous Linux x86_64 et Windows x86_64 avec Rust 1.95.0. Ce parcours est distinct de l’installation signée ; voir le détail de validation ci-dessus. Les autres plateformes restent à vérifier.
 
-Après publication, récupérez les sources taguées dans le dossier parent de votre choix :
+Pour reproduire la version publique, récupérez les sources du tag dans le dossier parent de votre choix. Si vous avez déjà la révision à tester, passez directement aux commandes de compilation.
 
 ~~~sh
 git clone --branch v0.2.9 https://github.com/phuetz/lm-resizer.git

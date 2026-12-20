@@ -1,15 +1,14 @@
 # Publication : décisions encore ouvertes
 
-- Nom et URL du dépôt public : **à choisir par le mainteneur**.
-- Numéro de version publié : **à confirmer** ; les manifestes actuels restent en l’état.
-- Clé de signature et empreinte indépendante : **à fournir** ; aucune clé privée dans Git.
+- Le dépôt public existe. Vérifier les anciennes références, les règles de protection et la source du site avant tout changement.
+- Le tag `v0.2.9` existe déjà. Choisir un numéro libre pour les changements suivants.
+- Les deux installateurs portent la clé publique. Vérifier son empreinte par un canal indépendant et confirmer la disponibilité de la clé privée hors dépôt.
 
 `PUBLICATION-URLS.json` inventorie les URLs actuelles du dépôt, des téléchargements,
-des badges et du site, avec leurs fichiers et lignes. Après choix de destination,
+des badges et du site, avec leurs fichiers et lignes. En cas de changement de destination,
 actualiser aussi les variantes SSH, les métadonnées Cargo/npm, les installeurs,
 les liens de compétences, les workflows et les exemples. Si le nom du paquet npm
-change, traiter son scope séparément. Régénérer cet inventaire après réunion du
-lot documentaire ; aucune URL n’a été changée dans ce lot.
+change, traiter son scope séparément. Régénérer cet inventaire après modification des textes.
 Commande : `python3 scripts/publication-urls.py` ; vérification sans modification :
 `python3 scripts/publication-urls.py --check`. L’inventaire distingue les URLs
 des lignes de référence exactes, dont les regex échappées de contrôle et les

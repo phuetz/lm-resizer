@@ -1,9 +1,18 @@
-import subprocess, sys, tempfile, os, re
+import subprocess, sys, os, re
 rev = sys.argv[1] if len(sys.argv) > 1 else "WORKTREE"
-files = ["SECURITY.md","docs/index.html","docs/CLAUDE_CODEX.md","docs/FAQ.md","docs/FAQ.fr.md","docs/SOCIAL_POSTS.md", "README.fr.md"]
+files = ["SECURITY.md","docs/index.html","docs/CLAUDE_CODEX.md","docs/FAQ.md","docs/FAQ.fr.md","README.md","README.fr.md","packages/wasm/README.md"]
 base = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 def get(f):
     return open(os.path.join(base,f), encoding="utf-8").read() if rev == "WORKTREE" else subprocess.run(["git","-C",base,"show",f"{rev}:{f}"],capture_output=True,text=True,check=True).stdout
+# Les anciennes révisions contenaient ce fichier, retiré de la distribution.
+social = "docs/SOCIAL_POSTS.md"
+if rev == "WORKTREE":
+    has_social = os.path.isfile(os.path.join(base, social))
+else:
+    has_social = bool(subprocess.check_output(
+        ["git", "-C", base, "ls-tree", "--name-only", rev, "--", social]))
+if has_social:
+    files.append(social)
 texts = {f:get(f) for f in files}
 errs=[]
 # La désinstallation et les intégrations françaises doivent décrire la réalité.
@@ -12,7 +21,8 @@ for phrase in ["un fichier devenu vide est supprimé", "Codex est global même a
     if phrase in fr: errs.append("README.fr.md: affirmation périmée : " + phrase)
 for f in ["README.fr.md", "docs/FAQ.fr.md"]:
     text = texts[f]
-    if "CCR (Compress-Cache-Retrieve)" not in text or text.find("CCR") != text.find("CCR (Compress-Cache-Retrieve)"):
+    first = re.search(r"\bCCR\b", text)
+    if not first or not re.match(r"CCR (?:\(Compress-Cache-Retrieve\)|signifie Compress-Cache-Retrieve\b)", text[first.start():]):
         errs.append(f + ": CCR non défini dès sa première mention")
 if "contenu préexistant" not in fr: errs.append("README.fr.md: restauration du contenu préexistant absente")
 # 1. SECURITY.md ne dit plus que l'echec garde la vue reduite, et dit le brut succes+echec
@@ -33,8 +43,14 @@ for f in ["docs/FAQ.md","docs/FAQ.fr.md"]:
     if "`cargo-test`" in t: errs.append(f+": parseur cargo-test encore cite")
     if "lossless:test-output" not in t: errs.append(f+": lossless:test-output absent")
 # 5. SOCIAL_POSTS: plus d'exemple exec -- cargo test
-so=texts["docs/SOCIAL_POSTS.md"]
+so=texts.get(social, "")
 if "exec -- cargo test" in so or "exec --stream -- cargo test" in so: errs.append("docs/SOCIAL_POSTS.md: exemple exec -- cargo test encore present")
+# Les lanceurs de tests gardent la sortie brute, succès comme échec.
+if "test-runner filters" in texts["packages/wasm/README.md"]:
+    errs.append("packages/wasm/README.md: anciens filtres des lanceurs de tests")
+for f in ["README.md", "README.fr.md"]:
+    if "`--json --stream`" not in texts[f] or not all(k in texts[f] for k in ("stderr", "stdout")):
+        errs.append(f + ": contrat des deux flux absent")
 # Ne pas confondre l'explication explicite de non-réécriture avec un exemple
 # affirmant que cargo test est réécrit dans une règle ou un tableau JSON.
 for f, t in texts.items():

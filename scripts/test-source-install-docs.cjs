@@ -38,10 +38,9 @@ for (const file of ['README.md', 'README.fr.md']) {
       `${file}: every installer must match rust-toolchain.toml`);
   }
   assert.match(doc, /\. "\$HOME\/\.cargo\/env"/);
-  const unpublished = /^release_spki_der=''$/m.test(fs.readFileSync('install.sh', 'utf8'));
-  if (unpublished) {
+  // A published source tag does not imply a binary release.
+  if (!doc.includes('git clone --branch')) {
     assert.match(doc, /existing checkout|checkout existant/);
-    assert.doesNotMatch(doc, clonePattern);
     assert.match(fs.readFileSync('docs/RELEASE.md', 'utf8'), clonePattern);
   } else {
     assert.match(doc, clonePattern);

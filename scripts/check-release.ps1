@@ -43,6 +43,8 @@ function Invoke-Checked {
 
 Invoke-Checked "historical capture hashes" { python bench/public-checks/test_check_public_captures.py FrozenEvidence }
 Invoke-Checked "source install docs" { node scripts/test-source-install-docs.cjs }
+Invoke-Checked "README parity" { node scripts/check-readme-parity.cjs }
+Invoke-Checked "documentation" { python bench/public-checks/reprise-doc-test.py }
 Invoke-Checked "release path flags" { node scripts/test-release-paths.cjs }
 Invoke-Checked "binary path scanner regressions" { node scripts/test-binary-path-scan.cjs }
 Invoke-Checked "installer fallback" { node scripts/test-install-fallback.cjs }

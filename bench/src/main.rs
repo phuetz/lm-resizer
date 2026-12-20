@@ -688,7 +688,7 @@ fn render_report(cases: &[Case], rows: &[Row], lm_bin: &Path, qa: &Path) -> Resu
         .iter()
         .filter(|row| row.tool == "Headroom" && row.detector_fallback)
         .count();
-    report.push_str(&format!("- Replis Headroom vers la détection Python : {fallback}/{}. Détails des {} mesures : `bench/resultats.json`.\n", cases.len(), rows.len()));
+    report.push_str(&format!("- Replis Headroom vers la détection Python : {fallback}/{}. Les {} mesures sont dans `target/banc/resultats.json`.\n", cases.len(), rows.len()));
     report.push_str("\n## Résultats par catégorie\n\n| Catégorie | Cas | LM Resizer : médiane / oracle | RTK : médiane / oracle | Headroom : médiane / oracle |\n|---|---:|---:|---:|---:|\n");
     let categories: BTreeSet<&str> = cases.iter().map(|case| case.category.as_str()).collect();
     for category in categories.iter().copied().chain(std::iter::once("GLOBAL")) {

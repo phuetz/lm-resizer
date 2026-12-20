@@ -47,8 +47,13 @@ Voir [leur copie dans un projet](CLAUDE_CODEX.md#add-project-instructions).
 
 ## Installation signée après publication
 
-Pour la version 0.2.9 publiée, utilisez le script du même tag et les trois
-fichiers correspondants, `lm-resizer-0.2.9-windows-x86_64.zip`, son
+**Aucune archive signée n’est publiée pour le tag v0.2.9.** Utilisez les sources
+ci-dessus. Les correctifs décrits ici ont continué après ce tag. Pour les tester,
+compilez une révision qui les contient.
+
+Pour une future version signée, adaptez le numéro dans les exemples de cette
+section. Utilisez le script du même tag que les trois fichiers correspondants,
+ici nommés à titre d’exemple `lm-resizer-0.2.9-windows-x86_64.zip`, son
 `.zip.sha256` et sa signature `.zip.sig`. Par défaut, le script place le binaire
 dans `$HOME\.local\bin` et ajoute le dossier au PATH utilisateur s’il manque.
 Les variables existantes du PATH restent sous leur forme d’origine. Un chemin
@@ -64,7 +69,7 @@ Node.js doit déjà être installé pour ce repli ; LM Resizer ne l’installe p
 
 ```text
 node -e "require('https').get('https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1',{rejectUnauthorized:true},r=>{if(r.statusCode!==200)throw Error('HTTP '+r.statusCode);r.pipe(require('fs').createWriteStream('lm-install-0.2.9.ps1',{flags:'wx'}));}).on('error',e=>{throw e;})"
-powershell -NoProfile -ExecutionPolicy Bypass -File .\lm-install-0.2.9.ps1
+powershell -NoProfile -File .\lm-install-0.2.9.ps1
 ```
 
 Le fichier doit être nouveau. Le script essaie HTTPS PowerShell avec TLS 1.2,

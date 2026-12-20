@@ -26,6 +26,8 @@ if command -v git >/dev/null 2>&1 && git rev-parse --git-dir >/dev/null 2>&1; th
   fi
 fi
 node scripts/test-source-install-docs.cjs
+node scripts/check-readme-parity.cjs
+python3 bench/public-checks/reprise-doc-test.py
 node scripts/test-release-paths.cjs
 node scripts/test-binary-path-scan.cjs
 node scripts/test-install-fallback.cjs

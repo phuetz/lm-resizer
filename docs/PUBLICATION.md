@@ -1,8 +1,9 @@
-# Publication de la candidate 0.2.9
+# Contrôles avant publication
 
-La candidate n'est pas une release. Les signatures, l'identité Git publique,
-le tag, le push et la release appartiennent au mainteneur. Aucun de ces gestes
-n'est effectué par les contrôles de ce document.
+Les manifestes indiquent 0.2.9. Le tag public `v0.2.9` désigne une révision
+antérieure sans binaires signés. Les deux installateurs contiennent déjà la
+clé publique. Une publication des changements ultérieurs exige un nouveau
+numéro libre choisi par le mainteneur. Conserver le tag existant.
 
 ## Conditions préalables
 
@@ -35,23 +36,21 @@ n'est effectué par les contrôles de ce document.
 
 ## Ordre des gestes du mainteneur
 
-1. Valider la tête exacte et le changelog. Une éventuelle fusion interne précède
-   tous les nouveaux tests. Aucune fusion de l'historique privé dans le dépôt public.
-2. Exporter la tête validée dans un répertoire vide, initialiser un dépôt neuf
-   et fixer son identité Git publique dans sa configuration locale.
-3. Choisir la clé RSA de signature hors du dépôt (la créer seulement si nécessaire),
-   injecter uniquement sa partie publique dans les installateurs et créer l'unique
-   commit racine. Tester les signatures valides et invalides sur ce nouvel arbre.
-4. Refaire les balayages texte/OCR et `gitleaks git --redact .` sur ce dépôt neuf,
-   vérifier un seul commit sans parent, recompiler et refaire les recettes.
-5. Préparer les archives de chaque plateforme, les sommes et signatures. Vérifier
-   l'installation en moins de cinq minutes sur des machines vierges ; aucun délai
-   n'est revendiqué tant que cette mesure n'existe pas.
-6. Créer le tag signé, pousser exclusivement la branche publique et ce tag,
-   puis créer la release avec les artefacts vérifiés. Contrôler les téléchargements.
-
-Le plan privé de livraison fixe le SHA à exporter et détaille les commandes du
-mainteneur. Les valeurs de clé et d'identité ne sont jamais des données du produit.
+1. Choisir une version disponible et aligner manifestes, valeurs par défaut,
+   notes, exemples et inventaire des URL. Valider le contenu exact à exporter.
+2. Examiner séparément l’historique public, les anciennes branches, les tags
+   et la source du site. Une révision propre ne retire aucun objet antérieur.
+   Conserver l’historique privé hors de la branche publique. Un export neuf
+   permet de vérifier les seuls fichiers destinés à la publication.
+3. Vérifier l’empreinte indépendante de la clé déjà présente et la disponibilité
+   de la clé privée hors dépôt. Éprouver l’acceptation et le refus de signatures
+   sur des données de test isolées. Ne jamais graver une clé de test dans la livraison.
+4. Refaire les contrôles sur l’export puis sur la révision publique retenue.
+   Examiner séparément les résultats de `gitleaks git --redact .` sur l’historique.
+5. Pour un nouveau tag approuvé, suivre le [guide de publication](RELEASE.md).
+   Contrôler les archives et leurs sommes avant signature hors ligne. Vérifier
+   les installations et les téléchargements sur chaque plateforme avant
+   d’afficher les commandes sur le site. Mesurer la durée sur une machine vierge.
 
 ## Limites de cette préparation
 

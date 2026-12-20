@@ -49,16 +49,20 @@ archives to a release.
 
 ## Commands
 
-To prepare the next binary release, first merge the version-aligned code and
-create a new tag (`v0.2.9` for this change). Run **Prepare binary release draft**
-with that existing tag and `confirm=PREPARE_DRAFT`. The workflow builds four
-platform archives, verifies their checksums, and creates a draft with the
-archives and sidecars. Sign the draft outside GitHub (next section), then
-review its assets before publishing the draft manually.
-The version-pinned installer URLs in the READMEs, website and template below
-become usable only after the key is configured and the signed release published.
-Validate the installation on each platform after publication.
-Do not reuse the asset-free `v0.2.2` tag. The generated `dist` evidence and
+The source tag `v0.2.9` already exists. It points to earlier code and has no
+signed binary release. Leave it in place. The next publication needs a new,
+unused version selected by the maintainer. Align all manifests, installer
+defaults, examples, URL inventory and notes with that version. Verify the
+exact public tree and its history before choosing a new tag.
+
+For the approved tag, run **Prepare binary release draft** with that tag
+and `confirm=PREPARE_DRAFT`. The workflow builds four platform archives,
+verifies their checksums and creates a draft with sidecars. Sign the draft
+outside GitHub, review the assets and publish manually. Only advertise the
+pinned download commands after the signed assets exist and the installation
+checks pass on each platform.
+
+The generated `dist` evidence and
 checksums (`dist/SHA256SUMS`, `dist/release-evidence.json`, archives) are build
 artifacts: `.gitignore` excludes them, `git ls-files dist` must print nothing,
 and `scripts/check-release.*` fails if a file under `dist/` is tracked. The
@@ -75,14 +79,19 @@ does not detect a replaced archive, because whoever can replace one asset (a
 stolen account or token, an edit of the draft) can replace both. The private key
 never goes to GitHub: no secret, no workflow step signs.
 
-An empty key is an intentional publication gate: installers fail with
-`RELEASE_KEY_NOT_CONFIGURED` before downloading or installing anything.
-`RELEASE_TAG=v0.2.9 CONFIRM=PREPARE_DRAFT node scripts/check-release-version.cjs`
-refuses draft preparation too. Never bypass signature verification or substitute
-a test key. This is RSA-3072/SHA-256 (not Minisign). The real key and publication
-remain the maintainer's responsibility.
+Both current installers embed the same RSA-3072 public verification key.
+Its SHA-256 over DER SubjectPublicKeyInfo is
+`d8904312138b23767279cbccf5e0a32dce83cde8284660530e95b3c39fa9a5ab`.
+Verify this value through an independent channel. The key in this tree is
+public. The matching private key must remain with the maintainer.
 
-Once, before the first signed release (the maintainer only):
+If a future installer has an empty key, it stops with `RELEASE_KEY_NOT_CONFIGURED`
+before downloading an archive. With `RELEASE_TAG` and `CONFIRM=PREPARE_DRAFT`,
+the local version checker also rejects an empty key. A successful check only
+validates local inputs. It cannot confirm that a tag is unused, that a private
+key is available or that an archive exists.
+
+The steps below apply only when provisioning a new identity or rotating a signing key.
 
 1. Create the key on a machine you trust, protected by a passphrase, and keep a
    backup offline:
@@ -131,22 +140,21 @@ needs GLIBC_2.39 and libstdc++ and does not start on Debian 12, Ubuntu 20.04/22.
 or Alpine. The workflow proves the archive starts on those images before the
 draft is created.
 
-The tag must include `60d5cc6` and the v0.2.4, v0.2.5, v0.2.6, v0.2.7, v0.2.8 and v0.2.9 preparation commits. A local
-`dist/SHA256SUMS` is evidence for that local build only; it does not establish
-the hashes of GitHub assets. After publishing, run both README installers on
-clean accounts, check `lm-resizer --version` reports 0.2.9 and repeat source
-and JSON retrieval with the downloaded executable. Run the four platform
-installation checks before announcing the release. Binary publication does
+Verify the tag’s content against the approved export, including the latest
+Windows corrections. Private commit ancestry must stay out of public releases.
+Local checksums describe only the local build. Compare them with the relevant
+build log and verify the published sidecars separately. Test each downloaded
+binary on a clean account. Confirm that `lm-resizer --version` matches the
+selected tag and replay source and JSON recovery. Publishing the binary does
 not require publishing the npm package.
 
-PowerShell:
+### Local PowerShell checks
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\check-release.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\package-release.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\generate-checksums.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File scripts\publish-wasm.ps1 -DryRun
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\publish-wasm.ps1
 ```
 
 POSIX shell:
@@ -170,7 +178,6 @@ of byte-for-byte reproducibility across builds.
 ./scripts/package-release.sh
 ./scripts/generate-checksums.sh
 ./scripts/publish-wasm.sh --dry-run
-./scripts/publish-wasm.sh
 ```
 
 GitHub Actions:
@@ -184,10 +191,10 @@ GitHub Actions:
 
 ## Prepared installation text after publication
 
-The READMEs and website carry these version-pinned commands for the release.
-They become usable only after the maintainer configures the real public key and
-publishes the signed release assets. Run the download/install checks on each
-platform after publication; never substitute a test key in the release tree.
+This template shows the current manifest version for consistency checking.
+**Do not run these commands against v0.2.9.** That tag has no signed assets.
+Update the examples to the next approved version and verify the downloads
+before including them in the READMEs and website. Keep verification enabled.
 
 Linux and macOS:
 
@@ -211,7 +218,7 @@ to the shell PATH if needed. Prepared platforms are Linux x86_64, macOS
 x86_64/arm64 and Windows x86_64; a platform is validated only after its own
 installation smoke test passes. A fresh-machine duration has not been measured.
 
-Tagged sources (after publication), from any parent directory (the default state
+The existing source tag is available independently of signed binaries (the default state
 directory is `~/.local/state/lm-resizer`, so a clone at `~/lm-resizer` stays clean):
 
 ~~~sh

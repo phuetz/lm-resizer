@@ -59,22 +59,30 @@ if (process.env.RELEASE_TAG && !releaseKeys.posix) {
   console.error('RELEASE_KEY_NOT_CONFIGURED: the installers carry no release signing key: run scripts/set-release-key.sh (docs/RELEASE.md)');
   process.exit(1);
 }
-// Before signing, prepared download commands belong only in the release guide.
-for (const file of ['README.md', 'README.fr.md']) {
+// A public verification key can precede the signed assets. Keep source-only
+// instructions valid until all three entry points offer both pinned downloads.
+const files = ['README.md', 'README.fr.md', 'docs/index.html'];
+const guide = read('docs/RELEASE.md');
+const expected = ['install.sh', 'install.ps1'].map(
+  installer => `https://raw.githubusercontent.com/phuetz/lm-resizer/v${version}/${installer}`,
+);
+const download = /https?:\/\/raw\.githubusercontent\.com\/phuetz\/lm-resizer\/[^\s"'<]+?\/install\.(?:sh|ps1)\b/g;
+const advertised = files.some(file => read(file).match(download));
+if (advertised && !releaseKeys.posix) throw new Error('Unsigned installer advertised');
+for (const url of expected) {
+  if (!guide.includes(url)) throw new Error(`docs/RELEASE.md lacks the prepared URL ${url}`);
+}
+for (const file of files) {
   const doc = read(file);
-  for (const installer of ['install.sh', 'install.ps1']) {
-    const pinnedUrl = `https://raw.githubusercontent.com/phuetz/lm-resizer/v${version}/${installer}`;
-    if (releaseKeys.posix) {
-      if (!doc.includes(pinnedUrl)) throw new Error(`${file} does not pin ${installer} to v${version}`);
-    } else {
-      if (doc.includes(pinnedUrl)) throw new Error(`${file} offers an unavailable signed installer`);
-      if (!read('docs/RELEASE.md').includes(pinnedUrl))
-        throw new Error(`docs/RELEASE.md has no prepared ${installer} text for v${version}`);
+  const links = doc.match(download) || [];
+  if (advertised) {
+    if (expected.some(url => !links.includes(url)) || links.some(url => !expected.includes(url))) {
+      throw new Error(`${file} must pin both installers to v${version}`);
     }
+  } else if (!doc.includes('RELEASE.md#prepared-installation-text-after-publication') ||
+             !doc.includes('#install-from-source')) {
+    throw new Error(`${file} must link to the source install and prepared release instructions`);
   }
-  if (!releaseKeys.posix && (!doc.includes('docs/RELEASE.md#prepared-installation-text-after-publication') ||
-      !doc.includes('](#install-from-source)')))
-    throw new Error(`${file} must direct candidate users to an existing-checkout source install`);
 }
 if (process.env.RELEASE_TAG && process.env.RELEASE_TAG !== `v${version}`) {
   throw new Error(`Tag ${process.env.RELEASE_TAG} differs from v${version}`);

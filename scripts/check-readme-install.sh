@@ -13,8 +13,6 @@ for phrase in "after the v0.2.3 release" "Once the v0.2.3 release" "Build from s
     fi
 done
 
-version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
-
 # The version checker distinguishes candidate-only source installation from
 # signed release download commands and checks the prepared release-guide text.
 node scripts/check-release-version.cjs || fail=1
@@ -25,10 +23,6 @@ if grep -q "^release_spki_der=''$" install.sh; then
             fail=1
         fi
     done
-    for file in README.md docs/index.html; do
-        grep -qF "Release candidate $version, unpublished" "$file" || fail=1
-    done
-    grep -qF "Version candidate $version, non publiée" README.fr.md || fail=1
 fi
 
 if [ "$fail" -eq 1 ]; then

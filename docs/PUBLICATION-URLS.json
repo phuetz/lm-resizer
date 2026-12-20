@@ -74,15 +74,7 @@
         },
         {
           "file": "docs/index.html",
-          "line": 181
-        },
-        {
-          "file": "docs/index.html",
-          "line": 184
-        },
-        {
-          "file": "docs/index.html",
-          "line": 269
+          "line": 234
         },
         {
           "file": "fixtures/json-real/cargo-metadata.json",
@@ -98,11 +90,11 @@
         },
         {
           "file": "packages/wasm/README.md",
-          "line": 70
+          "line": 68
         },
         {
           "file": "packages/wasm/README.md",
-          "line": 78
+          "line": 76
         },
         {
           "file": "skills/grok/README.md",
@@ -119,7 +111,7 @@
         },
         {
           "file": "packages/wasm/README.md",
-          "line": 12
+          "line": 8
         },
         {
           "file": "packages/wasm/package.json",
@@ -132,15 +124,24 @@
       "occurrences": [
         {
           "file": "README.fr.md",
-          "line": 154
+          "line": 140
         },
         {
           "file": "README.md",
-          "line": 150
+          "line": 136
         },
         {
           "file": "docs/RELEASE.md",
-          "line": 218
+          "line": 225
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/main/README.md",
+      "occurrences": [
+        {
+          "file": "docs/index.html",
+          "line": 176
         }
       ]
     },
@@ -149,7 +150,7 @@
       "occurrences": [
         {
           "file": "docs/index.html",
-          "line": 235
+          "line": 213
         }
       ]
     },
@@ -248,7 +249,7 @@
       "occurrences": [
         {
           "file": "packages/wasm/README.md",
-          "line": 13
+          "line": 11
         }
       ]
     },
@@ -288,7 +289,7 @@
       "occurrences": [
         {
           "file": "scripts/check-release-version.cjs",
-          "line": 54
+          "line": 67
         }
       ]
     },
@@ -296,24 +297,12 @@
       "url": "https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1",
       "occurrences": [
         {
-          "file": "README.fr.md",
-          "line": 22
-        },
-        {
-          "file": "README.md",
-          "line": 22
-        },
-        {
           "file": "docs/RELEASE.md",
-          "line": 203
+          "line": 210
         },
         {
           "file": "docs/WINDOWS.md",
-          "line": 66
-        },
-        {
-          "file": "docs/index.html",
-          "line": 241
+          "line": 71
         }
       ]
     },
@@ -321,20 +310,8 @@
       "url": "https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.sh",
       "occurrences": [
         {
-          "file": "README.fr.md",
-          "line": 14
-        },
-        {
-          "file": "README.md",
-          "line": 14
-        },
-        {
           "file": "docs/RELEASE.md",
-          "line": 195
-        },
-        {
-          "file": "docs/index.html",
-          "line": 237
+          "line": 202
         }
       ]
     }
@@ -363,12 +340,6 @@
       "line": 11,
       "kind": "destination_reference",
       "text": "  \"repository\": \"https://github.com/phuetz/lm-resizer\","
-    },
-    {
-      "file": ".claude/skills/lm-resizer/SKILL.md",
-      "line": 14,
-      "kind": "destination_reference",
-      "text": "The CLI is `lm-resizer` (`cargo build --release` → `target/release/lm-resizer`, or the `@phuetz/lm-resizer` npm package for the WebAssembly module). Check it is reachable with `lm-resizer stats` before relying on it; if it is missing, say so and run the command normally."
     },
     {
       "file": ".codex/skills/lm-resizer/SKILL.md",
@@ -408,37 +379,13 @@
     },
     {
       "file": "README.fr.md",
-      "line": 14,
-      "kind": "destination_reference",
-      "text": "curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.sh -o install.sh && sh install.sh"
-    },
-    {
-      "file": "README.fr.md",
-      "line": 22,
-      "kind": "destination_reference",
-      "text": "irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1 | iex"
-    },
-    {
-      "file": "README.fr.md",
-      "line": 154,
+      "line": 140,
       "kind": "destination_reference",
       "text": "git clone --branch v0.2.9 https://github.com/phuetz/lm-resizer.git"
     },
     {
       "file": "README.md",
-      "line": 14,
-      "kind": "destination_reference",
-      "text": "curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.sh -o install.sh && sh install.sh"
-    },
-    {
-      "file": "README.md",
-      "line": 22,
-      "kind": "destination_reference",
-      "text": "irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1 | iex"
-    },
-    {
-      "file": "README.md",
-      "line": 150,
+      "line": 136,
       "kind": "destination_reference",
       "text": "git clone --branch v0.2.9 https://github.com/phuetz/lm-resizer.git"
     },
@@ -510,31 +457,31 @@
     },
     {
       "file": "docs/RELEASE.md",
-      "line": 179,
+      "line": 186,
       "kind": "destination_reference",
       "text": "2. Run it manually with `confirm_package=@phuetz/lm-resizer`."
     },
     {
       "file": "docs/RELEASE.md",
-      "line": 195,
+      "line": 202,
       "kind": "destination_reference",
       "text": "curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.sh -o install.sh && sh install.sh"
     },
     {
       "file": "docs/RELEASE.md",
-      "line": 203,
+      "line": 210,
       "kind": "destination_reference",
       "text": "irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1 | iex"
     },
     {
       "file": "docs/RELEASE.md",
-      "line": 218,
+      "line": 225,
       "kind": "destination_reference",
       "text": "git clone --branch v0.2.9 https://github.com/phuetz/lm-resizer.git"
     },
     {
       "file": "docs/WINDOWS.md",
-      "line": 66,
+      "line": 71,
       "kind": "destination_reference",
       "text": "node -e \"require('https').get('https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1',{rejectUnauthorized:true},r=>{if(r.statusCode!==200)throw Error('HTTP '+r.statusCode);r.pipe(require('fs').createWriteStream('lm-install-0.2.9.ps1',{flags:'wx'}));}).on('error',e=>{throw e;})\""
     },
@@ -542,49 +489,31 @@
       "file": "docs/index.html",
       "line": 111,
       "kind": "destination_reference",
-      "text": "      <a href=\"https://github.com/phuetz/lm-resizer\">GitHub</a>"
+      "text": "      <a href=\"https://github.com/phuetz/lm-resizer\">Source</a>"
     },
     {
       "file": "docs/index.html",
       "line": 128,
       "kind": "destination_reference",
-      "text": "          <a class=\"btn ghost\" href=\"https://github.com/phuetz/lm-resizer\">View on GitHub</a>"
+      "text": "          <a class=\"btn ghost\" href=\"https://github.com/phuetz/lm-resizer\">View source</a>"
     },
     {
       "file": "docs/index.html",
-      "line": 181,
+      "line": 176,
       "kind": "destination_reference",
-      "text": "      <p class=\"lead\">Code Explorer (separate project) and <a href=\"https://github.com/phuetz/lm-resizer\">lm-resizer</a> are designed to work together. Code Explorer gives the agent a queryable map of the repository. lm-resizer protects the agent's working context while commands, tools and model providers produce noise. Together: know the codebase, then keep the execution loop clean.</p>"
+      "text": "      <p class=\"lead\">The same command can save space on a JSON response and leave test output unchanged. These token counts describe only the bundled captures. The <a href=\"https://github.com/phuetz/lm-resizer/blob/main/README.md\">README</a> explains how to replay each one.</p>"
     },
     {
       "file": "docs/index.html",
-      "line": 184,
+      "line": 213,
       "kind": "destination_reference",
-      "text": "        <div class=\"card\"><h3><a href=\"https://github.com/phuetz/lm-resizer\">lm-resizer</a></h3><p>Filters the noisy outputs produced while the agent tests, searches, builds, reviews and calls providers.</p></div>"
+      "text": "      <p>The <code>v0.2.9</code> source tag is public. Both installers contain the public verification key. No signed binaries are available for this tag. Check the <a href=\"https://github.com/phuetz/lm-resizer/blob/main/README.md#install-from-source\">source installation prerequisites</a> and run the following commands at the root of your chosen checkout. The <a href=\"RELEASE.md#prepared-installation-text-after-publication\">release checklist</a> covers signed downloads.</p>"
     },
     {
       "file": "docs/index.html",
-      "line": 235,
+      "line": 234,
       "kind": "destination_reference",
-      "text": "      <p>After the maintainer configures the release key and publishes the signed v0.2.9 assets, use these pinned installers. They verify the RSA-3072 signature, SHA-256 and binary version. Linux/macOS require <code>openssl</code>; see the <a href=\"https://github.com/phuetz/lm-resizer/blob/main/README.md#install-from-source\">source-install prerequisites</a> and <a href=\"RELEASE.md#prepared-installation-text-after-publication\">release checklist</a>.</p>"
-    },
-    {
-      "file": "docs/index.html",
-      "line": 237,
-      "kind": "destination_reference",
-      "text": "      <pre>curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.sh -o install.sh &amp;&amp; sh install.sh"
-    },
-    {
-      "file": "docs/index.html",
-      "line": 241,
-      "kind": "destination_reference",
-      "text": "      <pre>irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1 | iex</pre>"
-    },
-    {
-      "file": "docs/index.html",
-      "line": 269,
-      "kind": "destination_reference",
-      "text": "    Rust-native · MCP-ready · local-first · <a href=\"https://github.com/phuetz/lm-resizer\">github.com/phuetz/lm-resizer</a><br>"
+      "text": "    Apache-2.0 · <a href=\"https://github.com/phuetz/lm-resizer\">Source repository</a><br>"
     },
     {
       "file": "fixtures/json-real/cargo-metadata.json",
@@ -612,43 +541,43 @@
     },
     {
       "file": "packages/wasm/README.md",
-      "line": 12,
+      "line": 8,
       "kind": "destination_reference",
-      "text": "[lm-resizer repository](https://github.com/phuetz/lm-resizer#readme) and its"
+      "text": "The [native CLI](https://github.com/phuetz/lm-resizer#readme) also runs commands,"
     },
     {
       "file": "packages/wasm/README.md",
-      "line": 13,
+      "line": 11,
       "kind": "destination_reference",
-      "text": "[releases](https://github.com/phuetz/lm-resizer/releases)."
+      "text": "[release archive](https://github.com/phuetz/lm-resizer/releases) for available builds."
     },
     {
       "file": "packages/wasm/README.md",
-      "line": 18,
+      "line": 16,
       "kind": "destination_reference",
       "text": "npm install @phuetz/lm-resizer"
     },
     {
       "file": "packages/wasm/README.md",
-      "line": 26,
+      "line": 24,
       "kind": "destination_reference",
       "text": "import { initLmResizerWasmFromPackage } from \"@phuetz/lm-resizer\";"
     },
     {
       "file": "packages/wasm/README.md",
-      "line": 41,
+      "line": 39,
       "kind": "destination_reference",
       "text": "import { initLmResizerWasm } from \"@phuetz/lm-resizer\";"
     },
     {
       "file": "packages/wasm/README.md",
-      "line": 70,
+      "line": 68,
       "kind": "destination_reference",
       "text": "git clone https://github.com/phuetz/lm-resizer && cd lm-resizer"
     },
     {
       "file": "packages/wasm/README.md",
-      "line": 78,
+      "line": 76,
       "kind": "destination_reference",
       "text": "Apache-2.0. Source: https://github.com/phuetz/lm-resizer"
     },
@@ -684,15 +613,21 @@
     },
     {
       "file": "scripts/check-readme-install.sh",
-      "line": 23,
+      "line": 21,
       "kind": "verification_pattern",
       "text": "        if grep -Eq 'https://raw[.]githubusercontent[.]com/phuetz/lm-resizer/v[^ /]+/install[.](sh|ps1)' \"$file\"; then"
     },
     {
       "file": "scripts/check-release-version.cjs",
-      "line": 54,
+      "line": 67,
       "kind": "destination_reference",
-      "text": "    const pinnedUrl = `https://raw.githubusercontent.com/phuetz/lm-resizer/v${version}/${installer}`;"
+      "text": "  installer => `https://raw.githubusercontent.com/phuetz/lm-resizer/v${version}/${installer}`,"
+    },
+    {
+      "file": "scripts/check-release-version.cjs",
+      "line": 69,
+      "kind": "verification_pattern",
+      "text": "const download = /https?:\\/\\/raw\\.githubusercontent\\.com\\/phuetz\\/lm-resizer\\/[^\\s\"'<]+?\\/install\\.(?:sh|ps1)\\b/g;"
     },
     {
       "file": "scripts/check-skills-sync.sh",
@@ -708,7 +643,7 @@
     },
     {
       "file": "scripts/test-source-install-docs.cjs",
-      "line": 95,
+      "line": 94,
       "kind": "verification_pattern",
       "text": "  for (const m of doc.matchAll(/phuetz\\/lm-resizer\\/v([0-9.]+)\\//g)) {"
     },
@@ -717,12 +652,6 @@
       "line": 3,
       "kind": "destination_reference",
       "text": "https://github.com/phuetz/lm-resizer"
-    },
-    {
-      "file": "skills/lm-resizer/SKILL.md",
-      "line": 14,
-      "kind": "destination_reference",
-      "text": "The CLI is `lm-resizer` (`cargo build --release` → `target/release/lm-resizer`, or the `@phuetz/lm-resizer` npm package for the WebAssembly module). Check it is reachable with `lm-resizer stats` before relying on it; if it is missing, say so and run the command normally."
     }
   ]
 }

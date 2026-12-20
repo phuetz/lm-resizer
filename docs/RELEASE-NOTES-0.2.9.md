@@ -1,25 +1,38 @@
-# LM Resizer 0.2.9 — signed binary release preparation
+# LM Resizer 0.2.9 — source tag
 
-Prepared 2026-12-09. This is the first planned binary release since v0.2.6.
-The published v0.2.8 installers have an empty release key and refuse archives;
-the published tag must not be changed.
+The public tag `v0.2.9` points to `8a039a75fbb739933ca421afde0da4cfe564726d`.
+No signed binary archives are available for this tag. [Build from source](../README.md#install-from-source)
+to use it. The tag and a later checkout can report the same version. Record the
+commit when reproducing a result.
 
 ## Signing and installation
 
-- The maintainer signs release archives outside GitHub with RSA-3072/SHA-256;
-  the private key stays outside the repository and GitHub.
-- Linux/macOS and Windows installers verify the archive’s SHA-256 checksum, its signature against the
-  embedded public key, and the binary version before installation.
-- Both installer URLs and the source clone instructions are pinned to v0.2.9.
-  The empty key intentionally blocks installation and draft preparation until
-  the maintainer sets the real public key in a separate commit and publishes
-  signed assets. An installer fetched from the eventual tag trusts that tag.
+Both installers carry the same RSA-3072 public key. They require the archive,
+its SHA-256 checksum and a signature made with the corresponding private key.
+They also verify the executable version. The public key alone cannot produce
+a signed release. The v0.2.8 installers had an empty key.
+
+## Changes after the tag
+
+These changes require a later checkout. They are outside `v0.2.9`.
+
+- Windows installation preserves existing PATH entries, handles an empty PATH,
+  resolves relative destinations, rejects non-filesystem locations and guards
+  against splitting a path at a semicolon. Updates handle shared or locked
+  executables and concurrent replacements.
+- The CLI preserves literal arguments for command scripts, launches programs
+  from long local and UNC paths, and protects unrelated files when writing
+  local state. UTF-16 diagnostics are readable while the archive retains the
+  original bytes.
+- First-run messages explain command invocation, help status and recovery.
+  Windows checks exercise the executable, MCP relay, live output, interruption,
+  installation and removal. See [Windows instructions](WINDOWS.md).
+- Release checks verify the native binary, live stderr and the JSON report
+  separately. Test fixtures can run from a read-only source tree.
 
 ## Validation and limitations
 
-[Release checklist](RELEASE.md) describes the signing, fingerprint, immutable
-release and platform installation checks. This preparation does not establish
-that assets have been published, that a maintainer key exists, or that signed
-installation has been exercised on clean Linux, macOS and Windows accounts.
-First-install duration has not been measured. The previous release's recorded
-checks remain in the [0.2.8 notes](RELEASE-NOTES-0.2.8.md).
+A fresh installation from signed archives still needs verification on each
+target platform. No clean-machine duration is claimed. The [release checklist](RELEASE.md)
+covers signing, independent fingerprint verification and platform checks.
+Earlier results remain in the [0.2.8 notes](RELEASE-NOTES-0.2.8.md).
