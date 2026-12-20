@@ -35,10 +35,11 @@ openssl rsa -in "$tmp/release.key" -pubout -out "$tmp/release.pub" 2>/dev/null
 openssl genrsa -out "$tmp/attacker.key" 3072 2>/dev/null
 
 # L'installeur testé reçoit la clé de ce banc : copie, jamais le fichier du dépôt.
-cp "$installer" "$tmp/install.sh"
+# A read-only checkout must still produce writable test copies.
+cat "$installer" > "$tmp/install.sh"
 keyed=0
 if grep -q "^release_key='" "$tmp/install.sh"; then
-  cp "$root/install.ps1" "$tmp/install.ps1"
+  cat "$root/install.ps1" > "$tmp/install.ps1"
   sh "$root/scripts/set-release-key.sh" "$tmp/release.pub" "$tmp/install.sh" "$tmp/install.ps1" >/dev/null
   keyed=1
 fi
