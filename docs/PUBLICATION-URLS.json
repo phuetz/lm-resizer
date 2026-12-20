@@ -342,12 +342,6 @@
       "text": "  \"repository\": \"https://github.com/phuetz/lm-resizer\","
     },
     {
-      "file": ".codex/skills/lm-resizer/SKILL.md",
-      "line": 12,
-      "kind": "destination_reference",
-      "text": "The CLI is `lm-resizer` (`cargo build --release` → `target/release/lm-resizer`, or the `@phuetz/lm-resizer` npm package for the WebAssembly module). Check it is reachable with `lm-resizer stats` before relying on it; if it is missing, say so and run the command normally."
-    },
-    {
       "file": ".github/workflows/publish-wasm.yml",
       "line": 7,
       "kind": "destination_reference",
