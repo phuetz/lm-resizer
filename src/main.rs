@@ -18433,7 +18433,7 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
         for entry in WalkDir::new(&root).into_iter().filter_entry(|entry| {
             !matches!(
                 entry.file_name().to_str(),
-                Some("target" | "_qa" | "node_modules" | ".git" | ".flotte")
+                Some("target" | "_qa" | "node_modules" | ".git")
             )
         }) {
             let entry = entry.expect("repo walk should succeed");

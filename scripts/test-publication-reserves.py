@@ -29,47 +29,47 @@ def load(name, filename):
 class RootGate(unittest.TestCase):
     def test_private_export_never_creates_root(self):
         module = load('prepare_reserves', 'prepare-public-root.py')
-        original_git = module.git
         archive = io.BytesIO()
         with tarfile.open(fileobj=archive, mode='w') as output:
+            # Pass the Python surface preflight so the planted path actually
+            # reaches the privacy scanner.
+            output.add(ROOT / 'src/main.rs', arcname='src/main.rs')
             data = ('/h' + 'ome/sample/private.txt').encode()
             member = tarfile.TarInfo('planted.txt')
             member.size = len(data)
             output.addfile(member, io.BytesIO(data))
 
         def git(folder, *args, **kwargs):
-            if folder == ROOT:
-                if args == ('status', '--porcelain'):
-                    return b''
-                if args[:1] == ('rev-parse',):
-                    return b'0' * 40
-                if args[:1] == ('show',):
-                    return b'2026-11-14T00:00:00+00:00'
-                if args[:1] == ('ls-tree',):
-                    return b'planted.txt\0'
-            if folder == ROOT and args[:1] == ('archive',):
+            self.assertEqual(folder, root)
+            if args == ('status', '--porcelain'):
+                return b''
+            if args[0] == 'rev-parse':
+                return b'0' * 40
+            if args[0] == 'archive':
                 return archive.getvalue()
-            return original_git(folder, *args, **kwargs)
+            self.fail(f'unexpected Git operation during preflight: {args}')
 
-        (ROOT / '_qa').mkdir(exist_ok=True)
-        with tempfile.TemporaryDirectory(dir=ROOT / '_qa') as folder:
-            destination = Path(folder) / 'public'
-            with patch.object(module, 'git', git):
-                with self.assertRaises((ValueError, AssertionError, subprocess.CalledProcessError)):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / 'scripts').mkdir()
+            shutil.copyfile(ROOT / 'scripts/check-public-tree.py', root / 'scripts/check-public-tree.py')
+            destination = root / '_qa' / 'public'
+            with patch.object(module, 'ROOT', root), patch.object(module, 'git', git):
+                with self.assertRaisesRegex(ValueError, 'privacy gate refused export'):
                     module.prepare(destination)
-            self.assertFalse((destination / 'racine/.git').exists(),
-                             'private export reached git init/commit')
+            report = json.loads((destination / 'privacy-check.json').read_text())
+            self.assertIn({'file': 'planted.txt', 'category': 'user_path'}, report['details'])
+            self.assertFalse((destination / 'racine').exists(), 'private export reached Git preparation')
 
 
-
+@unittest.skipUnless(Path('/bin/sh').is_file(), 'the Unix packaging recipe requires /bin/sh')
 class PackageTar(unittest.TestCase):
-    def preflight(self, tar, gtar=None, epoch='1700000000', source_root=ROOT):
+    def preflight(self, tar, gtar=None, epoch='1700000000', script_path=ROOT / 'scripts/package-release.sh'):
         # Exercise the actual recipe's preflight with real archive tools, before
         # any build or staging. The complete recipe is also run in release QA.
         script = (ROOT / 'scripts/package-release.sh').read_text()
-        (ROOT / '_qa').mkdir(exist_ok=True)
         preflight = script.split('python3 "$root/scripts/check-third-party-notices.py"', 1)[0]
-        with tempfile.TemporaryDirectory(dir=ROOT / '_qa') as folder:
+        with tempfile.TemporaryDirectory() as folder:
             folder = Path(folder)
             for name in ['dirname', 'grep', 'git']:
                 (folder / name).symlink_to(shutil.which(name))
@@ -81,27 +81,32 @@ class PackageTar(unittest.TestCase):
             if epoch is not None:
                 env['SOURCE_DATE_EPOCH'] = epoch
             return subprocess.run(['/bin/sh', '-c', preflight + '\nprintf "selected=%s epoch=%s\\n" "$archive_tar" "${commit_date:-unset}"',
-                                   str(source_root / 'scripts/package-release.sh')],
+                                   str(script_path)],
                                   env=env, text=True, capture_output=True)
 
-    def tools(self):
+    def gnu_tar(self):
+        for name in ['tar', 'gtar']:
+            tool = shutil.which(name)
+            if tool and 'GNU tar' in subprocess.check_output([tool, '--version'], text=True):
+                return tool
+        self.skipTest('GNU tar required')
+
+    def bsd_tar(self):
         bsd = os.environ.get('LMR_TEST_BSDTAR') or shutil.which('bsdtar')
         if not bsd and sys.platform == 'darwin':
             bsd = shutil.which('tar')
-        gnu = next((tool for name in ['tar', 'gtar'] if (tool := shutil.which(name))
-                    and 'GNU tar' in subprocess.check_output([tool, '--version'], text=True)), None)
-        if not bsd or not gnu:
-            self.skipTest('real bsdtar and GNU tar required (LMR_TEST_BSDTAR may name bsdtar)')
-        return bsd, gnu
+        if not bsd:
+            self.skipTest('bsdtar required (LMR_TEST_BSDTAR may name bsdtar)')
+        return bsd
 
     def test_bsd_tar_selects_gnu_alias(self):
-        bsd, gnu = self.tools()
+        bsd, gnu = self.bsd_tar(), self.gnu_tar()
         result = self.preflight(bsd, gnu)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('selected=gtar', result.stdout)
 
     def test_missing_or_non_gnu_alias_refuses_before_build(self):
-        bsd, _ = self.tools()
+        bsd = self.bsd_tar()
         for gtar in [None, bsd]:
             with self.subTest(gtar=gtar):
                 result = self.preflight(bsd, gtar)
@@ -109,41 +114,39 @@ class PackageTar(unittest.TestCase):
                 self.assertIn('GNU tar is required', result.stderr)
 
     def test_gnu_tar_works_without_alias(self):
-        _, gnu = self.tools()
+        gnu = self.gnu_tar()
         result = self.preflight(gnu)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('selected=tar', result.stdout)
 
-
     def test_source_export_accepts_explicit_epoch_without_git(self):
-        _, gnu = self.tools()
-        with tempfile.TemporaryDirectory(dir=ROOT / '_qa') as folder:
+        gnu = self.gnu_tar()
+        with tempfile.TemporaryDirectory() as folder:
             source_root = Path(folder)
             (source_root / 'scripts').mkdir()
-            result = self.preflight(gnu, epoch='1700000000', source_root=source_root)
+            result = self.preflight(gnu, script_path=source_root / 'scripts/package-release.sh')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('epoch=1700000000', result.stdout)
 
+    @unittest.skipUnless((ROOT / '.git').exists(), 'a checkout is required to read a commit date')
     def test_git_checkout_defaults_to_commit_date(self):
-        _, gnu = self.tools()
+        gnu = self.gnu_tar()
         result = self.preflight(gnu, epoch=None)
         expected = subprocess.check_output(['git', '-C', str(ROOT), 'show', '-s', '--format=%ct', 'HEAD'], text=True).strip()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('epoch=' + expected, result.stdout)
 
     def test_source_export_requires_epoch_instead_of_parent_git_date(self):
-        _, gnu = self.tools()
-        # This directory has no .git but is inside a checkout. Git discovery
-        # must not accidentally borrow the enclosing repository's date.
-        with tempfile.TemporaryDirectory(dir=ROOT / '_qa') as folder:
-            source_root = Path(folder)
-            (source_root / 'scripts').mkdir()
-            result = self.preflight(gnu, epoch=None, source_root=source_root)
-            self.assertNotEqual(result.returncode, 0)
-            self.assertIn('SOURCE_DATE_EPOCH', result.stderr)
+        gnu = self.gnu_tar()
+        # Treat scripts/ as the export. It has a real parent checkout when run
+        # under Git, and needs no write access. Only the location of $0 matters.
+        script = ROOT / 'scripts/local-package/package-release.sh'
+        result = self.preflight(gnu, epoch=None, script_path=script)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('SOURCE_DATE_EPOCH', result.stderr)
 
     def test_invalid_epoch_refuses_before_build(self):
-        _, gnu = self.tools()
+        gnu = self.gnu_tar()
         for epoch in ['', '-1', '1.5', 'yesterday']:
             with self.subTest(epoch=epoch):
                 result = self.preflight(gnu, epoch=epoch)

@@ -11,11 +11,9 @@ struct IsolatedCli {
 
 impl IsolatedCli {
     fn new() -> Self {
-        let home = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("_qa/release/home");
-        std::fs::create_dir_all(&home).unwrap();
         let root = tempfile::Builder::new()
             .prefix("cli-retrieval-")
-            .tempdir_in(&home)
+            .tempdir()
             .unwrap();
         let binary = std::env::var_os("LM_RESIZER_TEST_BINARY")
             .map(PathBuf::from)

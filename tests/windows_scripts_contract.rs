@@ -3,7 +3,6 @@ mod windows {
     use std::fs;
     use std::path::{Path, PathBuf};
     use std::process::{Command, Output};
-    use std::time::{SystemTime, UNIX_EPOCH};
 
     fn repository_root() -> PathBuf {
         option_env!("CARGO_MANIFEST_DIR")
@@ -11,16 +10,11 @@ mod windows {
             .unwrap_or_else(|| std::env::current_dir().expect("current repository directory"))
     }
 
-    fn sandbox(name: &str) -> PathBuf {
-        let nonce = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .expect("clock")
-            .as_nanos();
-        let path = repository_root()
-            .join(".omx/windows-fix/scripts")
-            .join(format!("{name}-{}-{nonce}", std::process::id()));
-        fs::create_dir_all(&path).expect("create sandbox");
-        path
+    fn sandbox(name: &str) -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix(name)
+            .tempdir()
+            .expect("create isolated PowerShell sandbox")
     }
 
     fn isolated_powershell(sandbox: &Path) -> Command {
@@ -66,10 +60,9 @@ mod windows {
     fn installer_cleanup_preserves_the_installation_result() {
         let sandbox = sandbox("cleanup-contract");
         let output = run_isolated_powershell(
-            &sandbox,
+            sandbox.path(),
             &repository_root().join("scripts/test-install-cleanup.ps1"),
         );
-        fs::remove_dir_all(&sandbox).expect("remove sandbox");
         assert!(output.status.success(), "cleanup contract: {output:?}");
     }
 
@@ -77,13 +70,13 @@ mod windows {
     fn installer_keeps_expandable_user_path() {
         let sandbox = sandbox("expandable-path");
         let root = repository_root();
-        let output = isolated_powershell(&sandbox)
+        let output = isolated_powershell(sandbox.path())
             .args(["-NonInteractive", "-Mta", "-File"])
             .arg(root.join("tests/fixtures/windows_install_path.ps1"))
             .arg("-InstallerPath")
             .arg(root.join("install.ps1"))
             .arg("-Sandbox")
-            .arg(&sandbox)
+            .arg(sandbox.path())
             .output()
             .expect("run installer in isolated user registry");
         assert!(
@@ -155,8 +148,8 @@ $SetUserPath = {{ param($value) $script:writtenUserPath = $value }}
         };
 
         let sandbox = sandbox("path-contract");
-        let harness = sandbox.join("path-contract.ps1");
-        let destination = sandbox.join("bin");
+        let harness = sandbox.path().join("path-contract.ps1");
+        let destination = sandbox.path().join("bin");
         let escaped_destination = destination.display().to_string().replace('\'', "''");
         let script = format!(
             r#"
@@ -173,10 +166,9 @@ if ($script:writtenUserPath -ne "C:\existing;$destination") {{
         );
         fs::write(&harness, script).expect("write PowerShell harness");
 
-        let output = run_isolated_powershell(&sandbox, &harness);
+        let output = run_isolated_powershell(sandbox.path(), &harness);
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-        fs::remove_dir_all(&sandbox).expect("remove sandbox");
         assert!(
             output.status.success(),
             "PowerShell PATH contract failed for {}:\nstdout:\n{}\nstderr:\n{}",
@@ -202,8 +194,8 @@ if ($script:writtenUserPath -ne "C:\existing;$destination") {{
         };
 
         let sandbox = sandbox("release-checksums");
-        let scripts = sandbox.join("scripts");
-        let dist = sandbox.join("dist");
+        let scripts = sandbox.path().join("scripts");
+        let dist = sandbox.path().join("dist");
         fs::create_dir(&scripts).expect("create isolated release scripts directory");
         fs::create_dir(&dist).expect("create isolated release artifact directory");
         fs::copy(
@@ -213,7 +205,7 @@ if ($script:writtenUserPath -ne "C:\existing;$destination") {{
         .expect("copy checksum script into isolated release root");
         fs::write(dist.join("demo.zip"), b"abc").expect("write synthetic artifact bytes");
 
-        let harness = sandbox.join("inherited-modules.ps1");
+        let harness = sandbox.path().join("inherited-modules.ps1");
         let core_modules = core_modules.display().to_string().replace('\'', "''");
         fs::write(
             &harness,
@@ -227,9 +219,8 @@ exit $LASTEXITCODE
         )
         .expect("write mixed-edition PowerShell harness");
 
-        let output = run_isolated_powershell(&sandbox, &harness);
+        let output = run_isolated_powershell(sandbox.path(), &harness);
         let checksums = fs::read_to_string(dist.join("SHA256SUMS"));
-        fs::remove_dir_all(&sandbox).expect("remove sandbox");
         assert!(
             output.status.success(),
             "checksum generation with inherited PowerShell 7 modules failed: {}",
@@ -257,7 +248,7 @@ exit $LASTEXITCODE
                 .expect("read generate-checksums.ps1");
 
         let sandbox = sandbox("signed-archive-contract");
-        let fake_root = sandbox.join("release-root");
+        let fake_root = sandbox.path().join("release-root");
         let fake_scripts = fake_root.join("scripts");
         fs::create_dir_all(&fake_scripts).expect("create fake release scripts directory");
         fs::write(fake_scripts.join("sign-windows-release.ps1"), signing)
@@ -286,7 +277,7 @@ $global:LASTEXITCODE = 0
         )
         .expect("write fake signtool");
 
-        let harness = sandbox.join("signed-archive-contract.ps1");
+        let harness = sandbox.path().join("signed-archive-contract.ps1");
         let escaped_root = fake_root.display().to_string().replace('\'', "''");
         let script = format!(
             r#"$root = '{escaped_root}'
@@ -344,10 +335,9 @@ if ($actualLine -ne $expectedLine) {{ throw "stale ZIP sidecar: '$actualLine'" }
         );
         fs::write(&harness, script).expect("write PowerShell harness");
 
-        let output = run_isolated_powershell(&sandbox, &harness);
+        let output = run_isolated_powershell(sandbox.path(), &harness);
         let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
         let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
-        fs::remove_dir_all(&sandbox).expect("remove sandbox");
         assert!(
             output.status.success(),
             "PowerShell signed archive contract failed for {}:\nstdout:\n{}\nstderr:\n{}",

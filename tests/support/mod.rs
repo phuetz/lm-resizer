@@ -8,16 +8,15 @@ use std::{
 };
 
 pub fn sandbox() -> tempfile::TempDir {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(".omx/windows-fix/tests");
-    std::fs::create_dir_all(&root).unwrap();
-    tempfile::tempdir_in(root).unwrap()
+    tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap()
 }
 
 pub fn producer() -> &'static Path {
     static PRODUCER: OnceLock<PathBuf> = OnceLock::new();
     PRODUCER.get_or_init(|| {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(".omx/windows-fix/producer");
-        std::fs::create_dir_all(&root).unwrap();
+        // Each test binary gets a private build directory. Keep the executable
+        // beside the sandboxes so the Windows long-path test can hard-link it.
+        let root = sandbox().keep();
         let exe = root.join(format!("producer{}", std::env::consts::EXE_SUFFIX));
         let result = Command::new("rustc")
             .args(["--edition=2021", "tests/fixtures/windows_producer.rs", "-o"])

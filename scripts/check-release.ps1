@@ -18,6 +18,9 @@ if ($LASTEXITCODE -ne 0) { throw "publication URL inventory check failed" }
 node (Join-Path $root "scripts/test-npm-pack-filename.cjs")
 if ($LASTEXITCODE -ne 0) { throw "npm pack filename regressions failed" }
 Set-Location $root
+. (Join-Path $PSScriptRoot "cargo-target-dir.ps1")
+$targetDir = Get-CargoTargetDirectory $root
+$env:CARGO_TARGET_DIR = $targetDir
 
 # dist/ holds generated evidence and checksums only; a tracked copy goes stale.
 if ((Test-Path (Join-Path $root ".git")) -and (Get-Command git -ErrorAction SilentlyContinue)) {
@@ -61,8 +64,6 @@ Invoke-Checked "cargo test --workspace --release" { cargo test --workspace --rel
 Invoke-Checked "cargo check --release" { cargo check --release }
 Invoke-Checked "cargo check --release --examples" { cargo check --release --examples }
 Invoke-Checked "native release build" { node scripts/build-release-artifact.cjs native }
-. (Join-Path $PSScriptRoot "cargo-target-dir.ps1")
-$targetDir = Get-CargoTargetDirectory $root
 $binary = Join-Path $targetDir "release/lm-resizer.exe"
 $built = Get-Item $binary
 $sha256 = (Get-FileHash -Algorithm SHA256 $binary).Hash
