@@ -8,8 +8,8 @@ import sys
 import time
 
 root = Path.cwd()
-qa = root / '.flotte/qa'
-proof = root / '.flotte/preuves'
+qa = root / 'target/qa'
+proof = root / 'target/preuves'
 proof.mkdir(exist_ok=True)
 binary = qa / 'bin/lm-resizer.exe'
 results = []

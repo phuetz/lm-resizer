@@ -9,14 +9,14 @@
         "--scope",
         "project",
         "--project-dir",
-        "<RUN_DIR>\\src\\.flotte\\qa\\projet agent été"
+        "<RUN_DIR>\\src\\target\\qa\\projet agent été"
       ],
       "exit": 0,
-      "stdout": "Configured Claude Code MCP server at <RUN_DIR>\\src\\.flotte\\qa\\projet agent été\\.mcp.json\n",
+      "stdout": "Configured Claude Code MCP server at <RUN_DIR>\\src\\target\\qa\\projet agent été\\.mcp.json\n",
       "stderr": ""
     },
     {
-      "mcp_command": "<RUN_DIR>\\src\\.flotte\\qa\\bin\\lm-resizer.exe",
+      "mcp_command": "<RUN_DIR>\\src\\target\\qa\\bin\\lm-resizer.exe",
       "mcp_exit": 0,
       "mcp_replies": [
         {
@@ -120,11 +120,11 @@
         "--client",
         "codex",
         "--project-dir",
-        "<RUN_DIR>\\src\\.flotte\\qa\\projet agent été",
+        "<RUN_DIR>\\src\\target\\qa\\projet agent été",
         "--force"
       ],
       "exit": 0,
-      "stdout": "Installed hook helpers in <RUN_DIR>\\src\\.flotte\\qa\\projet agent été\\.lm-resizer\\hooks\n  updated <RUN_DIR>\\src\\.flotte\\qa\\projet agent été\\AGENTS.md\n",
+      "stdout": "Installed hook helpers in <RUN_DIR>\\src\\target\\qa\\projet agent été\\.lm-resizer\\hooks\n  updated <RUN_DIR>\\src\\target\\qa\\projet agent été\\AGENTS.md\n",
       "stderr": ""
     },
     {
@@ -133,11 +133,11 @@
         "--client",
         "claude",
         "--project-dir",
-        "<RUN_DIR>\\src\\.flotte\\qa\\projet agent été",
+        "<RUN_DIR>\\src\\target\\qa\\projet agent été",
         "--force"
       ],
       "exit": 0,
-      "stdout": "Installed hook helpers in <RUN_DIR>\\src\\.flotte\\qa\\projet agent été\\.lm-resizer\\hooks\n  updated <RUN_DIR>\\src\\.flotte\\qa\\projet agent été\\CLAUDE.md\n",
+      "stdout": "Installed hook helpers in <RUN_DIR>\\src\\target\\qa\\projet agent été\\.lm-resizer\\hooks\n  updated <RUN_DIR>\\src\\target\\qa\\projet agent été\\CLAUDE.md\n",
       "stderr": ""
     },
     {
@@ -146,10 +146,10 @@
         "--client",
         "all",
         "--project-dir",
-        "<RUN_DIR>\\src\\.flotte\\qa\\projet agent été"
+        "<RUN_DIR>\\src\\target\\qa\\projet agent été"
       ],
       "exit": 0,
-      "stdout": "Wrote native hook config under <RUN_DIR>\\src\\.flotte\\qa\\projet agent été\n  <RUN_DIR>\\src\\.flotte\\qa\\projet agent été\\.codex\\hooks.json\n  <RUN_DIR>\\src\\.flotte\\qa\\projet agent été\\.claude\\settings.json\n",
+      "stdout": "Wrote native hook config under <RUN_DIR>\\src\\target\\qa\\projet agent été\n  <RUN_DIR>\\src\\target\\qa\\projet agent été\\.codex\\hooks.json\n  <RUN_DIR>\\src\\target\\qa\\projet agent été\\.claude\\settings.json\n",
       "stderr": ""
     },
     {
@@ -161,7 +161,7 @@
         "PreToolUse"
       ],
       "exit": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"allow\",\"permissionDecisionReason\":\"lm-resizer auto-rewrite\",\"updatedInput\":{\"command\":\"\\\"<RUN_DIR>\\\\src\\\\.flotte\\\\qa\\\\bin\\\\lm-resizer.exe\\\" exec -- git log -100\",\"description\":\"Essai synthétique\"}}}\n",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"permissionDecision\":\"allow\",\"permissionDecisionReason\":\"lm-resizer auto-rewrite\",\"updatedInput\":{\"command\":\"\\\"<RUN_DIR>\\\\src\\\\target\\\\qa\\\\bin\\\\lm-resizer.exe\\\" exec -- git log -100\",\"description\":\"Essai synthétique\"}}}\n",
       "stderr": ""
     },
     {
@@ -173,7 +173,7 @@
         "PreToolUse"
       ],
       "exit": 0,
-      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"updatedInput\":{\"command\":\"\\\"<RUN_DIR>\\\\src\\\\.flotte\\\\qa\\\\bin\\\\lm-resizer.exe\\\" exec -- git log -100\",\"description\":\"Essai synthétique\"}}}\n",
+      "stdout": "{\"hookSpecificOutput\":{\"hookEventName\":\"PreToolUse\",\"updatedInput\":{\"command\":\"\\\"<RUN_DIR>\\\\src\\\\target\\\\qa\\\\bin\\\\lm-resizer.exe\\\" exec -- git log -100\",\"description\":\"Essai synthétique\"}}}\n",
       "stderr": ""
     },
     {
@@ -182,10 +182,10 @@
         "--client",
         "all",
         "--project-dir",
-        "<RUN_DIR>\\src\\.flotte\\qa\\projet agent été"
+        "<RUN_DIR>\\src\\target\\qa\\projet agent été"
       ],
       "exit": 0,
-      "stdout": "Removed 2 instruction blocks, 4 helper files and 2 native hook files\n  updated <RUN_DIR>\\src\\.flotte\\qa\\projet agent été\\AGENTS.md\n  updated <RUN_DIR>\\src\\.flotte\\qa\\projet agent été\\CLAUDE.md\n  removed helper <RUN_DIR>\\src\\.flotte\\qa\\projet agent été\\.lm-resizer\\hooks\\rewrite.sh\n  removed helper <RUN_DIR>\\src\\.flotte\\qa\\projet agent été\\.lm-resizer\\hooks\\rewrite.ps1\n  removed helper <RUN_DIR>\\src\\.flotte\\qa\\projet agent été\\.lm-resizer\\hooks\\AGENT_RULES.md\n  removed helper <RUN_DIR>\\src\\.flotte\\qa\\projet agent été\\.lm-resizer\\hooks\\README.md\n  removed native config <RUN_DIR>\\src\\.flotte\\qa\\projet agent été\\.codex\\hooks.json\n  removed native config <RUN_DIR>\\src\\.flotte\\qa\\projet agent été\\.claude\\settings.json\n",
+      "stdout": "Removed 2 instruction blocks, 4 helper files and 2 native hook files\n  updated <RUN_DIR>\\src\\target\\qa\\projet agent été\\AGENTS.md\n  updated <RUN_DIR>\\src\\target\\qa\\projet agent été\\CLAUDE.md\n  removed helper <RUN_DIR>\\src\\target\\qa\\projet agent été\\.lm-resizer\\hooks\\rewrite.sh\n  removed helper <RUN_DIR>\\src\\target\\qa\\projet agent été\\.lm-resizer\\hooks\\rewrite.ps1\n  removed helper <RUN_DIR>\\src\\target\\qa\\projet agent été\\.lm-resizer\\hooks\\AGENT_RULES.md\n  removed helper <RUN_DIR>\\src\\target\\qa\\projet agent été\\.lm-resizer\\hooks\\README.md\n  removed native config <RUN_DIR>\\src\\target\\qa\\projet agent été\\.codex\\hooks.json\n  removed native config <RUN_DIR>\\src\\target\\qa\\projet agent été\\.claude\\settings.json\n",
       "stderr": ""
     },
     {
@@ -196,10 +196,10 @@
         "--scope",
         "project",
         "--project-dir",
-        "<RUN_DIR>\\src\\.flotte\\qa\\projet agent été"
+        "<RUN_DIR>\\src\\target\\qa\\projet agent été"
       ],
       "exit": 0,
-      "stdout": "Removed Claude Code MCP server from <RUN_DIR>\\src\\.flotte\\qa\\projet agent été\\.mcp.json\n",
+      "stdout": "Removed Claude Code MCP server from <RUN_DIR>\\src\\target\\qa\\projet agent été\\.mcp.json\n",
       "stderr": ""
     }
   ]

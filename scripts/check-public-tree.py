@@ -27,7 +27,11 @@ PATTERNS = {
                   r'|(?<![A-Za-z0-9_./])/d[a]ta/[A-Za-z0-9_.-]+)'
                   r'|(?i:[A-Za-z]:[\\/]+U[s]ers[\\/]+)'
                   r'(?-i:(?!user(?=[^A-Za-z0-9_.-]|$))[A-Za-z0-9_.-]+)'),
-    'internal_run_path': r'[A-Za-z]:[\\/]+fl[o]tte[\\/]+',
+    'internal_run_path': (r'[A-Za-z]:[\\/]+(?:fl[o]tte\b|d[e]v[\\/]+(?:cargo|rustup)\b)'
+                          r'|\.(?:fl[o]tte|om[x])\b'),
+    'internal_record': (r'\b(?:code-explorer-us[a]ge|lm-resizer-st[a]ts)\.json\b'
+                        r'|\bs[o]l/win-|\bb[u]ddy\b'
+                        r'|\bauthor:\s*(?:gr[o]k|cl[a]ude|co[d]ex)\b'),
     'private_network': r'\b(?:192[.]168[.]\d{1,3}[.]\d{1,3}|10[.]\d{1,3}[.]\d{1,3}[.]\d{1,3}|172[.](?:1[6-9]|2\d|3[01])[.]\d{1,3}[.]\d{1,3}|100[.](?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])[.]\d{1,3}[.]\d{1,3})\b',
     'private_key': r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----\s+[A-Za-z0-9+/=\r\n]{64,}-----END ',
 }
@@ -101,7 +105,11 @@ def scan(root, source=False):
             result = subprocess.run(['tesseract', str(path), 'stdout'], capture_output=True, check=True)
             data += b'\n' + result.stdout
             counts['ocr'] += 1
-        text = str(path.relative_to(root)) + '\n' + text_views(data)
+        relative = path.relative_to(root).as_posix()
+        if ('_qa' in path.relative_to(root).parts or
+                re.fullmatch(r'bench/native/windows[^/]*/review\.json', relative)):
+            findings.append({'file': relative, 'category': 'internal_record'})
+        text = relative + '\n' + text_views(data)
         public_notice = (path.name == 'THIRD-PARTY-NOTICES' and
                          hashlib.sha256(data).hexdigest() == public_hash)
         public_supplement = (path.is_relative_to(root / 'third-party/licenses') and

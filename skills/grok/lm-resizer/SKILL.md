@@ -2,7 +2,6 @@
 name: lm-resizer
 description: Compress large command or file output with the local `lm-resizer` CLI and recover originals via CCR. Use when a shell or tool transcript is too large for context. Skip ordinary short commands. Lossy `--token-budget` and remote providers need existing model/GPU authorization; default compress is local lossless-first.
 metadata:
-  author: Grok
   short-description: Local lossless-first context compression
   compatibility: Requires lm-resizer on PATH.
 ---

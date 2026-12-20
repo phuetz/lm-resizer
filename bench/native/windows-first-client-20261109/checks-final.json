@@ -135,7 +135,7 @@
     "command": [
       "python",
       "bench/public-checks/check_native_surface.py",
-      ".flotte/qa/bin/lm-resizer.exe"
+      "target/qa/bin/lm-resizer.exe"
     ],
     "exit": 0,
     "duration_ms": 1834.78,
@@ -147,9 +147,9 @@
       "python",
       "bench/public-checks/check_windows_contract.py",
       "--binary",
-      ".flotte/qa/bin/lm-resizer.exe",
+      "target/qa/bin/lm-resizer.exe",
       "--output",
-      ".flotte/preuves/windows-contract.final.json"
+      "target/preuves/windows-contract.final.json"
     ],
     "exit": 0,
     "duration_ms": 843.76,
@@ -160,7 +160,7 @@
     "command": [
       "python",
       "scripts/demo.py",
-      ".flotte/qa/bin/lm-resizer.exe"
+      "target/qa/bin/lm-resizer.exe"
     ],
     "exit": 0,
     "duration_ms": 200.89,

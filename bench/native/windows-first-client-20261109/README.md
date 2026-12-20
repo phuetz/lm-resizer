@@ -5,7 +5,7 @@ Rust/Cargo 1.95.0, Python 3.12.10, Node 24.14.0. Départ imposé et vérifié :
 `8a1a2ad878b25d2fe4f514022ddfb2285974fbc4`.
 
 Le CLI Release a été construit par `node scripts/build-release-artifact.cjs native`,
-avec `CARGO_NET_OFFLINE=true`, puis copié dans `.flotte/qa/bin`. SHA-256 du
+avec `CARGO_NET_OFFLINE=true`, puis copié dans `target/qa/bin`. SHA-256 du
 binaire construit et installé :
 `0b7d3b76947378003777ff538c38454d8c9dc2796eafd482c5217966bcbe1137`.
 Les correctifs du lot touchent les contrôles JavaScript et la documentation ;
@@ -36,11 +36,10 @@ producteurs synthétiques, l'original de référence est indépendant du tee.
 des deux shells.
 
 `test-results.csv.gz` contient les 4 425 résultats individuels des trois suites
-Rust ; `test-summary.json` en donne les comptes. Pour l'export public, le
-répertoire d'exécution Windows de la voie, y compris le nom du lot et
-l'identifiant de l'exécution, a été remplacé par `<RUN_DIR>` dans les JSON et
-les fichiers gzip concernés ; le reste des octets est inchangé. Les mesures
-et empreintes décrivant les captures d'origine restent historiques.
+Rust ; `test-summary.json` en donne les comptes. Les journaux et JSON publiés remplacent le chemin de
+la session par `<RUN_DIR>`. Les dossiers locaux sont représentés par `target`
+et `target/qa`, comme dans les commandes de reprise. Les mesures et empreintes
+décrivant les captures d'origine restent historiques.
 `manifest.json` donne les tailles et SHA-256 des fichiers publiés avant et
 après gzip. Dans `test-summary.json`, `raw_sha256` correspond au journal
 publié et `original_raw_sha256` conserve l'empreinte historique. Lecture d'un
@@ -55,13 +54,15 @@ intégralement dans `final-python.stdout.gz`, `red-*.stdout.gz` et `green-*.stdo
 Ces fichiers sont les vues `--raw-on-failure`, avec leur éventuelle frontière
 `[stderr]`, tandis que les journaux Rust `*.raw.log.gz` proviennent de `tee read`.
 
-Les scripts de harnais sont conservés ici. Ils créent leurs données synthétiques
-sous `.flotte/qa`, jamais dans un vrai profil. `env.ps1` consigne l'environnement
-de cette machine : adapter les chemins de la toolchain et du SDK sur une autre
-machine, sans installer de composant. Pour reprendre dans ce checkout :
+Pour rejouer les essais, ouvrir un terminal Windows à la racine du dépôt.
+Les scripts utilisent `target/qa` pour le profil temporaire, les exécutables
+et les données synthétiques. Avant de lancer `env.ps1`, définir `CARGO_HOME`
+sur un cache hors ligne préparé pour cette recette et, si nécessaire,
+`RUSTUP_HOME` sur le répertoire de la chaîne Rust installée. Le script utilise
+le SDK choisi par l’environnement de compilation.
 
 La suite exige aussi **ripgrep (`rg.exe`)** : `tests/search_diagnostics.rs`
-l'invoque réellement. Dans un terminal hors Codex, vérifier `rg.exe --version`.
+l'invoque réellement. Vérifier `rg.exe --version`.
 Si son dossier n'est pas dans le PATH, fournir le chemin d'une copie déjà
 disponible avec `-RipgrepDirectory` comme ci-dessous (adapter ce chemin).
 Sans ce paramètre, un `rg.exe` déjà dans le PATH suffit. `env.ps1` vérifie
@@ -70,18 +71,18 @@ s'il manque et ne télécharge rien. Le PATH ainsi préparé est hérité par
 PowerShell, cmd.exe et les tests Cargo.
 
 ```powershell
-New-Item -ItemType Directory -Force -Path .flotte/qa | Out-Null
-Copy-Item -Path bench/native/windows-first-client-20261109/*.py -Destination .flotte/qa
-Copy-Item -LiteralPath bench/native/windows-first-client-20261109/env.ps1 -Destination .flotte/qa/env.ps1
-. .flotte/qa/env.ps1 -RipgrepDirectory 'C:\tools\ripgrep'
+New-Item -ItemType Directory -Force -Path target/qa | Out-Null
+Copy-Item -Path bench/native/windows-first-client-20261109/*.py -Destination target/qa
+Copy-Item -LiteralPath bench/native/windows-first-client-20261109/env.ps1 -Destination target/qa/env.ps1
+. target/qa/env.ps1 -RipgrepDirectory 'C:\tools\ripgrep'
 # Le cache Cargo doit être présent ; ce parcours interdit les téléchargements.
 node scripts/build-release-artifact.cjs native
 if ($LASTEXITCODE -ne 0) { throw 'Build interrompu' }
-New-Item -ItemType Directory -Force -Path .flotte/qa/bin,.flotte/preuves | Out-Null
-Copy-Item -LiteralPath target/release/lm-resizer.exe -Destination .flotte/qa/bin/lm-resizer.exe
-python .flotte/qa/first_client.py
-python .flotte/qa/integration.py
-python .flotte/qa/checks.py final
+New-Item -ItemType Directory -Force -Path target/qa/bin,target/preuves | Out-Null
+Copy-Item -LiteralPath target/release/lm-resizer.exe -Destination target/qa/bin/lm-resizer.exe
+python target/qa/first_client.py
+python target/qa/integration.py
+python target/qa/checks.py final
 ```
 
 Le premier essai a eu une erreur de guillemets du harnais avec un `cmd /c`
@@ -89,16 +90,9 @@ imbriqué et un chemin contenant des espaces. La version conservée utilise un
 fichier `.cmd` UTF-8, fixe sa page de code à 65001 et rend le code enfant.
 Ce défaut ne venait pas du CLI.
 
-La recette complète de publication reste **partielle** : la clé des installateurs
-est intentionnellement vide, la cible `wasm32-unknown-unknown` et l'archive
-`target/rtk-parity/source.tar.gz` sont absentes. Aucun téléchargement, installation
-de SDK, contournement de signature, accès Git distant ou publication n'a eu lieu.
-Ni le téléchargement signé ni l'activation automatique dans un agent authentifié
-ne sont attestés. Aucun essai de Windows vierge sans runtime C++ n'est annoncé.
-
-`lm-resizer-stats.json` est la sortie intégrale de `lm-resizer stats --json`
-dans l'état isolé du lot. Elle inclut les commandes de recette, les reprises et
-les activités synthétiques de tests MCP ; ses gains ne mesurent donc pas seuls
-une économie de contexte de l'agent. Code Explorer : trois requêtes, une ayant
-évité l'ouverture de modules source, aucun résultat faux constaté. Son index
-non suivi a été déplacé sous `.flotte` avant les tests `smart`.
+La recette de publication du 9 novembre est restée partielle. À cette date,
+la clé des installateurs était vide. La cible `wasm32-unknown-unknown` et
+l'archive `target/rtk-parity/source.tar.gz` manquaient. Aucun téléchargement,
+accès Git distant, contournement de signature ou publication n'a eu lieu.
+La recette ne couvre ni l'installation signée ni une session authentifiée
+ni Windows sans runtime C++.

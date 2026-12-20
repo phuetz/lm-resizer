@@ -29,7 +29,7 @@
       "-NoProfile",
       "-NonInteractive",
       "-Command",
-      "& 'lm-resizer' 'exec' '--json' '--' 'cmd.exe' '/d' '/c' 'dir' '/s' '/b' '<RUN_DIR>\\src\\.flotte\\qa\\arbre été'; exit $LASTEXITCODE"
+      "& 'lm-resizer' 'exec' '--json' '--' 'cmd.exe' '/d' '/c' 'dir' '/s' '/b' '<RUN_DIR>\\src\\target\\qa\\arbre été'; exit $LASTEXITCODE"
     ],
     "exit": 0,
     "original_bytes": 122496,
@@ -51,7 +51,7 @@
       "-NoProfile",
       "-NonInteractive",
       "-Command",
-      "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' '<RUN_DIR>\\src\\.flotte\\qa\\emit.py' '<RUN_DIR>\\src\\.flotte\\qa\\failure.bin' '37'; exit $LASTEXITCODE"
+      "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' '<RUN_DIR>\\src\\target\\qa\\emit.py' '<RUN_DIR>\\src\\target\\qa\\failure.bin' '37'; exit $LASTEXITCODE"
     ],
     "exit": 37,
     "original_bytes": 44,
@@ -73,7 +73,7 @@
       "-NoProfile",
       "-NonInteractive",
       "-Command",
-      "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' '<RUN_DIR>\\src\\.flotte\\qa\\emit.py' '<RUN_DIR>\\src\\.flotte\\qa\\utf8.bin' '0'; exit $LASTEXITCODE"
+      "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' '<RUN_DIR>\\src\\target\\qa\\emit.py' '<RUN_DIR>\\src\\target\\qa\\utf8.bin' '0'; exit $LASTEXITCODE"
     ],
     "exit": 0,
     "original_bytes": 26400,
@@ -95,7 +95,7 @@
       "-NoProfile",
       "-NonInteractive",
       "-Command",
-      "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' '<RUN_DIR>\\src\\.flotte\\qa\\emit.py' '<RUN_DIR>\\src\\.flotte\\qa\\utf16.bin' '23'; exit $LASTEXITCODE"
+      "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' '<RUN_DIR>\\src\\target\\qa\\emit.py' '<RUN_DIR>\\src\\target\\qa\\utf16.bin' '23'; exit $LASTEXITCODE"
     ],
     "exit": 23,
     "original_bytes": 12664,
@@ -117,7 +117,7 @@
       "-NoProfile",
       "-NonInteractive",
       "-Command",
-      "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' '<RUN_DIR>\\src\\.flotte\\qa\\emit.py' '<RUN_DIR>\\src\\fixtures\\json-synthetic\\json-jobs.txt' '0'; exit $LASTEXITCODE"
+      "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' '<RUN_DIR>\\src\\target\\qa\\emit.py' '<RUN_DIR>\\src\\fixtures\\json-synthetic\\json-jobs.txt' '0'; exit $LASTEXITCODE"
     ],
     "exit": 0,
     "original_bytes": 36751,
@@ -749,7 +749,7 @@
       "cmd.exe",
       "/d",
       "/c",
-      "<RUN_DIR>\\src\\.flotte\\qa\\client-command.cmd"
+      "<RUN_DIR>\\src\\target\\qa\\client-command.cmd"
     ],
     "exit": 0,
     "original_bytes": 35104,
@@ -770,7 +770,7 @@
       "cmd.exe",
       "/d",
       "/c",
-      "<RUN_DIR>\\src\\.flotte\\qa\\client-command.cmd"
+      "<RUN_DIR>\\src\\target\\qa\\client-command.cmd"
     ],
     "exit": 0,
     "original_bytes": 122496,
@@ -791,7 +791,7 @@
       "cmd.exe",
       "/d",
       "/c",
-      "<RUN_DIR>\\src\\.flotte\\qa\\client-command.cmd"
+      "<RUN_DIR>\\src\\target\\qa\\client-command.cmd"
     ],
     "exit": 37,
     "original_bytes": 44,
@@ -812,7 +812,7 @@
       "cmd.exe",
       "/d",
       "/c",
-      "<RUN_DIR>\\src\\.flotte\\qa\\client-command.cmd"
+      "<RUN_DIR>\\src\\target\\qa\\client-command.cmd"
     ],
     "exit": 0,
     "original_bytes": 26400,
@@ -833,7 +833,7 @@
       "cmd.exe",
       "/d",
       "/c",
-      "<RUN_DIR>\\src\\.flotte\\qa\\client-command.cmd"
+      "<RUN_DIR>\\src\\target\\qa\\client-command.cmd"
     ],
     "exit": 23,
     "original_bytes": 12664,
@@ -854,7 +854,7 @@
       "cmd.exe",
       "/d",
       "/c",
-      "<RUN_DIR>\\src\\.flotte\\qa\\client-command.cmd"
+      "<RUN_DIR>\\src\\target\\qa\\client-command.cmd"
     ],
     "exit": 0,
     "original_bytes": 36751,
@@ -875,7 +875,7 @@
       "cmd.exe",
       "/d",
       "/c",
-      "<RUN_DIR>\\src\\.flotte\\qa\\client-command.cmd"
+      "<RUN_DIR>\\src\\target\\qa\\client-command.cmd"
     ],
     "exit": 0,
     "original_bytes": 137762,
