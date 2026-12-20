@@ -2,15 +2,26 @@
 set -eu
 
 root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
-binary="$("$root/scripts/cargo-target-dir.sh")/release/lm-resizer"
+target_dir="$("$root/scripts/cargo-target-dir.sh")"
+binary="$target_dir/release/lm-resizer"
 if [ ! -x "$binary" ]; then
   printf >&2 '%s\n' "missing release binary: $binary"
   exit 1
 fi
 
-port="${LM_RESIZER_SMOKE_PORT:-18787}"
+# Multiple release checks may share a host. Keep each server and log local
+# to one run, even with an external Cargo target directory.
+port="${LM_RESIZER_SMOKE_PORT:-}"
+if [ -z "$port" ]; then
+  port="$(python3 -c '
+import socket
+with socket.socket() as sock:
+    sock.bind(("127.0.0.1", 0))
+    print(sock.getsockname()[1])')"
+fi
+log="$(mktemp "$target_dir/lm-resizer-smoke-proxy.XXXXXX")"
 bind="127.0.0.1:$port"
-"$binary" serve --bind "$bind" >/tmp/lm-resizer-smoke-proxy.log 2>&1 &
+"$binary" serve --bind "$bind" >"$log" 2>&1 &
 pid="$!"
 
 cleanup() {
@@ -21,7 +32,7 @@ trap cleanup EXIT INT TERM
 
 i=0
 while [ "$i" -lt 70 ]; do
-  if curl -fsS "http://$bind/health" >/dev/null 2>&1; then
+  if curl -fsS "http://$bind/health" >/dev/null 2>&1 && kill -0 "$pid" 2>/dev/null; then
     break
   fi
   i=$((i + 1))
@@ -30,7 +41,7 @@ done
 
 if [ "$i" -ge 70 ]; then
   printf >&2 '%s\n' "proxy did not become healthy at http://$bind/health"
-  cat /tmp/lm-resizer-smoke-proxy.log >&2 || true
+  cat "$log" >&2 || true
   exit 1
 fi
 
