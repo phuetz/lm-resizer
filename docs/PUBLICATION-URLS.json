@@ -613,7 +613,7 @@
     },
     {
       "file": "scripts/check-readme-install.sh",
-      "line": 21,
+      "line": 30,
       "kind": "verification_pattern",
       "text": "        if grep -Eq 'https://raw[.]githubusercontent[.]com/phuetz/lm-resizer/v[^ /]+/install[.](sh|ps1)' \"$file\"; then"
     },
@@ -643,7 +643,7 @@
     },
     {
       "file": "scripts/test-source-install-docs.cjs",
-      "line": 94,
+      "line": 102,
       "kind": "verification_pattern",
       "text": "  for (const m of doc.matchAll(/phuetz\\/lm-resizer\\/v([0-9.]+)\\//g)) {"
     },

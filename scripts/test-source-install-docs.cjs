@@ -7,6 +7,14 @@ const version = fs.readFileSync('Cargo.toml', 'utf8').match(/^version\s*=\s*"([^
 if (!version) throw new Error('Cargo.toml: package version required');
 const versionPattern = version.replace(/\./g, '\\.');
 const clonePattern = new RegExp(`git clone --branch v${versionPattern} https://github\\.com/phuetz/lm-resizer\\.git`);
+const branchClone = /\bgit\s+clone\s+--branch\b/;
+// Before a candidate has a key, the clone command belongs only in the release guide.
+if (/^release_spki_der=''\r?$/m.test(fs.readFileSync('install.sh', 'utf8'))) {
+  for (const file of ['README.md', 'README.fr.md', 'docs/index.html']) {
+    assert.doesNotMatch(fs.readFileSync(file, 'utf8'), branchClone,
+      `${file}: unpublished candidate must use an existing checkout`);
+  }
+}
 for (const file of ['README.md', 'README.fr.md', 'docs/CLAUDE_CODEX.md']) {
   const doc = fs.readFileSync(file, 'utf8');
   const blocks = [...doc.matchAll(/(?:```|~~~)powershell\r?\n([\s\S]*?)(?:```|~~~)/g)].map(m => m[1]);
@@ -39,7 +47,7 @@ for (const file of ['README.md', 'README.fr.md']) {
   }
   assert.match(doc, /\. "\$HOME\/\.cargo\/env"/);
   // A published source tag does not imply a binary release.
-  if (!doc.includes('git clone --branch')) {
+  if (!branchClone.test(doc)) {
     assert.match(doc, /existing checkout|checkout existant/);
     assert.match(fs.readFileSync('docs/RELEASE.md', 'utf8'), clonePattern);
   } else {
