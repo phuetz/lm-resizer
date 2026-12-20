@@ -69,6 +69,7 @@ Write-Host "Built release binary: $binary; SHA256=$sha256; LastWriteTimeUtc=$($b
 $contract = Join-Path $targetDir "windows-contract.json"
 Invoke-Checked "native binary paths" { node scripts/check-binary-paths.cjs $binary }
 Invoke-Checked "native public surface" { python bench/public-checks/check_native_surface.py $binary }
+Invoke-Checked "failure replay" { python bench/public-checks/replay-failures.py $binary }
 Invoke-Checked "Windows byte contracts" { python bench/public-checks/check_windows_contract.py --binary $binary --output $contract }
 $benchSmoke = Join-Path $targetDir "release-bench-smoke"
 if (Test-Path $benchSmoke) { Remove-Item -Recurse -Force $benchSmoke }

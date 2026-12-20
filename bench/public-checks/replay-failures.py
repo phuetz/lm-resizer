@@ -32,9 +32,15 @@ script = str(Path(__file__).resolve())
 original = corpus()
 with tempfile.TemporaryDirectory(prefix='lmr-corpus-') as state:
     env = dict(os.environ, LM_RESIZER_STATE_DIR=state)
-    journal = Path(state) / 'journalctl'
-    journal.write_text(Path(script).read_text())
-    journal.chmod(0o755)
+    if os.name == 'nt':
+        journal = Path(state) / 'journalctl.cmd'
+        env.update(LMR_PYTHON=sys.executable, LMR_REPLAY=script)
+        journal.write_bytes(b'@setlocal DisableDelayedExpansion\r\n'
+                            b'@"%LMR_PYTHON%" "%LMR_REPLAY%" %1 %2\r\n')
+    else:
+        journal = Path(state) / 'journalctl'
+        journal.write_bytes(Path(script).read_bytes())
+        journal.chmod(0o755)
     cases = [('succes', 0, [], [sys.executable, script]), ('echec_filtre', 7, [], [sys.executable, script]), ('echec_brut', 7, ['--raw-on-failure'], [sys.executable, script]), ('journal_succes', 0, ['--stream'], [str(journal)]), ('vue_erreurs', 7, [], [sys.executable, script])]
     for name, code, opts, emitter in cases:
         mode = 'err' if name == 'vue_erreurs' else 'exec'

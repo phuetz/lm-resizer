@@ -11,8 +11,9 @@ n'est effectué par les contrôles de ce document.
   Exercer Windows avec Git, ripgrep et la toolchain MSVC sur le PATH.
 - Rejouer `python3 scripts/demo.py <binaire>` et
   `python3 bench/public-checks/replay-failures.py <binaire>` sur le binaire candidat.
-  Le second harnais contient un producteur de journal Unix ; sous Windows,
-  les contrats Rust emploient leur propre producteur portable.
+  Les deux scripts de contrôle de publication rejouent les cinq cas du second
+  harnais. En mode `--json --stream`, vérifier les octets du flux sur stderr
+  et lire un seul rapport JSON sur stdout.
 - Tester installation, approbation/révocation de filtres, récupération,
   installation/désinstallation MCP dans un profil vierge sur chaque plateforme annoncée.
 - Exporter uniquement l'arbre du commit retenu. `bench/real/`, les profils locaux,
