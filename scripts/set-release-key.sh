@@ -27,11 +27,11 @@ esac
 # Remplace la seule ligne de clé de chaque installeur ; le mode du fichier et sa fin de ligne
 # (install.ps1 est extrait en CRLF, .gitattributes) sont gardés.
 replace() {
-  file="$1" pattern="$2" line="$3"
+  file="$1" pattern="$2"
   tmp="$file.set-release-key.$$"
-  if ! awk -v pattern="$pattern" -v line="$line" '
+  if ! awk -F"'" -v pattern="$pattern" -v key="$key" '
     { text = $0; cr = ""; if (sub(/\r$/, "", text)) cr = "\r" }
-    text ~ pattern { print line cr; found++; next }
+    text ~ pattern { print $1 FS key FS cr; found++; next }
     { print }
     END { exit found == 1 ? 0 : 1 }' "$file" > "$tmp"; then
     rm -f "$tmp"
@@ -41,8 +41,9 @@ replace() {
   cat "$tmp" > "$file"
   rm -f "$tmp"
 }
-replace "$sh_file" "^release_key='[A-Za-z0-9+/=]*'\$" "release_key='$key'"
-replace "$ps_file" "^[\$]releaseKey = '[A-Za-z0-9+/=]*'\$" "\$releaseKey = '$key'"
+# Preserve the assignment name when checking an earlier installer.
+replace "$sh_file" "^(release_spki_der|release_key)='[A-Za-z0-9+/=]*'\$"
+replace "$ps_file" "^[\$](releaseSpkiDer|releaseKey) = '[A-Za-z0-9+/=]*'\$"
 
 fingerprint="$(openssl rsa -pubin -in "$public" -pubout -outform DER 2>/dev/null | openssl dgst -sha256 | sed 's/^.*= *//')"
 echo "release key ($bits bits) set in $sh_file and $ps_file"

@@ -184,8 +184,8 @@ if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne [Runtime.In
 # holds the private key outside GitHub (docs/RELEASE.md). The .sha256 file comes from the same
 # release as the archive: it detects a damaged download, not a replaced one. Only this signature
 # ties the archive to the maintainer.
-$releaseKey = 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwKrx6Y1WFfGgBGEm+rIc9mW92je7hI/7CX4id5Q6/Nwfqjq+LKd2X2KOyfA62qDsFLte2dBFA5/4TSNmUtgnaaI238GJCa5oQzWDBfP7/Y6FCVLFmy0Cifuz+Pm9sK24XGPa9VsIbbmgbf96e3z3lN+rwM8hy4UWo3JFX1ZZCqfexQF6V5mfA4uz/wf6Rq33jnMH1be/3Ta3g3l2oBsVrOOJqHbzUDKmVNcJDKOqXMnt9QG2ghcyCvkIyoCGJMzvCp9loalL2W2My4NXNyBm3ZdQo7gr54caJqlyuhQn+YXIMCklf0OFy6Nt9AJjUa4gKsFwN/C5l4yUZMHAx0DaKeJO2Ph/cTPu25IqoBk/jERAZiddFvhvUkXnmGjKJTXPKTN6ajouxOihTmCWrWqBxnFNw37qNnrNeuLjrvIE9TXjPOGKFACe8zMcSwdhlLu3B9dFddv0D9yyWMngxNqRkQTMBMWsr6EB6w0pZgjvi9+migCxupEWnm97I9gUBKWbAgMBAAE='
-if (-not $releaseKey) {
+$releaseSpkiDer = 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwKrx6Y1WFfGgBGEm+rIc9mW92je7hI/7CX4id5Q6/Nwfqjq+LKd2X2KOyfA62qDsFLte2dBFA5/4TSNmUtgnaaI238GJCa5oQzWDBfP7/Y6FCVLFmy0Cifuz+Pm9sK24XGPa9VsIbbmgbf96e3z3lN+rwM8hy4UWo3JFX1ZZCqfexQF6V5mfA4uz/wf6Rq33jnMH1be/3Ta3g3l2oBsVrOOJqHbzUDKmVNcJDKOqXMnt9QG2ghcyCvkIyoCGJMzvCp9loalL2W2My4NXNyBm3ZdQo7gr54caJqlyuhQn+YXIMCklf0OFy6Nt9AJjUa4gKsFwN/C5l4yUZMHAx0DaKeJO2Ph/cTPu25IqoBk/jERAZiddFvhvUkXnmGjKJTXPKTN6ajouxOihTmCWrWqBxnFNw37qNnrNeuLjrvIE9TXjPOGKFACe8zMcSwdhlLu3B9dFddv0D9yyWMngxNqRkQTMBMWsr6EB6w0pZgjvi9+migCxupEWnm97I9gUBKWbAgMBAAE='
+if (-not $releaseSpkiDer) {
   throw "RELEASE_KEY_NOT_CONFIGURED: this copy of install.ps1 carries no release signing key: it cannot verify any archive. Use the install.ps1 of a published release tag, or build from source (see the README)."
 }
 
@@ -311,7 +311,7 @@ get(url, 5);
   $signatureFile = "$zip.sig"
   Get-ReleaseAsset "$archive.sig" $signatureFile
   try {
-    $signed = Test-LmResizerReleaseSignature -Key $releaseKey -Data ([IO.File]::ReadAllBytes($zip)) -Signature ([IO.File]::ReadAllBytes($signatureFile))
+    $signed = Test-LmResizerReleaseSignature -Key $releaseSpkiDer -Data ([IO.File]::ReadAllBytes($zip)) -Signature ([IO.File]::ReadAllBytes($signatureFile))
   } catch {
     throw "Signature verification failed for ${archive}: $($_.Exception.Message)"
   }

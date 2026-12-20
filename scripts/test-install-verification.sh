@@ -38,7 +38,7 @@ openssl genrsa -out "$tmp/attacker.key" 3072 2>/dev/null
 # A read-only checkout must still produce writable test copies.
 cat "$installer" > "$tmp/install.sh"
 keyed=0
-if grep -q "^release_key='" "$tmp/install.sh"; then
+if grep -Eq "^(release_spki_der|release_key)='" "$tmp/install.sh"; then
   cat "$root/install.ps1" > "$tmp/install.ps1"
   sh "$root/scripts/set-release-key.sh" "$tmp/release.pub" "$tmp/install.sh" "$tmp/install.ps1" >/dev/null
   keyed=1

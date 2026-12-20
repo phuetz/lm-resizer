@@ -37,8 +37,8 @@ fn key_line<'a>(text: &'a str, prefix: &str) -> &'a str {
 fn both_installers_carry_the_same_release_key() {
     let posix = std::fs::read_to_string("install.sh").unwrap();
     let powershell = std::fs::read_to_string("install.ps1").unwrap();
-    let key = key_line(&posix, "release_key='");
-    assert_eq!(key, key_line(&powershell, "$releaseKey = '"));
+    let key = key_line(&posix, "release_spki_der='");
+    assert_eq!(key, key_line(&powershell, "$releaseSpkiDer = '"));
     assert!(key
         .chars()
         .all(|c| c.is_ascii_alphanumeric() || "+/=".contains(c)));

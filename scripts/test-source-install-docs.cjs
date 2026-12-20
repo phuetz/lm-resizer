@@ -38,7 +38,7 @@ for (const file of ['README.md', 'README.fr.md']) {
       `${file}: every installer must match rust-toolchain.toml`);
   }
   assert.match(doc, /\. "\$HOME\/\.cargo\/env"/);
-  const unpublished = /^release_key=''$/m.test(fs.readFileSync('install.sh', 'utf8'));
+  const unpublished = /^release_spki_der=''$/m.test(fs.readFileSync('install.sh', 'utf8'));
   if (unpublished) {
     assert.match(doc, /existing checkout|checkout existant/);
     assert.doesNotMatch(doc, clonePattern);
@@ -79,7 +79,7 @@ for (const file of ['README.md', 'README.fr.md']) {
 // Windows Node fallback: the script it writes is the script PowerShell runs, at the released version.
 {
   const doc = fs.readFileSync('docs/WINDOWS.md', 'utf8');
-  const keyed = /^\$releaseKey = '[A-Za-z0-9+/=]+'\r?$/m.test(fs.readFileSync('install.ps1', 'utf8'));
+  const keyed = /^\$releaseSpkiDer = '[A-Za-z0-9+/=]+'\r?$/m.test(fs.readFileSync('install.ps1', 'utf8'));
   if (keyed) {
     assert.doesNotMatch(doc, /ne porte pas encore de clé/,
       'docs/WINDOWS.md: this installer already contains the verification key');

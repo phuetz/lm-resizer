@@ -43,8 +43,14 @@ if [ -n "$tag" ]; then
 fi
 [ -n "$installer" ] || installer="$root/install.sh"
 
-key="$(sed -n "s|^release_key='\([A-Za-z0-9+/=]*\)'\$|\1|p" "$installer")"
-[ -n "$key" ] || { echo "$installer carries no release key (scripts/set-release-key.sh)" >&2; exit 1; }
+# Older tags used release_key. Refuse mixed or duplicate assignments.
+key="$(awk -F"'" '
+  $1 == "release_spki_der=" || $1 == "release_key=" {
+    lines++
+    if (NF == 3 && $3 == "" && $2 ~ /^[A-Za-z0-9+\/=]+$/) value = $2
+  }
+  END { if (lines == 1) print value }' "$installer")"
+[ -n "$key" ] || { echo "$installer must carry one release key (scripts/set-release-key.sh)" >&2; exit 1; }
 {
   echo "-----BEGIN PUBLIC KEY-----"
   printf '%s\n' "$key" | fold -w 64

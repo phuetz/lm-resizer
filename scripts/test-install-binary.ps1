@@ -77,7 +77,7 @@ try {
   $otherKey = New-Object Security.Cryptography.RSACryptoServiceProvider -ArgumentList 3072
   $installer = Join-Path $tmp "install.ps1"
   $shipped = Get-Content -LiteralPath (Join-Path $root "install.ps1") -Raw
-  $keyed = $shipped -replace "(?m)^\`$releaseKey = '[A-Za-z0-9+/=]*'", ('$$releaseKey = ''' + (Get-SubjectPublicKeyInfo $signingKey) + "'")
+  $keyed = $shipped -replace "(?m)^\`$releaseSpkiDer = '[A-Za-z0-9+/=]*'", ('$$releaseSpkiDer = ''' + (Get-SubjectPublicKeyInfo $signingKey) + "'")
   if ($keyed -eq $shipped) { throw "install.ps1 has no release key line" }
   [IO.File]::WriteAllText($installer, $keyed)
   Set-ReleaseSignature $release $signingKey
