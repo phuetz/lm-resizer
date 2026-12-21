@@ -44,6 +44,12 @@ EXAMPLE_DOMAINS = {'example.com', 'example.org', 'example.net', 'sub.example.io'
 OVERVIEW = 'docs/plaquette/'
 OVERVIEW_CONTACT = 'contact' + '@' + 'agile-up.com'
 MEDIA = {'.png', '.webp', '.jpg', '.jpeg', '.gif', '.tif', '.tiff', '.bmp'}
+# Overview pictures read word by word before publication. Exact bytes only: a changed
+# picture goes back through OCR, and the check stops where OCR is not installed.
+REVIEWED_PICTURES = {
+    OVERVIEW + 'lm-resizer.en.webp': 'd084f630d724d8fca3b375b28d3224d7d80c63a3b71904a4c63a1cb2aaa80dd1',
+    OVERVIEW + 'lm-resizer.fr.webp': 'c4712a2a4a38cf29db6dfa277e1bb0d61a3ca2da978e74e7dd16fa3d71d28f89',
+}
 
 def text_views(data):
     """Expose common text encodings without printing any matched data."""
@@ -90,7 +96,7 @@ def scan(root, source=False):
     if any(p.is_symlink() for p in paths):
         raise ValueError('source export contains a symbolic link')
     counts = Counter(files=0, gzip=0, ocr=0, findings=0, example_addresses=0,
-                     overview_contact=0)
+                     overview_contact=0, reviewed_pictures=0)
     findings = []
     # Only exact generated upstream notice bytes are public third-party data.
     # No file-name-only or address-domain exception can suppress private data.
@@ -106,11 +112,13 @@ def scan(root, source=False):
         if data.startswith(b'\x1f\x8b'):
             data = gzip.decompress(data)
             counts['gzip'] += 1
-        if path.suffix.lower() in MEDIA:
+        relative = path.relative_to(root).as_posix()
+        if REVIEWED_PICTURES.get(relative) == hashlib.sha256(data).hexdigest():
+            counts['reviewed_pictures'] += 1
+        elif path.suffix.lower() in MEDIA:
             result = subprocess.run(['tesseract', str(path), 'stdout'], capture_output=True, check=True)
             data += b'\n' + result.stdout
             counts['ocr'] += 1
-        relative = path.relative_to(root).as_posix()
         if ('_qa' in path.relative_to(root).parts or
                 re.fullmatch(r'bench/native/windows[^/]*/review\.json', relative)):
             findings.append({'file': relative, 'category': 'internal_record'})

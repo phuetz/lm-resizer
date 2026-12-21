@@ -345,6 +345,23 @@ class EncodedPrivacy(unittest.TestCase):
                 target.write_text('mail: ' + address)
                 self.assertEqual(module.scan(Path(folder))[0]['findings'], expected)
 
+    def test_only_the_exact_reviewed_picture_skips_ocr(self):
+        module = load('overview_pictures', 'check-public-tree.py')
+        name = 'docs/plaquette/lm-resizer.en.webp'
+        original = (ROOT / name).read_bytes()
+        for content, ocr in [(original, 0), (original + b'\0', 1)]:
+            with self.subTest(ocr=ocr), tempfile.TemporaryDirectory() as folder:
+                target = Path(folder) / name
+                target.parent.mkdir(parents=True)
+                target.write_bytes(content)
+                calls = []
+                def reader(command, **options):
+                    calls.append(command)
+                    return subprocess.CompletedProcess(command, 0, stdout=b'')
+                with patch.object(module.subprocess, 'run', reader):
+                    module.scan(Path(folder))
+                self.assertEqual(len(calls), ocr)
+
 
 if __name__ == '__main__':
     unittest.main()
