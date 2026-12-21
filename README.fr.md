@@ -21,7 +21,7 @@ Une commande renvoie 240 tâches en JSON. Votre agent devrait lire 240 blocs com
   },
 ~~~
 
-Avec LM Resizer, il lit ceci à la place (extrait, `…` marque les lignes coupées dans cette page) :
+Avec LM Resizer, il lit ceci à la place (extrait, `…` marque les lignes coupées dans cette page). Pour le rejouer, lancez la commande depuis un clone de ce dépôt :
 
 ~~~console
 $ lm-resizer tool-output --command 'curl -s https://api.example.test/jobs' --input fixtures/json-synthetic/json-jobs.txt
@@ -44,7 +44,7 @@ Ces tâches sont des données d’exemple qui conviennent bien à l’outil. Sur
 | Sortie | Jetons avant | Jetons après |
 |---|---:|---:|
 | [`cargo metadata`](fixtures/json-real/cargo-metadata.json) | 9 075 | 3 322 |
-| [Liste d’étiquettes de l’API GitHub](fixtures/json-real/github-tags.json) | 1 585 | 967 |
+| [Liste de tags de l’API GitHub](fixtures/json-real/github-tags.json) | 1 585 | 967 |
 | [`cargo test` avec un échec](bench/corpus/cargo_fail.txt) | 792 | 792 |
 
 Les résultats de tests restent entiers, c’est voulu. Les jetons sont comptés avec `o200k_base`, et nos tests rejouent chaque chiffre de cette page.
@@ -57,7 +57,7 @@ Il faut [Rust](https://rustup.rs) 1.91 ou plus récent et un compilateur C/C++.
 cargo install --locked --git https://github.com/phuetz/lm-resizer lm-resizer
 ~~~
 
-Il n’y a pas encore de téléchargement signé pour la version 0.2.10 ([état](docs/RELEASE.md#prepared-installation-text-after-publication)). Le guide détaille les [outils à installer d’abord sous Linux, macOS et Windows](docs/GUIDE.fr.md#install-from-source).
+Il n’y a pas encore de téléchargement signé pour la version 0.2.10 ([état, en anglais](docs/RELEASE.md#prepared-installation-text-after-publication)). Le guide détaille les [outils à installer d’abord sous Linux, macOS et Windows](docs/GUIDE.fr.md#install-from-source).
 
 ## Utiliser
 
@@ -80,13 +80,15 @@ lm-resizer init --client claude --project-dir .
 
 Les commandes simples comme `git log -20` passent alors automatiquement par LM Resizer. Les commandes combinées (tubes, redirections) et les lancements de tests ne sont pas touchés. Remplacez `claude` par `codex`, `gemini`, `copilot` ou `cursor` pour un autre agent.
 
+Si votre agent a déjà un fichier de réglages, `init` s’arrête sans y toucher. L’option `--force` remplace tout le fichier : sauvegardez-le d’abord.
+
 Pour le retirer :
 
 ~~~bash
 lm-resizer uninstall-hooks --client claude --project-dir .
 ~~~
 
-Si vous avez des règles d’autorisation sur certaines commandes, lisez [comment elles s’appliquent une fois la commande enveloppée](docs/CLAUDE_CODEX.md). LM Resizer peut aussi servir de serveur MCP : `lm-resizer install --client claude`.
+Si vous avez des règles d’autorisation sur certaines commandes, lisez [comment elles s’appliquent une fois la commande enveloppée (anglais)](docs/CLAUDE_CODEX.md). LM Resizer peut aussi servir de serveur MCP : `lm-resizer install --client claude`.
 
 ## Limites
 
@@ -96,6 +98,6 @@ Si vous avez des règles d’autorisation sur certaines commandes, lisez [commen
 
 ## En savoir plus
 
-[Guide complet](docs/GUIDE.fr.md) · [FAQ](docs/FAQ.fr.md) · [Limites connues](docs/KNOWN-MISSES.fr.md) · [Toutes les commandes](docs/CLI-REFERENCE.md) · [Windows](docs/WINDOWS.md) · [Sécurité](SECURITY.md) · [Journal des versions](CHANGELOG.md) · [Contribuer](CONTRIBUTING.md)
+[Guide complet](docs/GUIDE.fr.md) · [FAQ](docs/FAQ.fr.md) · [Limites connues](docs/KNOWN-MISSES.fr.md) · [Toutes les commandes](docs/CLI-REFERENCE.md) · [Windows](docs/WINDOWS.md) · [Sécurité (anglais)](SECURITY.md) · [Journal des versions (anglais)](CHANGELOG.md) · [Contribuer (anglais)](CONTRIBUTING.md)
 
 Licence Apache-2.0. [Crédits](THIRD-PARTY-NOTICES).

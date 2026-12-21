@@ -28,7 +28,7 @@ table{border-collapse:collapse;width:100%}td,th{text-align:left;padding:1.75mm 2
 .etapes{display:grid;grid-template-columns:repeat(3,1fr);gap:7mm;list-style:none;counter-reset:e}.etapes li{counter-increment:e;border-top:.7mm solid var(--encre);padding-top:2.4mm}.etapes li::before{content:counter(e);font-weight:760;font-size:15pt;line-height:1;display:block;margin-bottom:1.4mm;color:var(--accent)}
 ul.pts{list-style:none}ul.pts li+li{margin-top:1.7mm}
 .offre{margin-top:auto;background:var(--sombre);color:#fff;border-radius:2.4mm;padding:6.2mm 7mm;display:grid;grid-template-columns:1fr auto;gap:8mm;align-items:center}
-.offre h2{font-size:18pt}.offre p{color:var(--clair)}.offre a{color:#fff;font-weight:650;text-decoration:none}.offre .qr{width:25mm;text-align:center;font-size:7.4pt;line-height:1.25;color:var(--clair)}.offre .qr svg{display:block;width:25mm;height:25mm;background:#fff;border-radius:1mm;margin-bottom:1.4mm}
+.offre h2{font-size:18pt}.offre p{color:var(--clair)}.offre a{color:#fff;font-weight:650;text-decoration:none;white-space:nowrap}.offre .qr{width:25mm;text-align:center;font-size:7.4pt;line-height:1.25;color:var(--clair)}.offre .qr svg{display:block;width:25mm;height:25mm;background:#fff;border-radius:1mm;margin-bottom:1.4mm}
 .pied{margin-top:4mm;display:flex;justify-content:space-between;gap:8mm;font-size:8pt;color:var(--gris)}a{color:inherit}
 ${extra}`
 const qr = readFileSync(dir + '/qr.svg', 'utf8').replace(/<\?xml[^>]*>|<!DOCTYPE[^>]*>/g, '')

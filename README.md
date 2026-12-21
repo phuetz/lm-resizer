@@ -21,7 +21,7 @@ A command returns 240 jobs as JSON. Your agent would have to read 240 blocks lik
   },
 ~~~
 
-With LM Resizer, it reads this instead (excerpt, `…` marks the lines cut from this page):
+With LM Resizer, it reads this instead (excerpt, `…` marks the lines cut from this page). To replay it, run the command from a clone of this repository:
 
 ~~~console
 $ lm-resizer tool-output --command 'curl -s https://api.example.test/jobs' --input fixtures/json-synthetic/json-jobs.txt
@@ -79,6 +79,8 @@ lm-resizer init --client claude --project-dir .
 ~~~
 
 Simple commands such as `git log -20` then go through LM Resizer automatically. Combined commands (pipes, redirects) and test runs are left alone. Replace `claude` with `codex`, `gemini`, `copilot` or `cursor` for another agent.
+
+If your agent already has a settings file, `init` stops without changing it. The `--force` option replaces the whole file, so back it up first.
 
 To remove it:
 

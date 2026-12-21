@@ -102,13 +102,13 @@ CCR means Compress-Cache-Retrieve: a separate content store addressed by keys, w
 
 ## Integrations and limits
 
-Start with the CLI. MCP exposes tools to a compatible client; `install-hooks` writes agent guidance; `init-native-hooks` installs optional automatic hooks. See [agent integrations (FR)](CLAUDE_CODEX.md) and [security](../SECURITY.md), including permission rules for wrapped commands. These integrations write configuration only when requested.
+Start with the CLI. MCP exposes tools to a compatible client; `install-hooks` writes agent guidance; `init-native-hooks` installs optional automatic hooks. See [agent integrations](CLAUDE_CODEX.md) and [security](../SECURITY.md), including permission rules for wrapped commands. These integrations write configuration only when requested.
 
-`install --client all --scope project` configures project clients and leaves global Codex configuration untouched. Gemini CLI uses `init --client gemini --project-dir .`. Hooks can rewrite commands: a permission rule for an original command must also cover its `lm-resizer exec -- …` form. Lines containing pipes, redirects or `&&` remain raw; see [hook permissions and limits (FR)](CLAUDE_CODEX.md). The [release guide](RELEASE.md) and [additional hooks (FR)](AGENT_HOOKS.md) cover these uses.
+`install --client all --scope project` configures project clients and leaves global Codex configuration untouched. Gemini CLI uses `init --client gemini --project-dir .`. Hooks can rewrite commands: a permission rule for an original command must also cover its `lm-resizer exec -- …` form. Lines containing pipes, redirects or `&&` remain raw; see [hook permissions and limits](CLAUDE_CODEX.md). The [release guide](RELEASE.md) and [additional hooks (FR)](AGENT_HOOKS.md) cover these uses.
 
 Recognized test runners return their complete body on success and failure. Explicit `err`, `test` and `summary` views can omit lines; inspect the archive when complete evidence matters. Diagnostic recognition is heuristic and cannot recognize every possible failure message. Short or irregular output may not shrink. `bytes_saved` and `tokens_saved` are signed, so growth is visible.
 
-Counts over **2 MiB**, or an unbroken sequence longer than **64 KiB**, may use a declared estimate instead of BPE counting. The reference tokenizer does not measure another provider's tokenizer or billing. HTTP proxy transformations, optional model downloads and configurable filters require separate review for your use case. [Known limits](KNOWN-MISSES.md) · [metric definitions](TOKEN-STATISTICS.md).
+Counts over **2 MiB**, or an unbroken sequence longer than **64 KiB**, may use a declared estimate instead of BPE counting. The reference tokenizer does not measure another provider's tokenizer or billing. HTTP proxy transformations, optional model downloads and configurable filters require separate review for your use case. [Known limits](KNOWN-MISSES.md) · [metric definitions (FR)](TOKEN-STATISTICS.md).
 
 Historical benchmark results remain in the repository as dated evidence. Some original corpora are excluded from the public tree; they are not a current reproducible performance claim.
 
@@ -200,7 +200,7 @@ lm-resizer uninstall-hooks --client all --project-dir .
 lm-resizer uninstall --client all --scope all --project-dir .
 ~~~
 
-   `--scope all` covers the project and the global configurations (`project` or `global` alone also work). This removes only the `lm-resizer` entry from the project `.mcp.json`, Claude's user `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`), and `.cursor/mcp.json` (key `mcpServers`), from `.vscode/mcp.json` (key `servers`) and the `[mcp_servers.lm_resizer]` table of `~/.codex/config.toml` (Codex uses the global scope); other servers stay, and JSON files and `~/.codex/config.toml` remain even when empty because their origin is unknown. Codex global configuration is untouched by `--scope project`.
+   `--scope all` covers the project and the global configurations (`project` or `global` alone also work). This removes only the `lm-resizer` entry from the project `.mcp.json`, Claude's user `~/.claude.json` (or `$CLAUDE_CONFIG_DIR/.claude.json`), and `.cursor/mcp.json` (key `mcpServers`), from `.vscode/mcp.json` (key `servers`) and the `[mcp_servers.lm_resizer]` table of `~/.codex/config.toml` (Codex uses the global scope); other servers stay. A project `.mcp.json` that `lm-resizer` created is removed if it is empty and unchanged; the other JSON files and `~/.codex/config.toml` remain even when empty because their origin is unknown. Codex global configuration is untouched by `--scope project`.
 
 3. Recorded data. Run `lm-resizer config` to find `state_directory`. An explicit `LM_RESIZER_STATE_DIR` takes precedence, followed by `%LOCALAPPDATA%\lm-resizer` on Windows, `$XDG_STATE_HOME/lm-resizer` when `XDG_STATE_HOME` is absolute, and `~/.local/state/lm-resizer`. Empty variables count as unset. Earlier releases used `~/lm-resizer`. That location remains in use when it contains recognized state outside a Git checkout or source tree.
 

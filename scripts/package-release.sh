@@ -72,6 +72,8 @@ mkdir -p "$stage/docs" "$stage/scripts"
 for f in GUIDE.md GUIDE.fr.md FAQ.md FAQ.fr.md KNOWN-MISSES.md KNOWN-MISSES.fr.md CLAUDE_CODEX.md CLI-REFERENCE.md AGENT_HOOKS.md WINDOWS.md TOKEN-STATISTICS.md PROXY-MCP.md; do
   cp "$root/docs/$f" "$stage/docs/"
 done
+mkdir -p "$stage/docs/plaquette"
+cp "$root"/docs/plaquette/*.pdf "$stage/docs/plaquette/"
 cp -R "$root/skills" "$stage/"
 cp "$root/scripts/install-grok-skill.sh" "$stage/scripts/"
 cp "$root/dist/release-evidence.json" "$stage/"

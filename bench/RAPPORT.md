@@ -31,4 +31,4 @@ et le statut d'un producteur déjà capturé ; elle ne l'exécute pas.
 Ces résultats ne mesurent ni une latence universelle, ni la qualité d'une tâche
 d'agent, ni sa facture fournisseur. Les anciens résultats RTK/Headroom ne sont
 pas réutilisés pour comparer cette candidate. Pour les limites et les commandes
-exactes de chaque capture, voir [le README](../README.md#see-it-work).
+exactes de chaque capture, voir [le guide](../docs/GUIDE.md#see-it-work).

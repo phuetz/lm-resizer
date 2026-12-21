@@ -1,7 +1,7 @@
 # LM Resizer 0.2.9 — source tag
 
 The public tag `v0.2.9` points to `8a039a75fbb739933ca421afde0da4cfe564726d`.
-No signed binary archives are available for this tag. [Build from source](../README.md#install-from-source)
+No signed binary archives are available for this tag. [Build from source](GUIDE.md#install-from-source)
 to use it. The tag and a later checkout can report the same version. Record the
 commit when reproducing a result.
 

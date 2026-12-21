@@ -13,18 +13,31 @@ else:
         ["git", "-C", base, "ls-tree", "--name-only", rev, "--", social]))
 if has_social:
     files.append(social)
+# Le texte détaillé des README est dans docs/GUIDE*.md depuis la 0.2.10. Une révision plus ancienne n'a pas ces fichiers.
+guides = {"README.md": "docs/GUIDE.md", "README.fr.md": "docs/GUIDE.fr.md"}
+if rev == "WORKTREE":
+    has_guides = all(os.path.isfile(os.path.join(base, g)) for g in guides.values())
+else:
+    has_guides = len(subprocess.check_output(
+        ["git", "-C", base, "ls-tree", "--name-only", rev, "--", *guides.values()], text=True).split()) == 2
+if has_guides:
+    files.extend(guides.values())
+else:
+    guides = {readme: readme for readme in guides}
 texts = {f:get(f) for f in files}
 errs=[]
 # La désinstallation et les intégrations françaises doivent décrire la réalité.
-fr = texts["README.fr.md"]
+fr_file = guides["README.fr.md"]
+fr = texts[fr_file]
 for phrase in ["un fichier devenu vide est supprimé", "Codex est global même avec `project`", "Les crochets d'agent (`lm-resizer init-native-hooks`, `lm-resizer install-hooks`) réécrivent"]:
-    if phrase in fr: errs.append("README.fr.md: affirmation périmée : " + phrase)
-for f in ["README.fr.md", "docs/FAQ.fr.md"]:
+    for f in dict.fromkeys(["README.fr.md", fr_file]):
+        if phrase in texts[f]: errs.append(f + ": affirmation périmée : " + phrase)
+for f in [fr_file, "docs/FAQ.fr.md"]:
     text = texts[f]
     first = re.search(r"\bCCR\b", text)
     if not first or not re.match(r"CCR (?:\(Compress-Cache-Retrieve\)|signifie Compress-Cache-Retrieve\b)", text[first.start():]):
         errs.append(f + ": CCR non défini dès sa première mention")
-if "contenu préexistant" not in fr: errs.append("README.fr.md: restauration du contenu préexistant absente")
+if "contenu préexistant" not in fr: errs.append(fr_file + ": restauration du contenu préexistant absente")
 # 1. SECURITY.md ne dit plus que l'echec garde la vue reduite, et dit le brut succes+echec
 s=texts["SECURITY.md"]
 if "A failing run keeps the reduced view" in s: errs.append("SECURITY.md: ancienne phrase 'failing run keeps the reduced view'")
@@ -48,7 +61,7 @@ if "exec -- cargo test" in so or "exec --stream -- cargo test" in so: errs.appen
 # Les lanceurs de tests gardent la sortie brute, succès comme échec.
 if "test-runner filters" in texts["packages/wasm/README.md"]:
     errs.append("packages/wasm/README.md: anciens filtres des lanceurs de tests")
-for f in ["README.md", "README.fr.md"]:
+for f in guides.values():
     if "`--json --stream`" not in texts[f] or not all(k in texts[f] for k in ("stderr", "stdout")):
         errs.append(f + ": contrat des deux flux absent")
 # Ne pas confondre l'explication explicite de non-réécriture avec un exemple
