@@ -21,7 +21,8 @@ cp "$source_dir/$archive" "$source_dir/$archive.sha256" "$tmp/bad/"
 openssl genrsa -out "$tmp/release.key" 3072 2>/dev/null
 openssl rsa -in "$tmp/release.key" -pubout -out "$tmp/release.pub" 2>/dev/null
 openssl genrsa -out "$tmp/other.key" 3072 2>/dev/null
-cp "$root/install.sh" "$root/install.ps1" "$tmp/"
+cat "$root/install.sh" > "$tmp/install.sh"
+cat "$root/install.ps1" > "$tmp/install.ps1"
 sh "$root/scripts/set-release-key.sh" "$tmp/release.pub" "$tmp/install.sh" "$tmp/install.ps1" >/dev/null
 sign_archive() {
   openssl dgst -sha256 -sign "${2:-$tmp/release.key}" -out "$1/$archive.sig" "$1/$archive"

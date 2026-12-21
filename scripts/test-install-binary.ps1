@@ -36,14 +36,13 @@ $release = Join-Path $tmp "release"
 $bad = Join-Path $tmp "bad"
 $wrongName = Join-Path $tmp "wrong-name"
 $wrongVersion = Join-Path $tmp "wrong-version"
-$installDir = Join-Path $tmp "bin"
+$installDir = Join-Path $tmp "bin de test"
 New-Item -ItemType Directory -Path $release, $bad, $wrongName, $wrongVersion | Out-Null
 $savedVersion = $env:LM_RESIZER_VERSION
 $savedBase = $env:LM_RESIZER_RELEASE_BASE_URL
 $savedDest = $env:LM_RESIZER_INSTALL_DIR
 $savedSkip = $env:LM_RESIZER_SKIP_PATH_UPDATE
 $savedProcessPath = $env:PATH
-$savedUserPath = [Environment]::GetEnvironmentVariable("Path", "User")
 try {
   foreach ($name in @($archive, "$archive.sha256")) {
     Copy-Item -LiteralPath (Join-Path $sourceDir $name) -Destination $release
@@ -78,13 +77,38 @@ try {
   $otherKey = New-Object Security.Cryptography.RSACryptoServiceProvider -ArgumentList 3072
   $installer = Join-Path $tmp "install.ps1"
   $shipped = Get-Content -LiteralPath (Join-Path $root "install.ps1") -Raw
-  $keyed = $shipped -replace "(?m)^\`$releaseKey = '[A-Za-z0-9+/=]*'", ('$$releaseKey = ''' + (Get-SubjectPublicKeyInfo $signingKey) + "'")
+  $keyed = $shipped -replace "(?m)^\`$releaseSpkiDer = '[A-Za-z0-9+/=]*'", ('$$releaseSpkiDer = ''' + (Get-SubjectPublicKeyInfo $signingKey) + "'")
   if ($keyed -eq $shipped) { throw "install.ps1 has no release key line" }
   [IO.File]::WriteAllText($installer, $keyed)
   Set-ReleaseSignature $release $signingKey
   Copy-Item -LiteralPath (Join-Path $release "$archive.sig") -Destination $bad
   $env:LM_RESIZER_VERSION = $version
   $env:LM_RESIZER_RELEASE_BASE_URL = $release
+
+  # Exercise the installer's environment handling, stopping before any staging.
+  & {
+    function New-Item { throw 'Reached staging' }
+    $env:LM_RESIZER_INSTALL_DIR = 'Env:\LM_RESIZER_TEST_DESTINATION'
+    $caught = $null
+    try { & $installer } catch { $caught = $_.Exception.Message }
+    if ($caught -notlike '*must be a filesystem path*') { throw "Unexpected destination check: $caught" }
+    Write-Host 'PASS non-filesystem destination refused before staging'
+
+    $env:LM_RESIZER_INSTALL_DIR = Join-Path $tmp 'two;parts'
+    foreach ($skip in '1', '0') {
+      $env:LM_RESIZER_SKIP_PATH_UPDATE = $skip
+      $caught = $null
+      try { & $installer } catch { $caught = $_.Exception.Message }
+      if ($skip -eq '1' -and $caught -ne 'Reached staging') {
+        throw "Expected a literal directory when skipping PATH updates, got '$caught'"
+      }
+      if ($skip -eq '0' -and $caught -notlike '*semicolon*') {
+        throw "Expected refusal before splitting the destination across PATH entries, got '$caught'"
+      }
+    }
+    Write-Host 'PASS semicolon in destination allowed only when PATH update is skipped'
+  }
+
   $env:LM_RESIZER_INSTALL_DIR = $installDir
   $env:LM_RESIZER_SKIP_PATH_UPDATE = "1"
   Get-Content -LiteralPath $installer -Raw | Invoke-Expression
@@ -105,22 +129,26 @@ try {
   & {
     function Get-FileHash { throw "Get-FileHash must not be required by the installer" }
     $savedModules = $env:PSModulePath
+    Push-Location -LiteralPath $tmp
     try {
       $env:PSModulePath = Join-Path $tmp "no modules"
+      $env:LM_RESIZER_INSTALL_DIR = ".\relative bin"
       Get-Content -LiteralPath $installer -Raw | Invoke-Expression
+      $relativeBinary = Join-Path $tmp 'relative bin\lm-resizer.exe'
+      if (-not [IO.File]::Exists($relativeBinary)) { throw 'Binary missing from the relative PowerShell destination' }
     } finally {
+      Pop-Location
+      $env:LM_RESIZER_INSTALL_DIR = $installDir
       $env:PSModulePath = $savedModules
     }
   }
 
 
-  # Exercise the normal one-command PATH update, then restore it in finally.
-  $env:LM_RESIZER_SKIP_PATH_UPDATE = "0"
-  Get-Content -LiteralPath $installer -Raw | Invoke-Expression
-  $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
-  if (@($userPath -split ';') -notcontains $installDir) { throw "User PATH was not updated" }
-  if (@($env:PATH -split ';') -notcontains $installDir) { throw "Process PATH was not updated" }
-  $env:LM_RESIZER_SKIP_PATH_UPDATE = "1"
+  # USERPROFILE alone does not isolate HKCU. Exercise the signed installer in
+  # a child whose current-user registry and desktop belong to this test.
+  $profileTest = Join-Path $root "tests/fixtures/windows_install_path.ps1"
+  & powershell.exe -NoProfile -NonInteractive -Mta -File $profileTest -InstallerPath $installer -Sandbox $tmp -RunInstaller
+  if ($LASTEXITCODE -ne 0) { throw "Isolated installer PATH test failed ($LASTEXITCODE)" }
 
   $repacked = Join-Path $tmp "repacked"
   Expand-Archive -LiteralPath (Join-Path $bad $archive) -DestinationPath $repacked
@@ -188,6 +216,5 @@ try {
   $env:LM_RESIZER_INSTALL_DIR = $savedDest
   $env:LM_RESIZER_SKIP_PATH_UPDATE = $savedSkip
   $env:PATH = $savedProcessPath
-  [Environment]::SetEnvironmentVariable("Path", $savedUserPath, "User")
   Remove-LmResizerTemporaryPath -LiteralPath $tmp
 }

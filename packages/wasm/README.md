@@ -1,16 +1,14 @@
 # @phuetz/lm-resizer
 
-**Query-aware compression of JSON tool output for LLM agents, as a WebAssembly module.**
+**Compress JSON tool output locally in a browser or Node.js (≥ 18).**
 
-Coding agents (Claude Code, Codex, MCP servers, your own loops) spend most of their context window on
-noisy tool output: huge JSON arrays, repeated schemas, logs. `lm-resizer` shrinks that text before it
-reaches the model while keeping what matters, such as errors, file paths and the fields your query asks
-for. This package is the WebAssembly build of the Rust core, usable from Node.js (≥ 18) or a browser.
+This WebAssembly build of the Rust core reduces repeated structure in large JSON
+arrays. A query can give priority to selected fields.
 
-The full toolbox (CLI wrapper around any command, HTTP proxy, MCP server, Claude Code / Codex hooks,
-test-runner filters) lives in the Rust binary: see the
-[lm-resizer repository](https://github.com/phuetz/lm-resizer#readme) and its
-[releases](https://github.com/phuetz/lm-resizer/releases).
+The [native CLI](https://github.com/phuetz/lm-resizer#readme) also runs commands,
+archives their output and provides an HTTP proxy, MCP server and hooks. Recognized
+test runners retain their raw output on success and failure. See the
+[release archive](https://github.com/phuetz/lm-resizer/releases) for available builds.
 
 ## Install
 

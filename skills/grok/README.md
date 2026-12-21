@@ -7,4 +7,7 @@ https://github.com/phuetz/lm-resizer
 ./scripts/install-grok-skill.sh --target codex
 ```
 
-Idempotent; skips the whole copy if any dest file differs (missing-file repair is then skipped too). `--force` backups dest. Grok discovery: `grok inspect --json`. No `grok` MCP client. Claude/Buddy not installed by this script.
+If a destination file differs, the installer skips the entire copy, including
+repairs for missing files. Use `--force` to back up the destination before
+copying. Run `grok inspect --json` to check discovery. The installer only copies
+the requested skill. It does not configure an MCP client.

@@ -17,13 +17,12 @@ fn isolated_command(state: &Path) -> Command {
 }
 
 fn sandbox() -> tempfile::TempDir {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join(".omx/windows-fix/tests");
-    std::fs::create_dir_all(&root).unwrap();
-    tempfile::tempdir_in(root).unwrap()
+    tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap()
 }
 
 fn wait_for_file(path: &Path, child: &mut Child) {
-    let deadline = Instant::now() + Duration::from_secs(10);
+    let timeout = if cfg!(windows) { 30 } else { 10 };
+    let deadline = Instant::now() + Duration::from_secs(timeout);
     while Instant::now() < deadline {
         if path.exists() {
             return;
@@ -180,9 +179,7 @@ mod windows {
     fn ctrl_c_driver() -> &'static Path {
         static DRIVER: OnceLock<std::path::PathBuf> = OnceLock::new();
         DRIVER.get_or_init(|| {
-            let root =
-                Path::new(env!("CARGO_MANIFEST_DIR")).join(".omx/windows-fix/interruption-driver");
-            std::fs::create_dir_all(&root).unwrap();
+            let root = sandbox().keep();
             let executable = root.join("interruption-driver.exe");
             let compiled = Command::new("rustc")
                 .args([

@@ -1,9 +1,7 @@
 use std::process::Command;
 
 fn check_failed_write(input: &str, expect_warning: Option<bool>) {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".flotte/qa");
-    std::fs::create_dir_all(&root).unwrap();
-    let dir = tempfile::tempdir_in(root).unwrap();
+    let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("ccr.sqlite");
     let conn = rusqlite::Connection::open(&db).unwrap();
     conn.execute_batch("CREATE TABLE ccr_entries (hash TEXT PRIMARY KEY, original BLOB NOT NULL, created_at INTEGER NOT NULL, ttl_seconds INTEGER NOT NULL); CREATE TRIGGER reject_insert BEFORE INSERT ON ccr_entries BEGIN SELECT RAISE(FAIL, 'synthetic failure'); END;").unwrap();
@@ -79,9 +77,7 @@ fn unchanged_input_does_not_warn_when_no_store_write_was_needed() {
 
 #[test]
 fn refuse_failed_write_even_if_same_payload_already_exists() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".flotte/qa");
-    std::fs::create_dir_all(&root).unwrap();
-    let dir = tempfile::tempdir_in(root).unwrap();
+    let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("ccr.sqlite");
     let input = serde_json::json!({"rows": (0..100).map(|i| serde_json::json!({"id": i, "message": "repeated words"})).collect::<Vec<_>>()}).to_string();
     let key = lm_resizer_core::ccr::compute_key(input.as_bytes());
@@ -122,9 +118,7 @@ fn refuse_failed_write_even_if_same_payload_already_exists() {
 
 #[test]
 fn tool_output_keeps_raw_when_raw_archive_fails() {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".flotte/qa");
-    std::fs::create_dir_all(&root).unwrap();
-    let dir = tempfile::tempdir_in(root).unwrap();
+    let dir = tempfile::tempdir().unwrap();
     let db = dir.path().join("ccr.sqlite");
     let conn = rusqlite::Connection::open(&db).unwrap();
     conn.execute_batch("CREATE TABLE ccr_entries (hash TEXT PRIMARY KEY, original BLOB NOT NULL, created_at INTEGER NOT NULL, ttl_seconds INTEGER NOT NULL); CREATE TRIGGER reject_insert BEFORE INSERT ON ccr_entries BEGIN SELECT RAISE(FAIL, 'synthetic failure'); END;").unwrap();

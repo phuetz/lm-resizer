@@ -7,7 +7,7 @@ import sys
 import time
 
 root = Path.cwd()
-proof = root/'.flotte/preuves'
+proof = root/'target/preuves'
 phase = sys.argv[1]
 checks = {
     'red': [('archive-name', ['node','bench/public-checks/test-comparison-name.cjs']), ('archive-path', ['node','scripts/test-binary-path-scan.cjs'])],
@@ -24,9 +24,9 @@ checks = {
         ('archive-path',['node','scripts/test-binary-path-scan.cjs']),
         ('python',['python','-m','unittest','discover','-s','bench/public-checks','-p','test*.py','-v']),
         ('captures',['python','bench/public-checks/check_public_captures.py']),
-        ('surface',['python','bench/public-checks/check_native_surface.py','.flotte/qa/bin/lm-resizer.exe']),
-        ('windows-contract',['python','bench/public-checks/check_windows_contract.py','--binary','.flotte/qa/bin/lm-resizer.exe','--output','.flotte/preuves/windows-contract.final.json']),
-        ('demo',['python','scripts/demo.py','.flotte/qa/bin/lm-resizer.exe']),
+        ('surface',['python','bench/public-checks/check_native_surface.py','target/qa/bin/lm-resizer.exe']),
+        ('windows-contract',['python','bench/public-checks/check_windows_contract.py','--binary','target/qa/bin/lm-resizer.exe','--output','target/preuves/windows-contract.final.json']),
+        ('demo',['python','scripts/demo.py','target/qa/bin/lm-resizer.exe']),
     ]
 }[phase]
 results = []

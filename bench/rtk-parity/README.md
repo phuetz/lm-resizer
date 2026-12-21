@@ -29,7 +29,8 @@ Pour utiliser une archive source RTK téléchargée au préalable, définir
 `LM_RESIZER_RTK_SOURCE_ARCHIVE` avec son chemin avant de lancer
 `scripts/check-release.sh`. Le contrôle vérifie sa copie temporaire contre
 `source_archive_sha256` de `reference.json` avant de mettre à jour
-`target/rtk-parity/source.tar.gz`. Un chemin illisible ou une empreinte
+`rtk-parity/source.tar.gz` sous `CARGO_TARGET_DIR` (par défaut `target/`).
+Un chemin illisible ou une empreinte
 différente arrête le contrôle, même si une archive est déjà en cache.
 Sans cette variable, le contrôle vérifie le cache et ne télécharge l’archive
 officielle que si le cache est absent.

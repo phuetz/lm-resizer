@@ -20,6 +20,8 @@ from pathlib import Path
 import re
 import tarfile
 
+from ensure_oracle_source import ARCHIVE
+
 ROOT = Path(__file__).resolve().parents[2]
 WINDOW = 32
 LIMIT = 56
@@ -210,7 +212,7 @@ def policy_matches(local, upstream):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--archive', type=Path, default=ROOT/'target/rtk-parity/source.tar.gz')
+    parser.add_argument('--archive', type=Path, default=ARCHIVE)
     parser.add_argument('--source-root', type=Path, default=ROOT/'src')
     parser.add_argument('--output', type=Path)
     args = parser.parse_args()

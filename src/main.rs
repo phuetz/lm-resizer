@@ -148,7 +148,7 @@ const NATIVE_TOOLS: &[&str] = &[
 
 #[derive(Parser)]
 #[command(name = "lm-resizer")]
-#[command(about = "Rust-native context compression for LLM agents")]
+#[command(about = "Shorten command output and recover the original bytes with tee read")]
 #[command(version)]
 #[cfg_attr(
     windows,
@@ -501,8 +501,8 @@ enum Commands {
         /// created only when the re-encode is strictly smaller; otherwise the
         /// command succeeds and writes nothing (no `saved` line). The inspection
         /// line is still printed: format, byte size, dimensions and a
-        /// recommendation such as `small image: safe to keep inline when the
-        /// model needs visual detail`. The output extension must match the
+        /// recommendation such as `small image: keep inline to preserve detail`.
+        /// The output extension must match the
         /// input format (`input and output formats must match`; PNG to .jpg is
         /// refused). Never overwrites (`output already exists`).
         #[arg(long)]
@@ -1687,7 +1687,9 @@ async fn run(cli: Cli) -> Result<()> {
         }
         Commands::Read { input, head_lines } => {
             let raw = std::fs::read(&input)?;
-            let (text, non_utf8) = decode_captured_bytes(&raw);
+            let (text, non_utf8) = utf16_text(&raw, false)
+                .map(|text| (text, false))
+                .unwrap_or_else(|| decode_captured_bytes(&raw));
             let mut view = if let Some(n) = head_lines {
                 text.split_inclusive('\n').take(n).collect::<String>()
             } else {
@@ -2730,7 +2732,17 @@ fn open_private_append(path: &Path) -> std::io::Result<std::fs::File> {
         refuse_unless_private(&file, path, LooseMode::Tighten)?;
         Ok(file)
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options
+            .custom_flags(WINDOWS_OPEN_REPARSE_POINT)
+            .share_mode(WINDOWS_SHARE_READ_WRITE);
+        let file = options.open(path)?;
+        refuse_unless_single_windows_file(&file, path)?;
+        Ok(file)
+    }
+    #[cfg(all(not(unix), not(windows)))]
     {
         options.open(path)
     }
@@ -2743,11 +2755,19 @@ fn append_private_jsonl(path: &Path, record: &impl serde::Serialize) -> Result<(
     // Windows refuses an exclusive lock on an append-only handle. Request
     // read access here, while keeping the usual opener for other state files.
     #[cfg(windows)]
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .read(true)
-        .append(true)
-        .open(path)?;
+    let mut file = {
+        use std::os::windows::fs::OpenOptionsExt;
+        let mut options = std::fs::OpenOptions::new();
+        options
+            .create(true)
+            .read(true)
+            .append(true)
+            .custom_flags(WINDOWS_OPEN_REPARSE_POINT)
+            .share_mode(WINDOWS_SHARE_READ_WRITE);
+        options.open(path)?
+    };
+    #[cfg(windows)]
+    refuse_unless_single_windows_file(&file, path)?;
     #[cfg(not(windows))]
     let mut file = open_private_append(path)?;
     // Keep the lock across write_all retries; closing the file releases it.
@@ -2762,7 +2782,21 @@ fn append_private_jsonl(path: &Path, record: &impl serde::Serialize) -> Result<(
 fn write_private_state(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     #[cfg(unix)]
     let mut file = open_private_append(path)?;
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    let mut file = {
+        use std::os::windows::fs::OpenOptionsExt;
+        let mut options = std::fs::OpenOptions::new();
+        options
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .custom_flags(WINDOWS_OPEN_REPARSE_POINT)
+            .share_mode(WINDOWS_SHARE_READ_WRITE);
+        options.open(path)?
+    };
+    #[cfg(windows)]
+    refuse_unless_single_windows_file(&file, path)?;
+    #[cfg(all(not(unix), not(windows)))]
     let mut file = std::fs::OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -2773,12 +2807,108 @@ fn write_private_state(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 }
 
 /// Refus d'un fichier d'état : erreur `PermissionDenied` sans code système, qui nomme le fichier.
-#[cfg(unix)]
 fn refused_state_file(path: &Path, why: &str) -> std::io::Error {
     std::io::Error::new(
         std::io::ErrorKind::PermissionDenied,
         format!("{} {why}", path.display()),
     )
+}
+
+#[cfg(windows)]
+const WINDOWS_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+#[cfg(windows)]
+const WINDOWS_FILE_ATTRIBUTE_DIRECTORY: u32 = 0x0000_0010;
+#[cfg(windows)]
+const WINDOWS_FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x0000_0400;
+#[cfg(windows)]
+const WINDOWS_SHARE_READ_WRITE: u32 = 0x0000_0001 | 0x0000_0002;
+
+#[cfg(windows)]
+#[repr(C)]
+struct WindowsFileStandardInformation {
+    allocation_size: i64,
+    end_of_file: i64,
+    number_of_links: u32,
+    delete_pending: u8,
+    directory: u8,
+}
+
+#[cfg(windows)]
+#[repr(C)]
+struct WindowsFileIdInformation {
+    volume_serial_number: u64,
+    file_id: [u8; 16],
+}
+
+#[cfg(windows)]
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetFileInformationByHandleEx(
+        file: std::os::windows::io::RawHandle,
+        information_class: i32,
+        information: *mut std::ffi::c_void,
+        information_size: u32,
+    ) -> i32;
+}
+
+/// Contrôle Windows sur le handle déjà ouvert : ni dossier ni point de réanalyse, et un seul nom
+/// de fichier. Le volume et l'identifiant sont lus depuis ce même handle pour reconnaître l'objet sans
+/// refaire une inspection vulnérable du chemin.
+#[cfg(windows)]
+fn refuse_unless_single_windows_file(
+    file: &std::fs::File,
+    path: &Path,
+) -> std::io::Result<(u64, [u8; 16])> {
+    use std::os::windows::fs::MetadataExt;
+    use std::os::windows::io::AsRawHandle;
+
+    const FILE_STANDARD_INFO: i32 = 1;
+    const FILE_ID_INFO: i32 = 18;
+    let mut standard = std::mem::MaybeUninit::<WindowsFileStandardInformation>::uninit();
+    // SAFETY: `file` owns a valid handle and `standard` has the documented FILE_STANDARD_INFO
+    // layout and size. A successful call initializes every field.
+    if unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FILE_STANDARD_INFO,
+            standard.as_mut_ptr().cast(),
+            std::mem::size_of::<WindowsFileStandardInformation>() as u32,
+        )
+    } == 0
+    {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: GetFileInformationByHandleEx succeeded above.
+    let standard = unsafe { standard.assume_init() };
+    let attributes = file.metadata()?.file_attributes();
+    if attributes & (WINDOWS_FILE_ATTRIBUTE_DIRECTORY | WINDOWS_FILE_ATTRIBUTE_REPARSE_POINT) != 0
+        || standard.directory != 0
+    {
+        return Err(refused_state_file(
+            path,
+            "n'est pas un fichier ordinaire Windows",
+        ));
+    }
+    let links = standard.number_of_links;
+    if links != 1 {
+        return Err(refused_state_file(path, &format!("a {links} liens durs")));
+    }
+    let mut identity = std::mem::MaybeUninit::<WindowsFileIdInformation>::uninit();
+    // SAFETY: same handle contract; `identity` matches FILE_ID_INFO.
+    if unsafe {
+        GetFileInformationByHandleEx(
+            file.as_raw_handle(),
+            FILE_ID_INFO,
+            identity.as_mut_ptr().cast(),
+            std::mem::size_of::<WindowsFileIdInformation>() as u32,
+        )
+    } == 0
+    {
+        return Err(std::io::Error::last_os_error());
+    }
+    // SAFETY: GetFileInformationByHandleEx succeeded above.
+    let identity = unsafe { identity.assume_init() };
+    Ok((identity.volume_serial_number, identity.file_id))
 }
 
 /// Erreur d'ouverture sans suivre de lien : lien symbolique (`ELOOP`), FIFO sans lecteur
@@ -2874,7 +3004,7 @@ fn secure_existing_state_file(path: &Path) -> std::io::Result<()> {
 }
 
 /// Écrit `bytes` dans `path` (hors Unix ; sous Unix, voir [`write_private_archive`]).
-#[cfg(not(unix))]
+#[cfg(all(not(unix), not(windows)))]
 fn write_private_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::OpenOptions::new()
         .create(true)
@@ -2895,6 +3025,20 @@ fn default_store_path() -> Result<PathBuf> {
 /// vide, fréquente dans un script ou une CI, valait avant `PathBuf::from("")`, c'est-à-dire le
 /// dossier courant : l'état se dispersait dans chaque dossier de travail (essai du 23/11/2026, G7).
 fn env_path(name: &str) -> Option<PathBuf> {
+    // Les appels directs du harnais unitaire écrivent aussi les historiques et
+    // les archives. Ne pas modifier l'environnement partagé entre tests. Les
+    // tests d'intégration lancent la vraie CLI avec leur propre environnement.
+    #[cfg(test)]
+    match name {
+        "LM_RESIZER_STATE_DIR" => {
+            thread_local! {
+                static STATE: tempfile::TempDir = tempfile::tempdir().expect("unit test state");
+            }
+            return Some(STATE.with(|dir| dir.path().to_path_buf()));
+        }
+        "LM_RESIZER_STORE" => return None,
+        _ => {}
+    }
     std::env::var_os(name)
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
@@ -2974,10 +3118,18 @@ fn is_legacy_state_dir(dir: &Path) -> bool {
 
 fn open_store(path: Option<PathBuf>) -> Result<Box<dyn CcrStore>> {
     let path = path.unwrap_or(default_store_path()?);
+    #[cfg(windows)]
+    let checked = check_private_store(&path)
+        .with_context(|| format!("failed to prepare CCR store at {}", path.display()))?;
+    #[cfg(not(windows))]
     check_private_store(&path)
         .with_context(|| format!("failed to prepare CCR store at {}", path.display()))?;
     let cfg = CcrBackendConfig::sqlite_default(path.clone());
-    from_config(&cfg).with_context(|| format!("failed to open CCR store at {}", path.display()))
+    let store = from_config(&cfg)
+        .with_context(|| format!("failed to open CCR store at {}", path.display()))?;
+    #[cfg(windows)]
+    ensure_same_state_file(&checked, &path)?;
+    Ok(store)
 }
 
 /// Contrôles d'une base SQLite d'état avant que SQLite ne l'ouvre par son chemin (base CCR et
@@ -3016,7 +3168,22 @@ fn ensure_same_state_file(checked: &std::fs::File, path: &Path) -> std::io::Resu
         }
     }
     #[cfg(not(unix))]
-    let _ = (checked, path);
+    {
+        #[cfg(windows)]
+        {
+            let before = refuse_unless_single_windows_file(checked, path)?;
+            let now = open_private_append(path)?;
+            let after = refuse_unless_single_windows_file(&now, path)?;
+            if before != after {
+                return Err(refused_state_file(
+                    path,
+                    "a été remplacé pendant son ouverture",
+                ));
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = (checked, path);
+    }
     Ok(())
 }
 
@@ -3490,7 +3657,11 @@ fn run_inspected_command(
 ) -> Result<ExecReport> {
     let started = Instant::now();
     let captured = command_capture::run(command)?;
-    let (raw, non_utf8) = decode_captured_bytes(&captured.raw);
+    let unicode = utf16_view(command, &captured);
+    let decoded = unicode.is_some();
+    let (raw, non_utf8) = unicode
+        .map(|text| (text, false))
+        .unwrap_or_else(|| decode_captured_bytes(&captured.raw));
     let mut omitted_lines = 0;
     let has_launch_error = captured.launch_error.is_some();
     let (filter, mut output) = if let Some(error) = captured.launch_error {
@@ -3568,8 +3739,7 @@ fn run_inspected_command(
     let mut restored_without_archive = false;
     let mut restored_for_omissions = false;
     if let Some(hint) = &tee_hint {
-        if let Some(preview) = mode
-            .is_none()
+        if let Some(preview) = (mode.is_none() && !decoded)
             .then(|| bounded_binary_capture_view(&captured.raw, hint, &filter, captured.code))
             .flatten()
         {
@@ -3645,6 +3815,8 @@ fn run_exec_command(
     }
     let started = Instant::now();
     let captured = command_capture::run_separated(command, stream, json)?;
+    let unicode = utf16_view(command, &captured);
+    let decoded = unicode.is_some();
     let exit_code = captured.code;
     let raw_bytes = captured.raw;
     let view_bytes = captured
@@ -3660,7 +3832,9 @@ fn run_exec_command(
     let failed_to_launch = launch_error.is_some();
     let (raw, non_utf8) = match launch_error {
         Some(error) => (error, false),
-        None => decode_captured_bytes(&view_bytes),
+        None => unicode
+            .map(|text| (text, false))
+            .unwrap_or_else(|| decode_captured_bytes(&view_bytes)),
     };
     perf_stage("capture", started.elapsed());
     let phase = Instant::now();
@@ -3786,7 +3960,7 @@ fn run_exec_command(
     let mut restored_without_archive = false;
     let mut restored_for_omissions = false;
     if let Some(hint) = &tee_hint {
-        if let Some(preview) = (!(stream || raw_on_failure && exit_code != 0))
+        if let Some(preview) = (!(decoded || stream || raw_on_failure && exit_code != 0))
             .then(|| bounded_binary_capture_view(&raw_bytes, hint, &filter, exit_code))
             .flatten()
         {
@@ -4000,6 +4174,78 @@ fn child_exit_code(status: std::process::ExitStatus) -> i32 {
     #[cfg(not(unix))]
     let interrupted = None;
     status.code().or(interrupted).unwrap_or(1)
+}
+
+/// Only switches before /c or /k belong to cmd.exe. A later /a cancels /u.
+fn cmd_uses_unicode(command: &[String]) -> bool {
+    let Some((program, args)) = command.split_first() else {
+        return false;
+    };
+    if !cfg!(windows) || !command_capture::is_cmd_program(Path::new(program)) {
+        return false;
+    }
+    let Some(end) = command_capture::cmd_switch_index(args) else {
+        return false;
+    };
+    args[..end]
+        .iter()
+        .rev()
+        .find(|arg| arg.eq_ignore_ascii_case("/u") || arg.eq_ignore_ascii_case("/a"))
+        .is_some_and(|arg| arg.eq_ignore_ascii_case("/u"))
+}
+
+/// External programs under cmd /u still choose their own encoding. Require
+/// a UTF-16LE line ending and valid text before accepting an unmarked stream.
+fn utf16_text(bytes: &[u8], cmd_unicode: bool) -> Option<String> {
+    let (body, little_endian, marked) = match bytes {
+        [0xff, 0xfe, rest @ ..] => (rest, true, true),
+        [0xfe, 0xff, rest @ ..] => (rest, false, true),
+        _ if cmd_unicode && bytes.ends_with(b"\r\0\n\0") => (bytes, true, false),
+        _ => return None,
+    };
+    let (pairs, remainder) = body.as_chunks::<2>();
+    if !remainder.is_empty() {
+        return None;
+    }
+    let units = pairs.iter().map(|&pair| {
+        if little_endian {
+            u16::from_le_bytes(pair)
+        } else {
+            u16::from_be_bytes(pair)
+        }
+    });
+    let text = char::decode_utf16(units)
+        .collect::<Result<String, _>>()
+        .ok()?;
+    (marked || is_console_text(&text)).then_some(text)
+}
+
+fn is_console_text(text: &str) -> bool {
+    !text
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\t' | '\r' | '\n' | '\x1b'))
+}
+
+/// Decode the individual streams before adding the UTF-8 stderr boundary.
+/// The caller still archives the untouched capture in arrival order.
+fn utf16_view(command: &[String], capture: &command_capture::Capture) -> Option<String> {
+    let unicode = cmd_uses_unicode(command);
+    let Some(streams) = &capture.streams else {
+        return utf16_text(&capture.raw, unicode);
+    };
+    let stdout = utf16_text(&streams.stdout, unicode);
+    let stderr = utf16_text(&streams.stderr, unicode);
+    if stdout.is_none() && stderr.is_none() {
+        return None;
+    }
+    fn text(bytes: &[u8]) -> Option<&str> {
+        std::str::from_utf8(bytes)
+            .ok()
+            .filter(|s| is_console_text(s))
+    }
+    let stdout = stdout.as_deref().or_else(|| text(&streams.stdout))?;
+    let stderr = stderr.as_deref().or_else(|| text(&streams.stderr))?;
+    String::from_utf8(combine_command_bytes(stdout.as_bytes(), stderr.as_bytes())).ok()
 }
 
 fn combine_command_bytes(stdout: &[u8], stderr: &[u8]) -> Vec<u8> {
@@ -4228,26 +4474,6 @@ fn is_binary_capture(bytes: &[u8]) -> bool {
 /// [`NON_UTF8_BANNER`]. The flag comes from the bytes, never from the text: a valid UTF-8
 /// output that merely starts with the banner's words is not a non-UTF-8 capture.
 fn decode_captured_bytes(bytes: &[u8]) -> (String, bool) {
-    // Decode only a complete, valid BOM-tagged UTF-16 capture. The tee always
-    // retains the original bytes, including the BOM and Windows line endings.
-    let utf16_le = bytes.starts_with(&[0xff, 0xfe]);
-    let utf16_be = bytes.starts_with(&[0xfe, 0xff]);
-    if (utf16_le || utf16_be) && bytes.len().is_multiple_of(2) {
-        let (pairs, _) = bytes[2..].as_chunks::<2>();
-        let units: Vec<u16> = pairs
-            .iter()
-            .map(|&pair| {
-                if utf16_le {
-                    u16::from_le_bytes(pair)
-                } else {
-                    u16::from_be_bytes(pair)
-                }
-            })
-            .collect();
-        if let Ok(text) = String::from_utf16(&units) {
-            return (text, false);
-        }
-    }
     if let Ok(text) = std::str::from_utf8(bytes) {
         return (text.to_string(), false);
     }
@@ -6950,7 +7176,42 @@ fn write_private_archive(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
         }
         Ok(())
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        use std::io::Seek;
+        use std::os::windows::fs::OpenOptionsExt;
+
+        match std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .custom_flags(WINDOWS_OPEN_REPARSE_POINT)
+            .share_mode(WINDOWS_SHARE_READ_WRITE)
+            .open(path)
+        {
+            Ok(mut file) => return file.write_all(bytes),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
+        let mut file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(WINDOWS_OPEN_REPARSE_POINT)
+            .share_mode(WINDOWS_SHARE_READ_WRITE)
+            .open(path)?;
+        refuse_unless_single_windows_file(&file, path)?;
+        let metadata = file.metadata()?;
+        let mut existing = Vec::new();
+        if metadata.len() == bytes.len() as u64 {
+            file.read_to_end(&mut existing)?;
+        }
+        if existing != bytes {
+            file.seek(std::io::SeekFrom::Start(0))?;
+            file.set_len(0)?;
+            file.write_all(bytes)?;
+        }
+        Ok(())
+    }
+    #[cfg(all(not(unix), not(windows)))]
     {
         write_private_file(path, bytes)
     }
@@ -7137,7 +7398,15 @@ fn resolve_tee_file(file: &str) -> Result<PathBuf> {
             .filter(|entry| entry.name.starts_with(file))
             .collect();
         if matches.len() != 1 {
-            anyhow::bail!("tee reference {file} matched {} files; run lm-resizer tee list to see available archives", matches.len());
+            let reason = if matches.is_empty() {
+                "archive introuvable"
+            } else {
+                "référence ambiguë"
+            };
+            anyhow::bail!(
+                "tee reference {file} matched {} files ({reason}). List archives / Voir les archives: lm-resizer tee list",
+                matches.len()
+            );
         }
         PathBuf::from(&matches[0].path)
     } else if candidate.components().count() == 1 {
@@ -7146,7 +7415,7 @@ fn resolve_tee_file(file: &str) -> Result<PathBuf> {
         candidate
     };
     let canonical = path.canonicalize().with_context(|| {
-        format!("tee file not found: {file}; run lm-resizer tee list to see available archives")
+        format!("tee file not found: {file} (archive introuvable). List archives / Voir les archives: lm-resizer tee list")
     })?;
     let canonical_dir = dir.canonicalize().unwrap_or(dir);
     if !canonical.starts_with(&canonical_dir) {
@@ -8535,11 +8804,11 @@ fn image_recommendation(bytes: u64, width: Option<u32>, height: Option<u32>) -> 
         .map(|(w, h)| (w as u64 * h as u64) as f64 / 1_000_000.0)
         .unwrap_or(0.0);
     if bytes > 2_000_000 || megapixels > 4.0 {
-        "large image: downsample or summarize before sending to an LLM".to_string()
+        "large image: resize or summarize before sharing".to_string()
     } else if bytes > 500_000 {
         "medium image: prefer resizing if visual detail is not required".to_string()
     } else {
-        "small image: safe to keep inline when the model needs visual detail".to_string()
+        "small image: keep inline to preserve detail".to_string()
     }
 }
 
@@ -13852,6 +14121,51 @@ mod tests {
     use lm_resizer_core::ccr::InMemoryCcrStore;
 
     #[test]
+    fn utf16_view_requires_complete_characters_and_explicit_encoding() {
+        let line = b"a\0\r\0\n\0";
+        assert_eq!(utf16_text(line, true).as_deref(), Some("a\r\n"));
+        assert_eq!(utf16_text(line, false), None);
+        for bytes in [
+            &b"plain text\r\n"[..],
+            b"\xff\xfeX",
+            b"\xfe\xff\xd8\0",
+            b"\0\xd8\r\0\n\0",
+            b"\0\0\r\0\n\0",
+        ] {
+            assert_eq!(utf16_text(bytes, true), None, "{bytes:?}");
+        }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn cmd_unicode_mode_only_uses_the_shell_switches() {
+        let uses_unicode = |line: &str| {
+            cmd_uses_unicode(
+                &line
+                    .split_whitespace()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>(),
+            )
+        };
+        assert!(uses_unicode("CMD.EXE /a /U /c echo test"));
+        assert!(!uses_unicode("cmd /u /a /c echo test"));
+        assert!(!uses_unicode("cmd /c echo /u"));
+        assert!(!uses_unicode("cmd.cmd /u /c echo test"));
+    }
+
+    #[test]
+    fn unit_tests_keep_history_tee_and_store_private_to_each_thread() {
+        let state = default_state_dir().unwrap();
+        let other = std::thread::spawn(default_state_dir)
+            .join()
+            .unwrap()
+            .unwrap();
+        assert_ne!(state, other, "unit tests share the parent state directory");
+        assert_eq!(tee_dir().unwrap(), state.join("tee"));
+        assert_eq!(default_store_path().unwrap(), state.join("ccr.sqlite3"));
+    }
+
+    #[test]
     fn shared_mcp_update_refuses_a_registry_changed_after_reading() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join(".claude.json");
@@ -17080,6 +17394,17 @@ Successfully tagged localhost/app:latest\n";
     }
 
     #[test]
+    fn image_advice_describes_size_and_detail_only() {
+        for bytes in [100, 800_000, 3_000_000] {
+            let advice = image_recommendation(bytes, None, None);
+            assert!(
+                !advice.contains("LLM") && !advice.contains("model"),
+                "{advice}"
+            );
+        }
+    }
+
+    #[test]
     fn image_dimensions_reads_png_header() {
         let mut png = std::io::Cursor::new(Vec::new());
         image::DynamicImage::new_rgb8(640, 480)
@@ -18108,7 +18433,7 @@ test result: ok. 80 passed; 0 failed; 0 ignored; finished in 0.08s\n";
         for entry in WalkDir::new(&root).into_iter().filter_entry(|entry| {
             !matches!(
                 entry.file_name().to_str(),
-                Some("target" | "_qa" | "node_modules" | ".git" | ".flotte")
+                Some("target" | "_qa" | "node_modules" | ".git")
             )
         }) {
             let entry = entry.expect("repo walk should succeed");

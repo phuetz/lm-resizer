@@ -12,8 +12,6 @@
 __pycache__/
 .pytest_cache/
 
-/.omx/
-
 # State that earlier lm-resizer versions wrote into a clone at ~/lm-resizer (their old default
 # state directory). The default is now ~/.local/state/lm-resizer.
 /ccr.sqlite3

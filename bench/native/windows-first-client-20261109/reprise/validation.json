@@ -183,7 +183,7 @@
       "head": "f815b3c1c5ea02888ed9723ed5126fbfb1151f02",
       "command": [
         "python",
-        "_qa/reprise-public/scripts/check-doc-links.py"
+        "target/qa/reprise-public/scripts/check-doc-links.py"
       ],
       "exit": 0,
       "seconds": 0.65,
@@ -226,7 +226,7 @@
         "-NoProfile",
         "-NonInteractive",
         "-File",
-        ".flotte/reprise/client.ps1",
+        "target/reprise/client.ps1",
         "-Mode",
         "parcours"
       ],
@@ -342,7 +342,7 @@
         "-NoProfile",
         "-NonInteractive",
         "-File",
-        ".flotte/reprise/client.ps1",
+        "target/reprise/client.ps1",
         "-Mode",
         "integration"
       ],
@@ -382,7 +382,7 @@
       "command": [
         "python",
         "scripts/check-public-tree.py",
-        "_qa/reprise-public"
+        "target/qa/reprise-public"
       ],
       "exit": 0,
       "seconds": 22.95,
@@ -448,7 +448,7 @@
         "-NoProfile",
         "-NonInteractive",
         "-File",
-        ".flotte/reprise/probe-env.ps1",
+        "target/reprise/probe-env.ps1",
         "-Mode",
         "invalid"
       ],
@@ -471,7 +471,7 @@
         "-NoProfile",
         "-NonInteractive",
         "-File",
-        ".flotte/reprise/probe-env.ps1",
+        "target/reprise/probe-env.ps1",
         "-Mode",
         "missing"
       ],
@@ -494,7 +494,7 @@
         "-NoProfile",
         "-NonInteractive",
         "-File",
-        ".flotte/reprise/probe-env.ps1",
+        "target/reprise/probe-env.ps1",
         "-Mode",
         "path"
       ],
@@ -517,7 +517,7 @@
         "-NoProfile",
         "-NonInteractive",
         "-File",
-        ".flotte/reprise/probe-env.ps1",
+        "target/reprise/probe-env.ps1",
         "-Mode",
         "provided"
       ],
@@ -540,7 +540,7 @@
         "-NoProfile",
         "-NonInteractive",
         "-File",
-        ".flotte/reprise/search-clean.ps1"
+        "target/reprise/search-clean.ps1"
       ],
       "exit": 0,
       "seconds": 58.51,
@@ -672,7 +672,7 @@
         "--binary",
         "target/release/lm-resizer.exe",
         "--output",
-        ".flotte/reprise/windows-contract-cases.json"
+        "target/reprise/windows-contract-cases.json"
       ],
       "exit": 0,
       "seconds": 1.18,
@@ -762,7 +762,7 @@
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "& 'lm-resizer' 'exec' '--json' '--' 'cmd.exe' '/d' '/c' 'dir' '/s' '/b' 'C:\\checkout\\lm-resizer\\.flotte\\qa\\arbre été'; exit $LASTEXITCODE"
+        "& 'lm-resizer' 'exec' '--json' '--' 'cmd.exe' '/d' '/c' 'dir' '/s' '/b' 'C:\\checkout\\lm-resizer\\target\\qa\\arbre été'; exit $LASTEXITCODE"
       ],
       "exit": 0,
       "original_bytes": 91824,
@@ -784,7 +784,7 @@
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' 'C:\\checkout\\lm-resizer\\.flotte\\qa\\emit.py' 'C:\\checkout\\lm-resizer\\.flotte\\qa\\failure.bin' '37'; exit $LASTEXITCODE"
+        "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' 'C:\\checkout\\lm-resizer\\target\\qa\\emit.py' 'C:\\checkout\\lm-resizer\\target\\qa\\failure.bin' '37'; exit $LASTEXITCODE"
       ],
       "exit": 37,
       "original_bytes": 44,
@@ -806,7 +806,7 @@
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' 'C:\\checkout\\lm-resizer\\.flotte\\qa\\emit.py' 'C:\\checkout\\lm-resizer\\.flotte\\qa\\utf8.bin' '0'; exit $LASTEXITCODE"
+        "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' 'C:\\checkout\\lm-resizer\\target\\qa\\emit.py' 'C:\\checkout\\lm-resizer\\target\\qa\\utf8.bin' '0'; exit $LASTEXITCODE"
       ],
       "exit": 0,
       "original_bytes": 26400,
@@ -828,7 +828,7 @@
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' 'C:\\checkout\\lm-resizer\\.flotte\\qa\\emit.py' 'C:\\checkout\\lm-resizer\\.flotte\\qa\\utf16.bin' '23'; exit $LASTEXITCODE"
+        "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' 'C:\\checkout\\lm-resizer\\target\\qa\\emit.py' 'C:\\checkout\\lm-resizer\\target\\qa\\utf16.bin' '23'; exit $LASTEXITCODE"
       ],
       "exit": 23,
       "original_bytes": 12664,
@@ -850,7 +850,7 @@
         "-NoProfile",
         "-NonInteractive",
         "-Command",
-        "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' 'C:\\checkout\\lm-resizer\\.flotte\\qa\\emit.py' 'C:\\checkout\\lm-resizer\\fixtures\\json-synthetic\\json-jobs.txt' '0'; exit $LASTEXITCODE"
+        "& 'lm-resizer' 'exec' '--json' '--' 'C:\\Program Files\\Python312\\python.exe' 'C:\\checkout\\lm-resizer\\target\\qa\\emit.py' 'C:\\checkout\\lm-resizer\\fixtures\\json-synthetic\\json-jobs.txt' '0'; exit $LASTEXITCODE"
       ],
       "exit": 0,
       "original_bytes": 36751,
@@ -871,7 +871,7 @@
         "cmd.exe",
         "/d",
         "/c",
-        "C:\\checkout\\lm-resizer\\.flotte\\qa\\client-command.cmd"
+        "C:\\checkout\\lm-resizer\\target\\qa\\client-command.cmd"
       ],
       "exit": 0,
       "original_bytes": 36232,
@@ -892,7 +892,7 @@
         "cmd.exe",
         "/d",
         "/c",
-        "C:\\checkout\\lm-resizer\\.flotte\\qa\\client-command.cmd"
+        "C:\\checkout\\lm-resizer\\target\\qa\\client-command.cmd"
       ],
       "exit": 0,
       "original_bytes": 91824,
@@ -913,7 +913,7 @@
         "cmd.exe",
         "/d",
         "/c",
-        "C:\\checkout\\lm-resizer\\.flotte\\qa\\client-command.cmd"
+        "C:\\checkout\\lm-resizer\\target\\qa\\client-command.cmd"
       ],
       "exit": 37,
       "original_bytes": 44,
@@ -934,7 +934,7 @@
         "cmd.exe",
         "/d",
         "/c",
-        "C:\\checkout\\lm-resizer\\.flotte\\qa\\client-command.cmd"
+        "C:\\checkout\\lm-resizer\\target\\qa\\client-command.cmd"
       ],
       "exit": 0,
       "original_bytes": 26400,
@@ -955,7 +955,7 @@
         "cmd.exe",
         "/d",
         "/c",
-        "C:\\checkout\\lm-resizer\\.flotte\\qa\\client-command.cmd"
+        "C:\\checkout\\lm-resizer\\target\\qa\\client-command.cmd"
       ],
       "exit": 23,
       "original_bytes": 12664,
@@ -976,7 +976,7 @@
         "cmd.exe",
         "/d",
         "/c",
-        "C:\\checkout\\lm-resizer\\.flotte\\qa\\client-command.cmd"
+        "C:\\checkout\\lm-resizer\\target\\qa\\client-command.cmd"
       ],
       "exit": 0,
       "original_bytes": 36751,

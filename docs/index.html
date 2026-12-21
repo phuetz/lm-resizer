@@ -3,10 +3,10 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>lm-resizer — less noise, more useful context for Claude Code and Codex</title>
-<meta name="description" content="A Rust-native context compression layer for Claude Code, Codex and MCP agents. Save tokens by filtering noisy logs, diffs, JSON and provider payloads while keeping raw output recoverable." />
-<meta property="og:title" content="lm-resizer" />
-<meta property="og:description" content="Help Claude Code and Codex waste fewer tokens on noisy tool output. Compress logs, diffs, JSON and provider payloads while keeping full evidence recoverable." />
+<title>LM Resizer — compact command output with local recovery</title>
+<meta name="description" content="Read shorter logs and JSON tables, keep test output intact and retrieve the original bytes locally." />
+<meta property="og:title" content="LM Resizer" />
+<meta property="og:description" content="Run a command, inspect the compact view and read the original bytes from the local archive." />
 <meta property="og:type" content="website" />
 <style>
   :root{
@@ -99,16 +99,16 @@
 <body>
 <div class="wrap">
   <header>
-    <div class="brand"><span class="mark">&gt;_</span> lm-resizer <span class="version">0.2.9</span></div>
+    <div class="brand"><span class="mark">&gt;_</span> lm-resizer <span class="version">0.2.10</span></div>
     <nav>
       <a href="#why">Why</a>
-      <a href="#together">Together</a>
-      <a href="#agents">Agents</a>
+      <a href="#together">Examples</a>
+      <a href="#stream">Streaming</a>
       <a href="#proxy">Proxy / MCP</a>
       <a href="#start">Quick start</a>
       <a href="FAQ.md">FAQ</a>
       <a href="FAQ.fr.md">FAQ (FR)</a>
-      <a href="https://github.com/phuetz/lm-resizer">GitHub</a>
+      <a href="https://github.com/phuetz/lm-resizer">Source</a>
     </nav>
   </header>
 
@@ -116,16 +116,16 @@
     <section class="hero" style="border-top:0">
       <div>
         <h1>Less noise.<br><span class="grad">More useful context.</span></h1>
-        <p class="sub"><b>lm-resizer helps Claude Code and Codex spend fewer tokens on raw logs and more context on reasoning.</b> It filters noisy tool output, compresses provider payloads, and keeps the raw data recoverable when the agent needs it.</p>
+        <p class="sub"><b>Read a shorter log and keep the original bytes.</b> LM Resizer runs commands locally, folds repeated lines and turns large JSON arrays into tables. Retrieve a complete archive or just the lines around a diagnostic.</p>
         <div class="signal">
-          <div><b>Fewer tokens</b><span>logs, diffs, JSON</span></div>
-          <div><b>Clearer signal</b><span>errors stay visible</span></div>
+          <div><b>Compact views</b><span>logs, diffs, JSON</span></div>
+          <div><b>Raw tests</b><span>pass or fail</span></div>
           <div><b>Local first</b><span>no telemetry</span></div>
-          <div><b>Agent ready</b><span>Codex · Claude · MCP</span></div>
+          <div><b>Recovery</b><span>lines or patterns</span></div>
         </div>
         <div class="cta">
           <a class="btn primary" href="#start">&gt;_ Quick start</a>
-          <a class="btn ghost" href="https://github.com/phuetz/lm-resizer">View on GitHub</a>
+          <a class="btn ghost" href="https://github.com/phuetz/lm-resizer">View source</a>
         </div>
       </div>
 
@@ -154,119 +154,84 @@
           </div>
         </div>
         <div class="metrics">
-          <div class="metric"><b>Rust</b><span>single local binary</span></div>
-          <div class="metric"><b>CCR</b><span>retrieve originals</span></div>
+          <div class="metric"><b>CLI</b><span>single local binary</span></div>
+          <div class="metric"><b>tee read</b><span>retrieve originals</span></div>
           <div class="metric"><b>0 telemetry</b><span>local by default</span></div>
         </div>
       </div>
     </section>
 
-    <section id="picture">
-      <h2>The big picture</h2>
-      <p class="lead">From noisy tool output to higher-quality context: what lm-resizer detects, filters, compresses and offloads, and what the agent actually receives.</p>
-    </section>
-
     <section id="why">
-      <h2>Why readers should care</h2>
-      <p class="lead">AI coding agents are only as useful as the context they can still see. If the window is full of repeated logs, long diffs and raw JSON, the model has less room left for the actual reasoning. lm-resizer keeps the important signal visible while moving bulk data into recoverable local storage.</p>
+      <h2>What happens to the original?</h2>
+      <p class="lead">In the example above, a single line appears 200 times. The terminal shows that line and a repetition count. The local archive retains all 3,600 bytes.</p>
       <div class="grid3">
-        <div class="card"><div class="icon">01</div><h3>Make failures readable</h3><p>Errors, warnings, file paths, failing tests and next steps stay visible instead of being buried in raw logs.</p></div>
-        <div class="card"><div class="icon">02</div><h3>Save context without losing proof</h3><p>Large or failed command output can be saved locally and referenced through CCR, so compression does not mean losing evidence.</p></div>
-        <div class="card"><div class="icon">03</div><h3>Fit real agent workflows</h3><p>Use it as a CLI wrapper, MCP server, Codex/Claude hook helper, local proxy, C ABI or WASM package.</p></div>
+        <div class="card"><div class="icon">01</div><h3>Run a command</h3><p>Use <code>exec --</code> before the command. The process returns the child’s exit code. Add <code>--raw-on-failure</code> to keep the full body on failure.</p></div>
+        <div class="card"><div class="icon">02</div><h3>Check the view</h3><p>Repeated log lines can collapse. Recognized test runners keep their raw output whether they pass or fail.</p></div>
+        <div class="card"><div class="icon">03</div><h3>Find a line</h3><p>Use the ID in the recovery hint or run <code>lm-resizer tee list</code>. Select a line range, search for a pattern or read the entire archive.</p></div>
       </div>
     </section>
 
     <section id="together">
-      <h2>Two complementary repositories</h2>
-      <p class="lead">Code Explorer (separate project) and <a href="https://github.com/phuetz/lm-resizer">lm-resizer</a> are designed to work together. Code Explorer gives the agent a queryable map of the repository. lm-resizer protects the agent's working context while commands, tools and model providers produce noise. Together: know the codebase, then keep the execution loop clean.</p>
-      <div class="grid3" style="margin-bottom:18px">
-        <div class="card"><h3>Code Explorer (separate project)</h3><p>Answers structural questions: where is the logic, what calls this, what changes if this symbol moves?</p></div>
-        <div class="card"><h3><a href="https://github.com/phuetz/lm-resizer">lm-resizer</a></h3><p>Filters the noisy outputs produced while the agent tests, searches, builds, reviews and calls providers.</p></div>
-        <div class="card"><h3>Recoverable output</h3><p>Inspect the compact view, then retrieve the original bytes when complete evidence matters.</p></div>
-      </div>
-      <h2>Agent alone vs. agent with lm-resizer</h2>
-      <p class="lead">The point is not only to compress text. The point is to make Claude Code and Codex easier to trust because the prompt contains less waste and more useful evidence.</p>
+      <h2>Examples from the source tree</h2>
+      <p class="lead">The same command can save space on a JSON response and leave test output unchanged. These token counts describe only the bundled captures. The <a href="https://github.com/phuetz/lm-resizer/blob/main/README.md">README</a> explains how to replay each one.</p>
       <table>
-        <thead><tr><th>Workflow</th><th>Without lm-resizer</th><th>With lm-resizer</th></tr></thead>
+        <thead><tr><th>Capture</th><th>Original tokens</th><th>Output tokens</th><th>View</th></tr></thead>
         <tbody>
-          <tr><td>Shell commands</td><td>Raw output floods the prompt</td><td class="good">Filtered output plus raw recovery hint</td></tr>
-          <tr><td>Build failures</td><td>Useful errors buried in repeated logs</td><td class="good">Failures, files and next steps stay visible</td></tr>
-          <tr><td>Large JSON / diffs</td><td>Context gets consumed by structure noise</td><td class="good">Minified, summarized or offloaded safely</td></tr>
-          <tr><td>Claude / Codex sessions</td><td>Every session invents its own filtering habits</td><td class="good">Shared local compression rules and hooks</td></tr>
-          <tr><td>Provider proxying</td><td>Payloads go upstream as-is</td><td class="good">OpenAI, Anthropic, Bedrock and Vertex shapes can be previewed or forwarded</td></tr>
+          <tr><td>Tag list</td><td>1,585</td><td>967</td><td class="good">JSON table</td></tr>
+          <tr><td>Package metadata</td><td>9,075</td><td>3,322</td><td class="good">JSON table</td></tr>
+          <tr><td>Passing tests</td><td>837</td><td>837</td><td>Raw</td></tr>
+          <tr><td>Failing tests</td><td>792</td><td>792</td><td>Raw</td></tr>
         </tbody>
       </table>
     </section>
 
-    <section id="agents">
-      <h2>Connect Claude Code, Codex and MCP agents</h2>
-      <p class="lead">Install MCP configuration or project instructions. Experimental native hook files require validation with your agent version.</p>
+    <section id="stream">
+      <h2>Watch a command as it runs</h2>
+      <p class="lead">With <code>--stream</code>, the live output appears once. Add <code>--json</code> to send the live bytes to stderr and receive a single report on stdout. Its <code>output</code> field contains the view and <code>exit_code</code> records the child’s status.</p>
       <div class="grid2">
-        <pre><span class="c"># Experimental native configs; agent activation unverified</span>
-<span class="k">lm-resizer</span> init-native-hooks --client all --project-dir .
-
-<span class="c"># Reversible agent guidance blocks</span>
-<span class="k">lm-resizer</span> install-hooks --client codex --project-dir . --force
-<span class="k">lm-resizer</span> install-hooks --client claude --project-dir . --force</pre>
-        <pre><span class="c"># MCP stdio server</span>
-<span class="k">lm-resizer</span> mcp
-
-<span class="c"># Install MCP config where supported</span>
-<span class="k">lm-resizer</span> install --client claude --scope project
-<span class="k">lm-resizer</span> install --client codex --scope global</pre>
-      </div>
-      <div class="works">
-        <span>Claude Code</span><span>Codex</span><span>Cursor</span><span>Aider</span><span>OpenCode</span><span>any MCP client</span>
+        <pre><span class="c"># From a source checkout</span>
+<span class="k">lm-resizer</span> exec --stream -- git status
+<span class="k">lm-resizer</span> exec --json --stream -- git status</pre>
+        <pre><span class="c"># After running the repeated-line example above</span>
+<span class="k">lm-resizer</span> tee read f0865c555d97 --lines 1:3
+<span class="k">lm-resizer</span> tee read f0865c555d97</pre>
       </div>
     </section>
 
     <section id="proxy">
       <h2>Proxy, MCP and local APIs</h2>
-      <p class="lead">Run lm-resizer beside your agent as a local service. It can compress direct HTTP requests, OpenAI-compatible routes, Anthropic messages, Bedrock and Vertex route shapes, or expose a small MCP tool surface.</p>
+      <p class="lead">Use the CLI by itself or connect another program through a local service.</p>
       <div class="grid3">
-        <div class="card"><h3>HTTP compression</h3><p><code>POST /compress</code>, <code>GET /retrieve/:hash</code> and <code>GET /stats</code> provide a small local API for custom tools.</p></div>
-        <div class="card"><h3>Provider-compatible proxy</h3><p><code>/v1/chat/completions</code>, <code>/v1/responses</code>, <code>/v1/messages</code>, Bedrock and Vertex shapes support preview or upstream forwarding.</p></div>
-        <div class="card"><h3>Embeddable core</h3><p>Use the Rust API, C ABI or WASM wrapper when you want the same compression pipeline inside another host.</p></div>
+        <div class="card"><h3>HTTP API</h3><p>Use <code>POST /compress</code>, <code>GET /retrieve/:hash</code> and <code>GET /stats</code> to compress, retrieve and measure output.</p></div>
+        <div class="card"><h3>Proxy preview</h3><p>Preview a request locally before choosing whether to forward it. Use synthetic data for experiments.</p></div>
+        <div class="card"><h3>Standard input and output</h3><p>Run <code>lm-resizer mcp</code> to expose the tools over stdio. Check the available options with <code>lm-resizer mcp --help</code>.</p></div>
       </div>
     </section>
 
     <section id="start">
-      <h2>Quick start</h2>
-      <p>After the maintainer configures the release key and publishes the signed v0.2.9 assets, use these pinned installers. They verify the RSA-3072 signature, SHA-256 and binary version. Linux/macOS require <code>openssl</code>; see the <a href="https://github.com/phuetz/lm-resizer/blob/main/README.md#install-from-source">source-install prerequisites</a> and <a href="RELEASE.md#prepared-installation-text-after-publication">release checklist</a>.</p>
-      <p>Linux/macOS:</p>
-      <pre>curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.sh -o install.sh &amp;&amp; sh install.sh
-export PATH="$HOME/.local/bin:$PATH"
-lm-resizer --version</pre>
-      <p>Windows PowerShell:</p>
-      <pre>irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1 | iex</pre>
+      <h2>Quick start from source</h2>
+      <p>Version <code>0.2.10</code> is prepared for source builds (the earlier <code>v0.2.9</code> tag is source-only). Both installers contain the public verification key, and no signed binaries are published yet. Check the <a href="https://github.com/phuetz/lm-resizer/blob/main/README.md#install-from-source">source installation prerequisites</a> and run the following commands at the root of your chosen checkout. The <a href="RELEASE.md#prepared-installation-text-after-publication">release checklist</a> covers signed downloads.</p>
       <div class="grid2">
-        <pre><span class="c"># Create a sample, then compress it</span>
-awk 'BEGIN { for (i=1; i&lt;=200; i++) print "worker queue: repeated diagnostic context" }' &gt; tool-output.txt
-<span class="k">lm-resizer</span> compress --input tool-output.txt --json
-<span class="k">lm-resizer</span> exec --stream -- git status</pre>
-        <pre><span class="c"># Run the local proxy</span>
-<span class="k">lm-resizer</span> serve --bind 127.0.0.1:8787
-
-<span class="c"># Evaluate real Claude/Codex session logs</span>
-<span class="k">lm-resizer</span> discover-sessions --agent all --markdown
-<span class="k">lm-resizer</span> eval ~/.codex/sessions --recursive --markdown
-<span class="c"># eval requires existing session logs; skip on a new install</span></pre>
+        <pre><span class="c"># Build a local executable</span>
+cargo build --release --locked
+./target/release/lm-resizer --version</pre>
+        <pre><span class="c"># Reproduce the bundled demonstration</span>
+python3 scripts/demo.py ./target/release/lm-resizer</pre>
       </div>
     </section>
 
     <section id="about">
-      <h2>Part of a visible agent-tooling story</h2>
+      <h2>Check the result</h2>
       <div class="about">
-        <p><b>lm-resizer is the context-budget layer.</b> Code Explorer maps the codebase, and lm-resizer keeps command output, diffs, logs and provider payloads small enough for agents to use effectively.</p>
-        <p>Created by <b>LM Resizer contributors</b> as part of a practical toolchain for developers who want AI agents to work on real repositories, not just demos.</p>
-        <p>Built in Rust, local-first, Apache-2.0 licensed, and designed for real Claude Code, Codex and MCP workflows.</p>
+        <p>The synthetic demonstration reduces 36,751 bytes to 2,700. It compares the recovered bytes with the input and checks that a failing command still returns exit code 7.</p>
+        <p>Read the <a href="RELEASE-NOTES-0.2.10.md">0.2.10 release notes</a> for the prepared changes and remaining checks (the earlier <a href="RELEASE-NOTES-0.2.9.md">0.2.9 notes</a> document the source tag).</p>
       </div>
     </section>
   </main>
 </div>
 <footer>
   <div class="wrap">
-    Rust-native · MCP-ready · local-first · <a href="https://github.com/phuetz/lm-resizer">github.com/phuetz/lm-resizer</a><br>
+    Apache-2.0 · <a href="https://github.com/phuetz/lm-resizer">Source repository</a><br>
     © LM Resizer contributors
   </div>
 </footer>

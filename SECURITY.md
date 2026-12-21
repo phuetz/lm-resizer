@@ -142,7 +142,7 @@ can replace the other (security audit of 21 October 2026). The public key in the
 only as trustworthy as the tag they are fetched from: release tags `v*` are meant to be protected
 and releases immutable (docs/RELEASE.md). Its SHA-256 fingerprint is published outside GitHub.
 Manual check of an archive: `openssl dgst -sha256 -verify release-key.pem -signature ARCHIVE.sig ARCHIVE`,
-where `release-key.pem` wraps the `release_key` value of `install.sh` in PEM lines.
+where `release-key.pem` wraps the `release_spki_der` value of `install.sh` in PEM lines.
 Windows binaries are unsigned unless maintainers run
 `scripts/sign-windows-release.ps1` with a real code-signing certificate.
 

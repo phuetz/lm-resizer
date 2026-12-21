@@ -13,22 +13,25 @@ for phrase in "after the v0.2.3 release" "Once the v0.2.3 release" "Build from s
     fi
 done
 
-version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n 1)
-
 # The version checker distinguishes candidate-only source installation from
 # signed release download commands and checks the prepared release-guide text.
 node scripts/check-release-version.cjs || fail=1
-if grep -q "^release_key=''$" install.sh; then
+if grep -q "^release_spki_der=''[[:space:]]*$" install.sh; then
+    version=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' Cargo.toml | head -n 1)
     for file in README.md README.fr.md docs/index.html; do
+        case "$file" in
+            README.fr.md) banner="Version candidate $version, non publiée" ;;
+            *) banner="Release candidate $version, unpublished" ;;
+        esac
+        if ! grep -qF "$banner" "$file"; then
+            printf >&2 '%s\n' "$file: missing '$banner'"
+            fail=1
+        fi
         if grep -Eq 'https://raw[.]githubusercontent[.]com/phuetz/lm-resizer/v[^ /]+/install[.](sh|ps1)' "$file"; then
             printf >&2 '%s\n' "Unavailable signed download offered by $file"
             fail=1
         fi
     done
-    for file in README.md docs/index.html; do
-        grep -qF "Release candidate $version, unpublished" "$file" || fail=1
-    done
-    grep -qF "Version candidate $version, non publiée" README.fr.md || fail=1
 fi
 
 if [ "$fail" -eq 1 ]; then

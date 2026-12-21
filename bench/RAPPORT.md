@@ -1,4 +1,4 @@
-# Mesure fournie avec la candidate 0.2.7
+# Démonstration synthétique fournie avec LM Resizer
 
 L'ancien classement comparatif a été retiré : ses chiffres de réduction des
 sorties de tests ne décrivaient plus le contrat 0.2.7. Aucun classement actuel

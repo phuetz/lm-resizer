@@ -5,7 +5,7 @@ import shutil
 import subprocess
 
 root = Path.cwd()
-qa = root/'.flotte/qa'
+qa = root/'target/qa'
 project = qa/'projet agent été'
 project.mkdir(exist_ok=True)
 binary = qa/'bin/lm-resizer.exe'
@@ -54,7 +54,7 @@ try:
 except Exception as e:
     status = 'FAIL'
     events.append(dict(error=repr(e)))
-(root/'.flotte/preuves/integration.json').write_text(json.dumps(dict(result=status,events=events),indent=2,ensure_ascii=False),encoding='utf-8')
+(root/'target/preuves/integration.json').write_text(json.dumps(dict(result=status,events=events),indent=2,ensure_ascii=False),encoding='utf-8')
 print(f'Agent integration: {status}; {len(events)} recorded operations')
 if status != 'PASS':
     print(events[-1])

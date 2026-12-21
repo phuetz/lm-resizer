@@ -134,6 +134,8 @@ fn main() {
             std::process::exit(4);
         }
         "live" => {
+            #[cfg(windows)]
+            std::fs::write(std::env::var_os("LMR_REPRISE_READY").unwrap(), b"ready").unwrap();
             out.write_all(b"ETUDE_STDOUT\n").unwrap();
             out.flush().unwrap();
             io::stderr().write_all(b"ETUDE_STDERR\n").unwrap();

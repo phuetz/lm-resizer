@@ -1,15 +1,45 @@
 # Changelog
 
+## [0.2.10] - Unreleased
+
+Prepared release following the source-only public tag `v0.2.9` (kept untouched).
+No `v0.2.10` tag or signed binaries have been published yet. See the
+[0.2.10 release notes](docs/RELEASE-NOTES-0.2.10.md).
+
+### Version and release preparation
+
+- Align workspace manifests, `Cargo.lock`, npm WASM metadata, plugin manifests,
+  installer defaults, local package checks and prepared release documentation
+  on `0.2.10` without rewriting `v0.2.9`.
+- Keep signed download commands in `docs/RELEASE.md` until signed `v0.2.10`
+  assets are published and verified on all target platforms.
+
+### Windows changes after v0.2.9
+
+- Preserve the existing PATH, handle an empty value, resolve relative install
+  paths and check providers and separators before modifying the user PATH.
+- Keep the installed version usable during updates. Handle concurrent
+  replacement and bounded retries for locked executables.
+- Preserve literal script arguments and support long local and UNC paths.
+- Display UTF-16 diagnostics while keeping the original archive bytes.
+  Protect unrelated files during state updates.
+- Improve first-run help, recovery and removal guidance. Exercise MCP relay,
+  live output, interruption and installation with the intended executable.
+
+### Publication checks
+
+- Inspect embedded text separately from machine instructions, verify live
+  stderr alongside the JSON report and support read-only source checkouts.
+- Remove internal records from the published fixtures. Validate the public
+  key encoding and keep download commands in the release guide until signed
+  assets are available.
+
 ## [0.2.9] - 2026-12-09
 
-### Signed binary release
-- Prepares the first binary release since v0.2.6. The published v0.2.8
-  installers have no release key and refuse every archive; its tag stays fixed.
-- Release archives are signed outside GitHub with RSA-3072 and SHA-256. Both
-  installers verify the signature, checksum and binary version before install.
-- Installer and source instructions are pinned to v0.2.9. The maintainer must
-  first add the real public key, sign the assets and publish the release.
+### Source tag
 
+Both installers embed the same RSA-3072 public key and verify the checksum,
+signature and binary version. No signed binaries are available for this tag.
 See the [0.2.9 release notes](docs/RELEASE-NOTES-0.2.9.md).
 
 ## [0.2.8] - 2026-12-09

@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import ensure_oracle_source
-from check_source_similarity import ROOT, LIMIT, compare, functions, oracle_sources, policy_matches, small_functions
+from check_source_similarity import LIMIT, compare, functions, oracle_sources, policy_matches, small_functions
 
 
 class LocalSourceArchiveTests(unittest.TestCase):
@@ -32,7 +32,7 @@ class LocalSourceArchiveTests(unittest.TestCase):
 
 class SourceBarrierTests(unittest.TestCase):
     def test_renamed_reviewed_function_is_rejected(self):
-        upstream, _ = oracle_sources(ROOT/'target/rtk-parity/source.tar.gz')
+        upstream, _ = oracle_sources(ensure_oracle_source.ARCHIVE)
         source = upstream['src/cmds/git/diff_cmd.rs']
         start = source.index('fn parse_hunk_header(')
         end = source.index('\n}', start) + 2
@@ -67,7 +67,7 @@ class SourceBarrierTests(unittest.TestCase):
         self.assertFalse(policy_matches({'local.rs': '#[cfg(test)] mod tests {' + second + '}'}, {'oracle.rs': first}))
 
     def test_three_line_function_copy_is_rejected_without_matching_other_apis(self):
-        upstream, _ = oracle_sources(ROOT/'target/rtk-parity/source.tar.gz')
+        upstream, _ = oracle_sources(ensure_oracle_source.ARCHIVE)
         source = upstream['src/cmds/git/git_cmd.rs']
         start = source.index('fn tokenize_git_log_args(')
         original = source[start:source.index('\n}', start)+2]

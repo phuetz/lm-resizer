@@ -18,6 +18,9 @@ if ($LASTEXITCODE -ne 0) { throw "publication URL inventory check failed" }
 node (Join-Path $root "scripts/test-npm-pack-filename.cjs")
 if ($LASTEXITCODE -ne 0) { throw "npm pack filename regressions failed" }
 Set-Location $root
+. (Join-Path $PSScriptRoot "cargo-target-dir.ps1")
+$targetDir = Get-CargoTargetDirectory $root
+$env:CARGO_TARGET_DIR = $targetDir
 
 # dist/ holds generated evidence and checksums only; a tracked copy goes stale.
 if ((Test-Path (Join-Path $root ".git")) -and (Get-Command git -ErrorAction SilentlyContinue)) {
@@ -40,6 +43,8 @@ function Invoke-Checked {
 
 Invoke-Checked "historical capture hashes" { python bench/public-checks/test_check_public_captures.py FrozenEvidence }
 Invoke-Checked "source install docs" { node scripts/test-source-install-docs.cjs }
+Invoke-Checked "README parity" { node scripts/check-readme-parity.cjs }
+Invoke-Checked "documentation" { python bench/public-checks/reprise-doc-test.py }
 Invoke-Checked "release path flags" { node scripts/test-release-paths.cjs }
 Invoke-Checked "binary path scanner regressions" { node scripts/test-binary-path-scan.cjs }
 Invoke-Checked "installer fallback" { node scripts/test-install-fallback.cjs }
@@ -47,6 +52,7 @@ Invoke-Checked "comparison name regressions" { node bench/public-checks/test-com
 Invoke-Checked "comparison name" { node bench/public-checks/check-comparison-name.cjs }
 Invoke-Checked "oracle source" { python bench/public-checks/ensure_oracle_source.py }
 Invoke-Checked "real capture oracle" { python bench/public-checks/real-capture.py self-test }
+Invoke-Checked "native public surface regressions" { python bench/public-checks/test_check_native_surface.py }
 Invoke-Checked "source similarity regressions" { python bench/public-checks/test_source_similarity.py }
 Invoke-Checked "public capture regressions" { python bench/public-checks/test_check_public_captures.py }
 Invoke-Checked "source similarity" { python bench/public-checks/check_source_similarity.py }
@@ -60,8 +66,6 @@ Invoke-Checked "cargo test --workspace --release" { cargo test --workspace --rel
 Invoke-Checked "cargo check --release" { cargo check --release }
 Invoke-Checked "cargo check --release --examples" { cargo check --release --examples }
 Invoke-Checked "native release build" { node scripts/build-release-artifact.cjs native }
-. (Join-Path $PSScriptRoot "cargo-target-dir.ps1")
-$targetDir = Get-CargoTargetDirectory $root
 $binary = Join-Path $targetDir "release/lm-resizer.exe"
 $built = Get-Item $binary
 $sha256 = (Get-FileHash -Algorithm SHA256 $binary).Hash
@@ -69,6 +73,7 @@ Write-Host "Built release binary: $binary; SHA256=$sha256; LastWriteTimeUtc=$($b
 $contract = Join-Path $targetDir "windows-contract.json"
 Invoke-Checked "native binary paths" { node scripts/check-binary-paths.cjs $binary }
 Invoke-Checked "native public surface" { python bench/public-checks/check_native_surface.py $binary }
+Invoke-Checked "failure replay" { python bench/public-checks/replay-failures.py $binary }
 Invoke-Checked "Windows byte contracts" { python bench/public-checks/check_windows_contract.py --binary $binary --output $contract }
 $benchSmoke = Join-Path $targetDir "release-bench-smoke"
 if (Test-Path $benchSmoke) { Remove-Item -Recurse -Force $benchSmoke }

@@ -1,2 +1,4 @@
 # Preserve captured bytes and manifest hashes across Windows and Unix checkouts.
 * -text
+# The original Windows JSON captures use CRLF. Only CR ending a line is structural.
+*.json whitespace=cr-at-eol

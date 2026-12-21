@@ -10,7 +10,8 @@ import urllib.request
 
 ROOT = Path(__file__).resolve().parents[2]
 PIN = json.loads((ROOT / "bench/rtk-parity/reference.json").read_text())
-ARCHIVE = ROOT / "target/rtk-parity/source.tar.gz"
+TARGET = Path(os.environ.get("CARGO_TARGET_DIR") or ROOT / "target")
+ARCHIVE = TARGET / "rtk-parity/source.tar.gz"
 URL = "https://api.github.com/repos/rtk-ai/rtk/tarball/" + PIN["commit"]
 
 

@@ -75,6 +75,33 @@ class Privacy(unittest.TestCase):
                           if item['category'] == 'internal_run_path'}, expected)
         self.assertEqual(counts['findings'], len(expected))
 
+    def test_build_paths_and_internal_records(self):
+        for text, category in [
+            ('.fl' + 'otte/qa/run', 'internal_run_path'),
+            ('src' + chr(92) * 2 + '.om' + 'x' + chr(92) + 'logs', 'internal_run_path'),
+            (r'D:\dev' + r'\rustup', 'internal_run_path'),
+            ('code-explorer-' + 'usage.json', 'internal_record'),
+            ('lm-resizer-' + 'stats.json', 'internal_record'),
+            ('branch: sol/' + 'win-check', 'internal_record'),
+            ('author: Gr' + 'ok', 'internal_record'),
+            ('Bu' + 'ddy', 'internal_record'),
+        ]:
+            with self.subTest(text=text), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder)
+                (root / 'record.gz').write_bytes(gzip.compress(text.encode()))
+                self.assertEqual(privacy.scan(root)[1],
+                                 [{'file': 'record.gz', 'category': category}])
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name in ['nested/_qa/file', 'bench/native/windows-example/review.json']:
+                path = root / name
+                path.parent.mkdir(parents=True)
+                path.write_bytes(b'{}')
+            counts, findings = privacy.scan(root)
+            self.assertEqual(counts['findings'], 2)
+            self.assertEqual({row['category'] for row in findings}, {'internal_record'})
+        self.assertEqual(self.scan_text('target/qa/fixture.json .om' + 'x2')[0]['findings'], 0)
+
     def scan_text(self, text):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

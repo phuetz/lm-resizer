@@ -27,42 +27,63 @@ for (const [name, actual] of Object.entries(versions)) {
 const installerDefaults = {
   posix: read('install.sh').match(/LM_RESIZER_VERSION:-([^}]+)}/)?.[1],
   powershell: read('install.ps1').match(/else \{ "([^"]+)" \}/)?.[1],
+  localPackageCheck: read('scripts/local-package/check-package.py').match(/== b'lm-resizer ([^']+)'/)?.[1],
 };
 for (const [name, actual] of Object.entries(installerDefaults)) {
   if (actual !== version) throw new Error(`${name} installer default ${actual} differs from ${version}`);
 }
-// Release signing key (security audit of 21 October 2026): the same key in both installers, and a
-// release is never prepared with installers that cannot verify any archive.
-const releaseKeys = {
-  posix: read('install.sh').match(/^release_key='([A-Za-z0-9+/=]*)'\r?$/m)?.[1],
-  powershell: read('install.ps1').match(/^\$releaseKey = '([A-Za-z0-9+/=]*)'\r?$/m)?.[1],
-};
-if (releaseKeys.posix === undefined || releaseKeys.powershell === undefined) {
-  throw new Error('install.sh or install.ps1 has no release key line');
+// The pinned public key is base64-encoded DER SubjectPublicKeyInfo (SPKI).
+// Both installers must contain exactly one assignment with the same value.
+function readPin(file, pattern) {
+  const matches = [...read(file).matchAll(pattern)];
+  if (matches.length !== 1) throw new Error(file + ': expected one public release key');
+  return matches[0][1];
 }
+const releaseKeys = {
+  posix: readPin('install.sh', /^release_spki_der='([A-Za-z0-9+/=]*)'\r?$/gm),
+  powershell: readPin('install.ps1', /^\$releaseSpkiDer = '([A-Za-z0-9+/=]*)'\r?$/gm),
+};
 if (releaseKeys.posix !== releaseKeys.powershell) {
   throw new Error('install.sh and install.ps1 carry different release keys (scripts/set-release-key.sh)');
+}
+if (releaseKeys.posix) {
+  const spki = { format: 'der', type: 'spki' };
+  const key = require('node:crypto').createPublicKey({
+    ...spki, key: Buffer.from(releaseKeys.posix, 'base64'),
+  });
+  if (key.asymmetricKeyType !== 'rsa' || !(key.asymmetricKeyDetails?.modulusLength >= 3072) ||
+      key.export(spki).toString('base64') !== releaseKeys.posix) {
+    throw new Error('Expected a canonical RSA public key (SPKI, at least 3072 bits)');
+  }
 }
 if (process.env.RELEASE_TAG && !releaseKeys.posix) {
   console.error('RELEASE_KEY_NOT_CONFIGURED: the installers carry no release signing key: run scripts/set-release-key.sh (docs/RELEASE.md)');
   process.exit(1);
 }
-// Before signing, prepared download commands belong only in the release guide.
-for (const file of ['README.md', 'README.fr.md']) {
+// A public verification key can precede the signed assets. Keep source-only
+// instructions valid until all three entry points offer both pinned downloads.
+const files = ['README.md', 'README.fr.md', 'docs/index.html'];
+const guide = read('docs/RELEASE.md');
+const expected = ['install.sh', 'install.ps1'].map(
+  installer => `https://raw.githubusercontent.com/phuetz/lm-resizer/v${version}/${installer}`,
+);
+const download = /https?:\/\/raw\.githubusercontent\.com\/phuetz\/lm-resizer\/[^\s"'<]+?\/install\.(?:sh|ps1)\b/g;
+const advertised = files.some(file => read(file).match(download));
+if (advertised && !releaseKeys.posix) throw new Error('Unsigned installer advertised');
+for (const url of expected) {
+  if (!guide.includes(url)) throw new Error(`docs/RELEASE.md lacks the prepared URL ${url}`);
+}
+for (const file of files) {
   const doc = read(file);
-  for (const installer of ['install.sh', 'install.ps1']) {
-    const pinnedUrl = `https://raw.githubusercontent.com/phuetz/lm-resizer/v${version}/${installer}`;
-    if (releaseKeys.posix) {
-      if (!doc.includes(pinnedUrl)) throw new Error(`${file} does not pin ${installer} to v${version}`);
-    } else {
-      if (doc.includes(pinnedUrl)) throw new Error(`${file} offers an unavailable signed installer`);
-      if (!read('docs/RELEASE.md').includes(pinnedUrl))
-        throw new Error(`docs/RELEASE.md has no prepared ${installer} text for v${version}`);
+  const links = doc.match(download) || [];
+  if (advertised) {
+    if (expected.some(url => !links.includes(url)) || links.some(url => !expected.includes(url))) {
+      throw new Error(`${file} must pin both installers to v${version}`);
     }
+  } else if (!doc.includes('RELEASE.md#prepared-installation-text-after-publication') ||
+             !doc.includes('#install-from-source')) {
+    throw new Error(`${file} must link to the source install and prepared release instructions`);
   }
-  if (!releaseKeys.posix && (!doc.includes('docs/RELEASE.md#prepared-installation-text-after-publication') ||
-      !doc.includes('](#install-from-source)')))
-    throw new Error(`${file} must direct candidate users to an existing-checkout source install`);
 }
 if (process.env.RELEASE_TAG && process.env.RELEASE_TAG !== `v${version}`) {
   throw new Error(`Tag ${process.env.RELEASE_TAG} differs from v${version}`);

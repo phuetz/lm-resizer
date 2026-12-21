@@ -1,60 +1,56 @@
 ---
 name: lm-resizer
-description: Keep noisy command output (tests, builds, package managers, diffs, logs, large JSON) out of the context window by running it through lm-resizer. Use whenever a shell command is likely to print more than a screen, when a previous command flooded the conversation, or when the user asks to save tokens. The full output always stays recoverable.
+description: Keep noisy command output (tests, builds, package managers, diffs, logs, large JSON) out of the context window by running it through lm-resizer. Use whenever a shell command is likely to print more than a screen, when a previous command flooded the conversation, or when the user asks to save tokens. Use the local archive to recover the original bytes.
 argument-hint: "[command to wrap]"
 allowed-tools: Bash(lm-resizer *), Bash(*/lm-resizer *), Read
 ---
 
 # lm-resizer — protect the context budget
 
-lm-resizer sits between a command and the model. It keeps errors, file paths and summaries, drops repeated noise, and stores the raw output locally so nothing is lost. It never executes anything on its own: you wrap the command explicitly.
+LM Resizer runs a command locally and can reduce supported output. Keep the child’s exit code and use the local archive when exact bytes matter.
 
 ## Binary
 
-The CLI is `lm-resizer` (`cargo build --release` → `target/release/lm-resizer`, or the `@phuetz/lm-resizer` npm package for the WebAssembly module). Check it is reachable with `lm-resizer stats` before relying on it; if it is missing, say so and run the command normally.
+Check `lm-resizer --version`. Build the CLI with `cargo build --release` in a source checkout. If it is unavailable, run the command normally and report that the wrapper was missing.
 
 ## When to wrap a command
 
-Wrap anything that is likely to print more than a screen:
+Use `exec` for long builds, package manager logs, direct diffs and large JSON output. Skip short commands such as `pwd` and interactive programs.
 
-- test runners (`cargo test`, `npm test`, `vitest`, `jest`, `pytest`, `dotnet test`, `go test`)
-- builds and package managers (`cargo build`, `npm install`, `dotnet build`, `pip install`, `mvn`, `gradle`)
-- long diffs, logs, `kubectl`/`aws` listings, big JSON payloads
-
-Do not wrap short, one-line commands (`git status`, `ls`, `pwd`): the wrapper would cost more than it saves.
+Recognized test runners such as `cargo test`, `pytest` and `npm test` keep the raw body on both success and failure. Wrap them when you need an archive or the exit status in JSON. Do not count on a shorter transcript.
 
 ## How to wrap
 
 ```bash
-lm-resizer exec --raw-on-failure -- <command>            # summary on success, RAW output when the command fails
-lm-resizer exec --raw-on-failure -q "why does test X fail" -- npm test   # query-aware: keeps what answers the question
-lm-resizer exec --raw-on-failure --stream -- cargo build --release      # long command: live stream, then the filtered result
-lm-resizer exec --json -- <command>                       # metadata (bytes before/after, steps, CCR key) instead of text
+lm-resizer exec --raw-on-failure -- cargo build --release
+lm-resizer exec --raw-on-failure -- npm test
+lm-resizer exec --raw-on-failure --stream -- cargo build --release
+lm-resizer exec --raw-on-failure --json --stream -- cargo build
 ```
 
-`--raw-on-failure` is the default you want: a failing command must never be summarised away. Always report the exit code of the wrapped command, not of `lm-resizer`.
+Use `--raw-on-failure` to keep failure output. With `--stream`, the live body appears once. With `--json --stream`, stderr carries the live output and stdout contains one JSON report with the `output` view, `exit_code`, counts and any `tee_hint`. Separate streams preserve order within each stream only.
 
 Preview a rewrite without running it: `lm-resizer rewrite <command>` / `lm-resizer rewrite-shell '<full shell line>'`.
 
 ## Recovering the full output
 
-Filtered does not mean lost. When you need the evidence:
+Read the ID from `[tee:<id>]`, JSON `tee_hint` (`[raw: <id>]`) or `tee list`. Check the archive before quoting exact output.
 
 ```bash
 lm-resizer tee list                 # raw recovery files written by exec
-lm-resizer tee read <file>          # print one of them
+lm-resizer tee read <id>            # print one of them
 lm-resizer retrieve <ccr-hash>      # fetch an offloaded blob by its CCR key (shown in the compressed output)
 ```
 
-Prefer retrieving a specific file over re-running the noisy command.
+For large archives, use `lm-resizer tee read --help` to choose a range. Report any missing archive explicitly.
 
 ## Measuring what you saved
 
 ```bash
-lm-resizer stats --markdown
+lm-resizer stats --json
 ```
 
-When you finish a task that used lm-resizer, add one line to your report: how many commands were wrapped and how many bytes/tokens were saved (from `stats`). Never claim savings you did not measure.
+Use a baseline or a dedicated state directory to measure a single task. Report measured byte and token counts separately. Test fixtures can contribute synthetic activity to the totals.
 
 ## MCP tools (if the server is installed)
 
@@ -64,10 +60,6 @@ When you finish a task that used lm-resizer, add one line to your report: how ma
 
 - `lm-resizer install-hooks --client claude --project-dir .` adds a marked, reversible guidance block to `CLAUDE.md`.
 - `lm-resizer init-native-hooks --client claude --project-dir .` installs a PreToolUse hook that routes supported commands through `exec` automatically. Remove with `uninstall-hooks`.
-
-## Pair it with Code Explorer
-
-If the Code Explorer skill is available, map the repository first (`code-explorer status`, then `context`/`impact`/`query`) and wrap the commands you run afterwards with lm-resizer. Understand, compress, act.
 
 ## Guardrails
 
