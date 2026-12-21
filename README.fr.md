@@ -59,7 +59,7 @@ Il faut [Rust](https://rustup.rs) 1.91 ou plus récent et un compilateur C/C++.
 cargo install --locked --git https://github.com/phuetz/lm-resizer lm-resizer
 ~~~
 
-Il n’y a pas encore de téléchargement signé pour la version 0.2.10 ([état, en anglais](docs/RELEASE.md#prepared-installation-text-after-publication)). Le guide détaille les [outils à installer d’abord sous Linux, macOS et Windows](docs/GUIDE.fr.md#install-from-source).
+Il n’y a pas encore de téléchargement signé pour la version 0.2.11 ([état, en anglais](docs/RELEASE.md#prepared-installation-text-after-publication)). Le guide détaille les [outils à installer d’abord sous Linux, macOS et Windows](docs/GUIDE.fr.md#install-from-source).
 
 ## Utiliser
 

@@ -1,8 +1,8 @@
 # Contrôles avant publication
 
-Les manifestes sont alignés sur 0.2.10 (sans tag ni publication). Le tag public `v0.2.9`
-désigne une révision antérieure sans binaires signés et reste inchangé. Les deux
-installateurs contiennent déjà la clé publique. La création du tag `v0.2.10` reste
+Les manifestes sont alignés sur 0.2.11. Les tags publics `v0.2.9` et `v0.2.10`
+désignent des révisions antérieures sans binaires signés et restent inchangés. Les deux
+installateurs contiennent déjà la clé publique. La création du tag `v0.2.11` reste
 le geste du mainteneur après validation de la CI et des preuves de plateforme.
 
 ## Conditions préalables

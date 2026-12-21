@@ -1,11 +1,10 @@
-# LM Resizer 0.2.10 — prepared release (untagged)
+# LM Resizer 0.2.10 — source tag
 
-`0.2.10` is prepared in the repository manifests and installer defaults. The
-public tag `v0.2.10` has not been created yet, and no signed binary archives
-are published for `0.2.10`. The earlier public tag `v0.2.9`
-(`8a039a75fbb739933ca421afde0da4cfe564726d`) remains untouched as a source-only
-tag with no signed binaries. [Build from source](GUIDE.md#install-from-source)
-until signed `v0.2.10` assets are published.
+The public tag `v0.2.10` contains source only. No signed binary archives were
+published for it: the passphrase of its signing key was lost before the first
+signature. [Version 0.2.11](RELEASE-NOTES-0.2.11.md) carries a new key. The
+earlier public tag `v0.2.9` (`8a039a75fbb739933ca421afde0da4cfe564726d`) also
+remains untouched as a source-only tag with no signed binaries.
 
 ## Signing and installation
 
@@ -47,8 +46,7 @@ Linux x86_64 release builds, workspace tests (including a Linux symlink
 replays, WASM packaging dry-run and publication gates pass locally on this
 revision.
 
-Before creating the `v0.2.10` tag and publishing signed archives, the
-maintainer still needs:
+Checks that were still open when these notes were written:
 
 - native Windows execution of `scripts/check-release.ps1`,
   `scripts/test-install-binary.ps1` and `scripts/local-package/build-windows.ps1`

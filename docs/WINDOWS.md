@@ -13,7 +13,7 @@ déjà dans le PATH.
 .\target\release\lm-resizer.exe config
 ```
 
-Cette version affiche `lm-resizer 0.2.10`, puis la deuxième commande affiche
+Cette version affiche `lm-resizer 0.2.11`, puis la deuxième commande affiche
 `hello`. Avec les réglages par défaut, le premier `exec` crée l’état sous
 `%LOCALAPPDATA%\lm-resizer`. Le champ `state_directory` de `config` indique
 le dossier réellement utilisé. Les archives peuvent contenir tout ce qui
@@ -47,13 +47,13 @@ Voir [leur copie dans un projet](CLAUDE_CODEX.md#add-project-instructions).
 
 ## Installation signée après publication
 
-**Aucune archive signée n’est publiée pour le tag v0.2.9**, et aucune archive
-signée n’est encore publiée pour `v0.2.10`. Utilisez les sources ci-dessus pour
+**Aucune archive signée n’est publiée pour les tags v0.2.9 et v0.2.10**, et aucune archive
+signée n’est encore publiée pour `v0.2.11`. Utilisez les sources ci-dessus pour
 tester cette révision préparée.
 
 Pour une future version signée, adaptez le numéro dans les exemples de cette
 section. Utilisez le script du même tag que les trois fichiers correspondants,
-ici nommés à titre d’exemple `lm-resizer-0.2.10-windows-x86_64.zip`, son
+ici nommés à titre d’exemple `lm-resizer-0.2.11-windows-x86_64.zip`, son
 `.zip.sha256` et sa signature `.zip.sig`. Par défaut, le script place le binaire
 dans `$HOME\.local\bin` et ajoute le dossier au PATH utilisateur s’il manque.
 Les variables existantes du PATH restent sous leur forme d’origine. Un chemin
@@ -68,8 +68,8 @@ télécharger le script avec son propre moteur TLS. Dans PowerShell ou cmd.exe :
 Node.js doit déjà être installé pour ce repli ; LM Resizer ne l’installe pas.
 
 ```text
-node -e "require('https').get('https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.10/install.ps1',{rejectUnauthorized:true},r=>{if(r.statusCode!==200)throw Error('HTTP '+r.statusCode);r.pipe(require('fs').createWriteStream('lm-install-0.2.10.ps1',{flags:'wx'}));}).on('error',e=>{throw e;})"
-powershell -NoProfile -File .\lm-install-0.2.10.ps1
+node -e "require('https').get('https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.ps1',{rejectUnauthorized:true},r=>{if(r.statusCode!==200)throw Error('HTTP '+r.statusCode);r.pipe(require('fs').createWriteStream('lm-install-0.2.11.ps1',{flags:'wx'}));}).on('error',e=>{throw e;})"
+powershell -NoProfile -File .\lm-install-0.2.11.ps1
 ```
 
 Le fichier doit être nouveau. Le script essaie HTTPS PowerShell avec TLS 1.2,

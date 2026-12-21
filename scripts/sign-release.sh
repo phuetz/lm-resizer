@@ -6,27 +6,41 @@
 #   scripts/sign-release.sh --key PRIVEE.pem --tag vX.Y.Z   # brouillon GitHub : télécharge, signe, téléverse les .sig
 #   scripts/sign-release.sh --key PRIVEE.pem --dir DOSSIER  # signe sur place les archives d'un dossier (hors réseau)
 #
+# openssl demande la phrase de passe de la clé au clavier. --passphrase-file FICHIER la lit dans un
+# fichier que seul son propriétaire peut ouvrir (droits 600 ou 400), sans jamais l'afficher.
+#
 # Avec --dir, la clé est lue dans l'install.sh du dépôt (--installer pour un autre fichier) ;
 # avec --tag, dans l'install.sh du tag. Voir docs/RELEASE.md.
 set -eu
 
 root="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 usage() {
-  echo "usage: $0 --key PRIVATE.pem (--tag vX.Y.Z | --dir DIR) [--installer install.sh]" >&2
+  echo "usage: $0 --key PRIVATE.pem (--tag vX.Y.Z | --dir DIR) [--installer install.sh] [--passphrase-file FILE]" >&2
   exit 2
 }
-private="" tag="" dir="" installer=""
+private="" tag="" dir="" installer="" phrase=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --key) [ "$#" -ge 2 ] || usage; private="$2"; shift 2 ;;
     --tag) [ "$#" -ge 2 ] || usage; tag="$2"; shift 2 ;;
     --dir) [ "$#" -ge 2 ] || usage; dir="$2"; shift 2 ;;
     --installer) [ "$#" -ge 2 ] || usage; installer="$2"; shift 2 ;;
+    --passphrase-file) [ "$#" -ge 2 ] && [ -n "$2" ] || usage; phrase="$2"; shift 2 ;;
     *) usage ;;
   esac
 done
 [ -n "$private" ] || usage
 { [ -n "$tag" ] && [ -z "$dir" ]; } || { [ -z "$tag" ] && [ -n "$dir" ]; } || usage
+
+if [ -n "$phrase" ]; then
+  # Une phrase lisible par d'autres comptes ne protège plus la clé.
+  [ -f "$phrase" ] && [ -s "$phrase" ] || { echo "$phrase: no passphrase file" >&2; exit 1; }
+  [ -z "$(find -H "$phrase" \( -perm -040 -o -perm -020 -o -perm -010 -o -perm -004 -o -perm -002 -o -perm -001 \))" ] || {
+    echo "$phrase is open to other accounts: chmod 600 it first" >&2; exit 1;
+  }
+  case "$phrase" in /*) ;; *) phrase="$PWD/$phrase" ;; esac
+fi
+case "$private" in /*) ;; *) private="$PWD/$private" ;; esac
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT HUP INT TERM
@@ -73,7 +87,7 @@ fi
 signed=0
 for file in *.tar.gz *.zip SHA256SUMS; do
   [ -f "$file" ] || continue
-  openssl dgst -sha256 -sign "$private" -out "$file.sig" "$file"
+  openssl dgst -sha256 -sign "$private" ${phrase:+-passin "file:$phrase"} -out "$file.sig" "$file"
   openssl dgst -sha256 -verify "$work/release-key.pem" -signature "$file.sig" "$file" >/dev/null 2>&1 || {
     echo "$file.sig does not verify with the key of $installer: wrong private key, or that installer carries another public key (scripts/set-release-key.sh)?" >&2
     rm -f "$file.sig"

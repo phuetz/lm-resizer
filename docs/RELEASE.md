@@ -49,11 +49,11 @@ archives to a release.
 
 ## Commands
 
-The source tag `v0.2.9` already exists. It points to earlier code and has no
-signed binary release. Leave it in place. The manifests, installer defaults,
-examples, URL inventory and notes are aligned on `0.2.10` without creating the
-tag yet. Verify the exact public tree, its history and all platform CI runs
-before creating `v0.2.10`.
+The source tags `v0.2.9` and `v0.2.10` already exist. They point to earlier code
+and have no signed binary release. Leave them in place. The manifests, installer
+defaults, examples, URL inventory and notes are aligned on `0.2.11`. Verify the
+exact public tree, its history and all platform CI runs before creating
+`v0.2.11`.
 
 For the approved tag, run **Prepare binary release draft** with that tag
 and `confirm=PREPARE_DRAFT`. The workflow builds four platform archives,
@@ -81,9 +81,13 @@ never goes to GitHub: no secret, no workflow step signs.
 
 Both current installers embed the same RSA-3072 public verification key.
 Its SHA-256 over DER SubjectPublicKeyInfo is
-`d8904312138b23767279cbccf5e0a32dce83cde8284660530e95b3c39fa9a5ab`.
+`3997d05275e5f4b3b7dac5066719be3628532d13f1e42e5e65a01246ac7a3abc`.
 Verify this value through an independent channel. The key in this tree is
 public. The matching private key must remain with the maintainer.
+
+This key replaces, from `0.2.11`, the one carried by the source tags `v0.2.9` and
+`v0.2.10`. The passphrase of that earlier key was lost before it signed any
+release. It did not leak, and no published archive depends on it.
 
 If a future installer has an empty key, it stops with `RELEASE_KEY_NOT_CONFIGURED`
 before downloading an archive. With `RELEASE_TAG` and `CONFIRM=PREPARE_DRAFT`,
@@ -112,6 +116,11 @@ For each release, after **Prepare binary release draft** and before publishing:
 ```sh
 scripts/sign-release.sh --key lm-resizer-release.key --tag vX.Y.Z
 ```
+
+`openssl` asks for the passphrase on the terminal. `--passphrase-file FILE` reads
+it from a file instead. The script refuses a file that other accounts can open.
+Whoever controls the account that holds both files can sign: keep a copy of the
+passphrase away from the key, and never store either on GitHub.
 
 The script refuses a release that is not a draft, downloads its archives,
 prints their `SHA256SUMS` and asks you to compare them with the hashes printed
@@ -191,15 +200,15 @@ GitHub Actions:
 
 ## Prepared installation text after publication
 
-This template shows the prepared manifest version (`0.2.10`) for consistency checking.
-**Do not run these commands against `v0.2.9` or before signed `v0.2.10` assets are published.**
-`v0.2.9` has no signed assets, and `v0.2.10` must be tagged, built, signed and verified
+This template shows the prepared manifest version (`0.2.11`) for consistency checking.
+**Do not run these commands against `v0.2.9` or `v0.2.10`, or before signed `v0.2.11` assets are published.**
+The earlier tags have no signed assets, and `v0.2.11` must be tagged, built, signed and verified
 before including these commands in the READMEs and website. Keep verification enabled.
 
 Linux and macOS:
 
 ~~~sh
-curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.10/install.sh -o install.sh && sh install.sh
+curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.sh -o install.sh && sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
 lm-resizer --version
 ~~~
@@ -207,7 +216,7 @@ lm-resizer --version
 Windows PowerShell:
 
 ~~~powershell
-irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.10/install.ps1 | iex
+irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.ps1 | iex
 ~~~
 
 The installer checks the archive’s SHA-256, its signature with the embedded
@@ -222,7 +231,7 @@ Once tagged, the source tag is available independently of signed binaries (the d
 directory is `~/.local/state/lm-resizer`, so a clone at `~/lm-resizer` stays clean):
 
 ~~~sh
-git clone --branch v0.2.10 https://github.com/phuetz/lm-resizer.git
+git clone --branch v0.2.11 https://github.com/phuetz/lm-resizer.git
 cd lm-resizer
 ~~~
 

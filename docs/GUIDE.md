@@ -2,7 +2,7 @@
 
 LM Resizer is a local Rust CLI that reduces noisy command output. It runs commands, builds compact views of supported output and stores the original bytes for later retrieval. It also offers MCP tools and an HTTP proxy. The CLI works without an account or a language model. On the bundled synthetic JSON demonstration, it reduced 36751 bytes to 2700 and 12735 tokens to 1340 (`o200k_base`, exact count), with byte-for-byte recovery. These measurements describe this fixture only; reproduce them with `python3 scripts/demo.py` (see below).
 
-**Version 0.2.10 (prepared, untagged).** The earlier public tag `v0.2.9` is source-only and has no signed binaries. Both installers contain the public verification key. No signed binaries are published for `0.2.10` yet. The [0.2.9 release notes](RELEASE-NOTES-0.2.9.md#validation-and-limitations) record the previous source tag. The [0.2.10 release notes](RELEASE-NOTES-0.2.10.md#validation-and-limitations) describe the prepared release and its remaining platform checks.
+**Version 0.2.11 (prepared).** The earlier public tags `v0.2.9` and `v0.2.10` are source-only and have no signed binaries. Both installers contain the public verification key. No signed binaries are published for `0.2.11` yet. The [0.2.10 release notes](RELEASE-NOTES-0.2.10.md#validation-and-limitations) record the previous source tag. The [0.2.11 release notes](RELEASE-NOTES-0.2.11.md#validation-and-limitations) describe the prepared release and its remaining platform checks.
 
 [Français](GUIDE.fr.md) · [CLI reference (FR)](CLI-REFERENCE.md) · [Publication gates (FR)](PUBLICATION.md)
 
@@ -78,7 +78,7 @@ On Windows, the first command is `lm-resizer exec -- cmd.exe /d /c echo hello`. 
 
 ## Recover the exact output
 
-Read an identifier from the output, the JSON `tee_hint`, or `tee list`, then run `lm-resizer tee read <id>`. A JSON hint looks like `[raw: 5891b5b522d5]`; archives use `.log`. `lm-resizer --version` reports `lm-resizer 0.2.10`.
+Read an identifier from the output, the JSON `tee_hint`, or `tee list`, then run `lm-resizer tee read <id>`. A JSON hint looks like `[raw: 5891b5b522d5]`; archives use `.log`. `lm-resizer --version` reports `lm-resizer 0.2.11`.
 
 ~~~bash
 lm-resizer tee read <id> --lines 120:140
@@ -130,7 +130,7 @@ sudo apt-get install -y --no-install-recommends ca-certificates curl git gcc g++
 
 Earlier candidate builds and source installation were checked on Linux x86_64 and Windows x86_64 with Rust 1.95.0. This is separate from signed installation; see the validation details above. Other platforms have not been reverified.
 
-Run from an existing checkout of the prepared revision, or clone the repository from any parent directory (the tagged `v0.2.10` checkout command stays in the [release guide](RELEASE.md#prepared-installation-text-after-publication) until the maintainer creates the tag).
+Run from an existing checkout of the prepared revision, or clone the repository from any parent directory (the tagged `v0.2.11` checkout command stays in the [release guide](RELEASE.md#prepared-installation-text-after-publication) until the maintainer creates the tag).
 
 ~~~sh
 git clone https://github.com/phuetz/lm-resizer.git

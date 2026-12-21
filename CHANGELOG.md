@@ -1,9 +1,19 @@
 # Changelog
 
-## [0.2.10] - Unreleased
+## [0.2.11] - 2026-12-21
 
-Prepared release following the source-only public tag `v0.2.9` (kept untouched).
-No `v0.2.10` tag or signed binaries have been published yet. See the
+New release signing key. See the
+[0.2.11 release notes](docs/RELEASE-NOTES-0.2.11.md).
+
+- Replace the public verification key in both installers. The passphrase of the
+  earlier key was lost before it signed any release. That key did not leak.
+- Add `--passphrase-file` to `scripts/sign-release.sh`. It refuses a file that
+  other accounts can open, and the passphrase is never displayed.
+- Keep the source-only tags `v0.2.9` and `v0.2.10` untouched.
+
+## [0.2.10] - 2026-12-21
+
+Source-only public tag. No signed binaries were published for it. See the
 [0.2.10 release notes](docs/RELEASE-NOTES-0.2.10.md).
 
 ### Version and release preparation
@@ -11,8 +21,8 @@ No `v0.2.10` tag or signed binaries have been published yet. See the
 - Align workspace manifests, `Cargo.lock`, npm WASM metadata, plugin manifests,
   installer defaults, local package checks and prepared release documentation
   on `0.2.10` without rewriting `v0.2.9`.
-- Keep signed download commands in `docs/RELEASE.md` until signed `v0.2.10`
-  assets are published and verified on all target platforms.
+- Keep signed download commands in `docs/RELEASE.md` until signed assets are
+  published and verified on all target platforms.
 
 ### Windows changes after v0.2.9
 

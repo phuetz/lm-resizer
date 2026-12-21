@@ -173,7 +173,7 @@ namespace LmResizer {
 }
 # LM_RESIZER_PATH_HELPER_END
 
-$version = if ($env:LM_RESIZER_VERSION) { $env:LM_RESIZER_VERSION } else { "0.2.10" }
+$version = if ($env:LM_RESIZER_VERSION) { $env:LM_RESIZER_VERSION } else { "0.2.11" }
 if ($version -notmatch '^[0-9A-Za-z.+-]+$') { throw "Invalid version: $version" }
 if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne [Runtime.InteropServices.Architecture]::X64) {
   throw "Only Windows x86_64 is supported"
@@ -184,7 +184,7 @@ if ([Runtime.InteropServices.RuntimeInformation]::OSArchitecture -ne [Runtime.In
 # holds the private key outside GitHub (docs/RELEASE.md). The .sha256 file comes from the same
 # release as the archive: it detects a damaged download, not a replaced one. Only this signature
 # ties the archive to the maintainer.
-$releaseSpkiDer = 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAwKrx6Y1WFfGgBGEm+rIc9mW92je7hI/7CX4id5Q6/Nwfqjq+LKd2X2KOyfA62qDsFLte2dBFA5/4TSNmUtgnaaI238GJCa5oQzWDBfP7/Y6FCVLFmy0Cifuz+Pm9sK24XGPa9VsIbbmgbf96e3z3lN+rwM8hy4UWo3JFX1ZZCqfexQF6V5mfA4uz/wf6Rq33jnMH1be/3Ta3g3l2oBsVrOOJqHbzUDKmVNcJDKOqXMnt9QG2ghcyCvkIyoCGJMzvCp9loalL2W2My4NXNyBm3ZdQo7gr54caJqlyuhQn+YXIMCklf0OFy6Nt9AJjUa4gKsFwN/C5l4yUZMHAx0DaKeJO2Ph/cTPu25IqoBk/jERAZiddFvhvUkXnmGjKJTXPKTN6ajouxOihTmCWrWqBxnFNw37qNnrNeuLjrvIE9TXjPOGKFACe8zMcSwdhlLu3B9dFddv0D9yyWMngxNqRkQTMBMWsr6EB6w0pZgjvi9+migCxupEWnm97I9gUBKWbAgMBAAE='
+$releaseSpkiDer = 'MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAtGYcx8+Ay/fKpKY9lf1WKboXWeOMZECLaGeUYzriUiKT71ZZ8xv/iTtaVlr8tMvwqQLtYMQu8PdRiu8NbqcemprbDYERu7T73Fd+3fh3JSICen9+9gN0f77OWO3BD+fHcEDqDw+/amVCIr4xzyPB3caWiwlDuUmxsAyhhVRMC2eUvx17TLjk9I4w0/YVC1rc8pNq6bPZMxPGH1hruPJ12E7hK5Vx1FVVBIuY19Jnp/6UDyFs2mFUZlmpJUlT1GeBfUlThRLVZwutCqnE14VDNQpkvsolFhuXXqnNVfFia8a6OSWgtgaSHAp9ya2MWV4jWaqjdwPqNt6M4+qewdcH+A13i+SM4Za3Zh1o4RrKErylyCRcsY7vNhP1FmWYp+UWr5xkVRLr/1UnY8B60R96/jS0DXzzH5HyW+K1tPoCi/3+EYyyJLZ6td5QV4vy0rKgTE4dgONig+7sUR6ycVVlLWuL6EXonq2i3Ua3TtcHd/tj6Vyzrdpg3vRCEN4T0dW3AgMBAAE='
 if (-not $releaseSpkiDer) {
   throw "RELEASE_KEY_NOT_CONFIGURED: this copy of install.ps1 carries no release signing key: it cannot verify any archive. Use the install.ps1 of a published release tag, or build from source (see the README)."
 }

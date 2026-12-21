@@ -64,6 +64,22 @@ if [ "$keyed" = 1 ]; then
   # L'outil du mainteneur, qui vérifie aussi la signature avec la clé de l'installeur.
   sh "$root/scripts/sign-release.sh" --key "$tmp/release.key" --dir "$tmp/legit" \
     --installer "$tmp/install.sh" >/dev/null
+  # Clé chiffrée et phrase lue dans un fichier : même signature (PKCS#1 v1.5 est déterministe) ;
+  # refus d'une phrase fausse et d'un fichier ouvert aux autres comptes.
+  (umask 077; openssl rand -hex 24 > "$tmp/phrase"; openssl rand -hex 24 > "$tmp/wrong-phrase")
+  openssl pkey -in "$tmp/release.key" -aes-256-cbc -passout "file:$tmp/phrase" -out "$tmp/locked.key"
+  mkdir "$tmp/locked"
+  cp "$tmp/legit/$archive" "$tmp/legit/$archive.sha256" "$tmp/locked/"
+  sign_locked() {
+    sh "$root/scripts/sign-release.sh" --key "$tmp/locked.key" --dir "$tmp/locked" \
+      --installer "$tmp/install.sh" --passphrase-file "$1" >/dev/null 2>&1 </dev/null
+  }
+  if sign_locked "$tmp/wrong-phrase"; then echo "FAIL: signed with a wrong passphrase"; exit 1; fi
+  chmod 644 "$tmp/phrase"
+  if sign_locked "$tmp/phrase"; then echo "FAIL: accepted a passphrase file open to others"; exit 1; fi
+  chmod 600 "$tmp/phrase"
+  sign_locked "$tmp/phrase" || { echo "FAIL: could not sign with the passphrase file"; exit 1; }
+  cmp "$tmp/legit/$archive.sig" "$tmp/locked/$archive.sig"
 else
   openssl dgst -sha256 -sign "$tmp/release.key" -out "$tmp/legit/$archive.sig" "$tmp/legit/$archive"
 fi
