@@ -78,6 +78,27 @@ def signed_mach_o(cpu, *, identifier=b'fixture', strings=b'\0Native CLI\0', symb
     return prefix.ljust(signature_offset, b'\0') + signature
 
 
+def pe_with_exceptions(entries, *, strings=b'\0Native CLI\0', padding=b'', directory=None, machine=0x8664):
+    """Make an x64 executable whose exception table holds the given address triplets."""
+    code = b'\x31\xc0\xc3'
+    table = b''.join(struct.pack('<3I', *entry) for entry in entries) + padding
+    header = bytearray(88 + 240 + 3 * 40)
+    header[:2] = b'MZ'
+    struct.pack_into('<I', header, 60, 64)
+    struct.pack_into('<4sHH12xH', header, 64, b'PE\0\0', machine, 3, 240)
+    struct.pack_into('<H', header, 88, 0x20b)
+    struct.pack_into('<I', header, 88 + 108, 16)
+    struct.pack_into('<II', header, 88 + 136, *(directory or (0x900000, 12 * len(entries))))
+    offset = len(header)
+    for i, (name, address, length, content, flags) in enumerate([
+            (b'.text', 0x1000, 0x500000, code, 0x60000020),
+            (b'.rdata', 0x600000, 0x1000, strings, 0x40000040),
+            (b'.pdata', 0x900000, len(table), table, 0x40000040)]):
+        struct.pack_into('<8s4I12xI', header, 88 + 240 + i * 40, name, length, address, len(content), offset, flags)
+        offset += len(content)
+    return bytes(header) + code + strings + table
+
+
 class NativeSurface(unittest.TestCase):
     def run_check(self, payload, tree='lm-resizer v0.2.9\n', help_text=b'Native CLI\n'):
         def output(args, **kwargs):
@@ -164,6 +185,30 @@ class NativeSurface(unittest.TestCase):
                     with self.assertRaisesRegex(AssertionError, 'forbidden name in published binary strings'):
                         self.run_check(image)
 
+    # The bytes of address 0x4b7472 read "rtK". The first Windows build of 0.2.11
+    # was refused for three such bytes in its exception table.
+    FUNCTION = (0x1000, 0x4b7472, 0x600000)
+
+    def test_windows_exception_addresses_are_not_labels(self):
+        image = pe_with_exceptions([self.FUNCTION, (0x4b7480, 0x4b7490, 0x600000)])
+        self.assertIn(b'\0rtK\0', image)
+        self.run_check(image)
+
+    def test_windows_exception_table_cannot_hide_a_label(self):
+        label = struct.unpack('<I', b'\0rtk')[0]
+        for case, image in [
+                ('string beside the table', pe_with_exceptions([(0x1000, 0x1010, 0x600000)], strings=b'\0rtK\0')),
+                ('bytes after the table', pe_with_exceptions([(0x1000, 0x1010, 0x600000)], padding=b'\0rtK\0')),
+                ('entry outside the code', pe_with_exceptions([(0x1000, label, 0x600000)])),
+                ('functions out of order', pe_with_exceptions([self.FUNCTION, (0x1000, 0x1010, 0x600000)])),
+                ('incomplete entry', pe_with_exceptions([self.FUNCTION], directory=(0x900000, 11))),
+                ('directory outside the file', pe_with_exceptions([self.FUNCTION], directory=(0x900000, 24))),
+                ('another processor', pe_with_exceptions([self.FUNCTION], machine=0xaa64))]:
+            stderr = io.StringIO()
+            with self.subTest(case=case), contextlib.redirect_stderr(stderr):
+                with self.assertRaisesRegex(AssertionError, 'forbidden name in published binary strings'):
+                    self.run_check(image)
+                self.assertIn(f'offset 0x{image.lower().index(b"rtk"):x}:', stderr.getvalue())
 
 if __name__ == '__main__':
     unittest.main()

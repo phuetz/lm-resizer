@@ -88,6 +88,34 @@ def mach_o_non_string_ranges(data):
             yield from mach_o_page_hashes(data, offset, size)
 
 
+def pe_exception_table(data, pe, optional_size, sections):
+    """Yield the x64 exception table: triplets of 32-bit addresses, never text."""
+    machine, = struct.unpack_from('<H', data, pe + 4)
+    optional = pe + 24
+    if machine != 0x8664 or optional_size < 144:  # Up to the fourth data directory
+        return
+    magic, = struct.unpack_from('<H', data, optional)
+    directories, = struct.unpack_from('<I', data, optional + 108)
+    if magic != 0x20b or directories < 4:  # PE32+
+        return
+    address, size = struct.unpack_from('<II', data, optional + 136)
+    if not size:
+        return
+    code = [(start, start + length) for start, length, _, _, flags in sections if flags & 0x20]
+    holders = [offset + address - start for start, _, offset, raw, flags in sections
+               if start <= address and address + size <= start + raw and not flags & 0x20]
+    if size % 12 or len(holders) != 1 or holders[0] + size > len(data):
+        raise ValueError('invalid exception directory')
+    # Accept the range only if every entry is what the loader expects: functions
+    # in increasing order, inside the code. A label cannot satisfy that by itself.
+    previous = 0
+    for begin, end, _ in struct.iter_unpack('<3I', data[holders[0]:holders[0] + size]):
+        if not previous <= begin < end or not any(low <= begin and end <= high for low, high in code):
+            raise ValueError('invalid exception entry')
+        previous = end
+    yield holders[0], size
+
+
 def non_string_ranges(data):
     """Yield (file offset, size) for known non-string bytes in the release formats."""
     if data.startswith(b'\x7fELF\x02\x01'):  # ELF64, little endian
@@ -107,10 +135,13 @@ def non_string_ranges(data):
             return
         count, optional_size = struct.unpack_from('<H12xH', data, pe + 6)
         table = pe + 24 + optional_size
+        sections = []
         for i in range(count):
-            size, offset, flags = struct.unpack_from('<II12xI', data, table + 40 * i + 16)
+            length, address, size, offset, flags = struct.unpack_from('<4I12xI', data, table + 40 * i + 8)
+            sections.append((address, length, offset, size, flags))
             if flags & 0x20:  # IMAGE_SCN_CNT_CODE
                 yield offset, size
+        yield from pe_exception_table(data, pe, optional_size, sections)
 
 
 def printable_strings(data):

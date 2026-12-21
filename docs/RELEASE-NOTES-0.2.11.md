@@ -24,6 +24,9 @@ depends on it.
   a file instead of the terminal. It refuses a file that other accounts can open
   and never displays the passphrase. The installer verification bench covers a
   correct passphrase, a wrong one and a file open to others.
+- **Windows release check**: the scan for third-party product names no longer
+  reads the addresses of a valid x64 exception table as text. Everything else in
+  the executable is still scanned, and an invalid table is scanned in full.
 - **Version alignment** of manifests, `Cargo.lock`, npm metadata, plugin
   manifests, installer defaults and documentation.
 

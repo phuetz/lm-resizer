@@ -9,6 +9,7 @@ New release signing key. See the
   earlier key was lost before it signed any release. That key did not leak.
 - Add `--passphrase-file` to `scripts/sign-release.sh`. It refuses a file that
   other accounts can open, and the passphrase is never displayed.
+- Stop the Windows release check from reading exception table addresses as text.
 - Keep the source-only tags `v0.2.9` and `v0.2.10` untouched.
 
 ## [0.2.10] - 2026-12-21
