@@ -2,13 +2,25 @@
 
 LM Resizer is a local Rust CLI that reduces noisy command output. It runs commands, builds compact views of supported output and stores the original bytes for later retrieval. It also offers MCP tools and an HTTP proxy. The CLI works without an account or a language model. On the bundled synthetic JSON demonstration, it reduced 36751 bytes to 2700 and 12735 tokens to 1340 (`o200k_base`, exact count), with byte-for-byte recovery. These measurements describe this fixture only; reproduce them with `python3 scripts/demo.py` (see below).
 
-**Version 0.2.11 (prepared).** The earlier public tags `v0.2.9` and `v0.2.10` are source-only and have no signed binaries. Both installers contain the public verification key. No signed binaries are published for `0.2.11` yet. The [0.2.10 release notes](RELEASE-NOTES-0.2.10.md#validation-and-limitations) record the previous source tag. The [0.2.11 release notes](RELEASE-NOTES-0.2.11.md#validation-and-limitations) describe the prepared release and its remaining platform checks.
+**Version 0.2.11.** Signed archives for Linux x86_64, macOS (x86_64 and arm64) and Windows x86_64 are on the [release page](https://github.com/phuetz/lm-resizer/releases/tag/v0.2.11). The earlier public tags `v0.2.9` and `v0.2.10` are source-only and have no signed binaries. Both installers contain the public verification key. The public installer has been run end to end on Linux x86_64; that check is still to be done on macOS and Windows. The [0.2.10 release notes](RELEASE-NOTES-0.2.10.md#validation-and-limitations) record the previous source tag. The [0.2.11 release notes](RELEASE-NOTES-0.2.11.md#validation-and-limitations) describe this release and its platform checks.
 
 [Français](GUIDE.fr.md) · [CLI reference (FR)](CLI-REFERENCE.md) · [Publication gates (FR)](PUBLICATION.md)
 
 ## Install
 
-[Install from source](#install-from-source). To try fixes made after the tag, use an existing checkout that contains them. See the [Windows guide (FR)](WINDOWS.md) for first launch and byte recovery. Download commands remain in the [release guide](RELEASE.md#prepared-installation-text-after-publication) pending signed archives.
+Linux and macOS (needs `openssl`; add `~/.local/bin` to your PATH if needed):
+
+~~~sh
+curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.sh -o install.sh && sh install.sh
+~~~
+
+Windows PowerShell:
+
+~~~powershell
+irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.ps1 | iex
+~~~
+
+You can also [install from source](#install-from-source). To try fixes made after the tag, use an existing checkout that contains them. See the [Windows guide (FR)](WINDOWS.md) for first launch and byte recovery. The [release guide](RELEASE.md#prepared-installation-text-after-publication) explains what the installers check.
 
 ## Reproduce a measured example
 
@@ -130,7 +142,7 @@ sudo apt-get install -y --no-install-recommends ca-certificates curl git gcc g++
 
 Earlier candidate builds and source installation were checked on Linux x86_64 and Windows x86_64 with Rust 1.95.0. This is separate from signed installation; see the validation details above. Other platforms have not been reverified.
 
-Run from an existing checkout of the prepared revision, or clone the repository from any parent directory (the tagged `v0.2.11` checkout command stays in the [release guide](RELEASE.md#prepared-installation-text-after-publication) until the maintainer creates the tag).
+Run from an existing checkout, or clone the repository from any parent directory (add `--branch v0.2.11` to build exactly the published version).
 
 ~~~sh
 git clone https://github.com/phuetz/lm-resizer.git

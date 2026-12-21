@@ -53,13 +53,27 @@ Test results are left whole on purpose. Tokens are counted with `o200k_base`, an
 
 ## Install
 
-You need [Rust](https://rustup.rs) 1.91 or newer and a C/C++ compiler.
+Linux x86_64 and macOS (needs `openssl`):
+
+~~~bash
+curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.sh -o install.sh && sh install.sh
+~~~
+
+Windows x86_64, in PowerShell:
+
+~~~powershell
+irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.ps1 | iex
+~~~
+
+The installer checks the signature, the SHA-256 and the version before it installs anything. On Linux and macOS, add `~/.local/bin` to your PATH if it is not there yet. All files are on the [release page](https://github.com/phuetz/lm-resizer/releases/tag/v0.2.11).
+
+To build from source, you need [Rust](https://rustup.rs) 1.91 or newer and a C/C++ compiler:
 
 ~~~bash
 cargo install --locked --git https://github.com/phuetz/lm-resizer lm-resizer
 ~~~
 
-There is no signed download for version 0.2.11 yet ([status](docs/RELEASE.md#prepared-installation-text-after-publication)). The guide covers the [tools to install first on Linux, macOS and Windows](docs/GUIDE.md#install-from-source).
+The guide covers the [tools to install first on Linux, macOS and Windows](docs/GUIDE.md#install-from-source).
 
 ## Use
 

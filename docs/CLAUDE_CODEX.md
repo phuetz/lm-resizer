@@ -18,7 +18,7 @@ Choose MCP for explicit tool calls, `install-hooks` for project instructions tha
 
 ## Install
 
-Follow the [guide](GUIDE.md#install-from-source) for official Rustup setup and native build prerequisites. The earlier v0.2.9 and v0.2.10 tags have source only, and 0.2.11 is prepared without signed archives yet. Both installers pin the public verification key. Use an existing checkout of the prepared revision. Then, once Rustup is on PATH, build and
+Follow the [guide](GUIDE.md#install-from-source) for official Rustup setup and native build prerequisites. Version 0.2.11 also has signed archives and [one-command installers](GUIDE.md#install); the earlier v0.2.9 and v0.2.10 tags have source only. To build from source, use an existing checkout. Then, once Rustup is on PATH, build and
 install from its root. Source builds require Rust 1.91 or newer for the CLI (core/wasm: 1.89; pinned toolchain: 1.95.0), Git and native C/C++ build tools (MSVC C++ tools and Windows SDK in Visual Studio Build Tools on Windows):
 
 Linux/macOS (Bash):

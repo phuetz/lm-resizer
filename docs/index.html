@@ -209,8 +209,15 @@
     </section>
 
     <section id="start">
-      <h2>Quick start from source</h2>
-      <p>Version <code>0.2.11</code> is prepared for source builds (the earlier <code>v0.2.9</code> and <code>v0.2.10</code> tags are source-only). Both installers contain the public verification key, and no signed binaries are published yet. Check the <a href="https://github.com/phuetz/lm-resizer/blob/main/docs/GUIDE.md#install-from-source">source installation prerequisites</a> and run the following commands at the root of your chosen checkout. The <a href="RELEASE.md#prepared-installation-text-after-publication">release checklist</a> covers signed downloads.</p>
+      <h2>Quick start</h2>
+      <p>Version <code>0.2.11</code> has <a href="https://github.com/phuetz/lm-resizer/releases/tag/v0.2.11">signed archives</a> for Linux x86_64, macOS and Windows x86_64. The installers check the signature, the SHA-256 and the version first.</p>
+      <div class="grid2">
+        <pre><span class="c"># Linux and macOS</span>
+curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.sh -o install.sh &amp;&amp; sh install.sh</pre>
+        <pre><span class="c"># Windows PowerShell</span>
+irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.ps1 | iex</pre>
+      </div>
+      <p>To build from source, check the <a href="https://github.com/phuetz/lm-resizer/blob/main/docs/GUIDE.md#install-from-source">source installation prerequisites</a> and run the following commands at the root of your chosen checkout. The <a href="RELEASE.md#prepared-installation-text-after-publication">release checklist</a> explains the checks.</p>
       <div class="grid2">
         <pre><span class="c"># Build a local executable</span>
 cargo build --release --locked

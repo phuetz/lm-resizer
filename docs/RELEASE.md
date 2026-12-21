@@ -51,9 +51,9 @@ archives to a release.
 
 The source tags `v0.2.9` and `v0.2.10` already exist. They point to earlier code
 and have no signed binary release. Leave them in place. The manifests, installer
-defaults, examples, URL inventory and notes are aligned on `0.2.11`. Verify the
-exact public tree, its history and all platform CI runs before creating
-`v0.2.11`.
+defaults, examples, URL inventory and notes are aligned on `0.2.11`, published
+with signed archives on 2026-12-21. For the next version, verify the exact public
+tree, its history and all platform CI runs before creating the tag.
 
 For the approved tag, run **Prepare binary release draft** with that tag
 and `confirm=PREPARE_DRAFT`. The workflow builds four platform archives,
@@ -200,10 +200,10 @@ GitHub Actions:
 
 ## Prepared installation text after publication
 
-This template shows the prepared manifest version (`0.2.11`) for consistency checking.
-**Do not run these commands against `v0.2.9` or `v0.2.10`, or before signed `v0.2.11` assets are published.**
-The earlier tags have no signed assets, and `v0.2.11` must be tagged, built, signed and verified
-before including these commands in the READMEs and website. Keep verification enabled.
+These commands install the signed `0.2.11` release.
+**Do not run them against `v0.2.9` or `v0.2.10`: those tags have no signed assets.**
+A later version must be tagged, built, signed and verified before its commands go into
+the READMEs and website. Keep verification enabled.
 
 Linux and macOS:
 
@@ -225,9 +225,10 @@ maintainer key, and the binary version before installation. Linux/macOS require 
 The Windows installer updates the user PATH. On Linux/macOS, add the destination
 to the shell PATH if needed. Prepared platforms are Linux x86_64, macOS
 x86_64/arm64 and Windows x86_64; a platform is validated only after its own
-installation smoke test passes. A fresh-machine duration has not been measured.
+installation smoke test passes. For `0.2.11`, the public installer passed on
+Linux x86_64; macOS and Windows are still to be checked. A fresh-machine duration has not been measured.
 
-Once tagged, the source tag is available independently of signed binaries (the default state
+The source tag is available independently of signed binaries (the default state
 directory is `~/.local/state/lm-resizer`, so a clone at `~/lm-resizer` stays clean):
 
 ~~~sh

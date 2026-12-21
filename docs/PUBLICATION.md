@@ -2,8 +2,9 @@
 
 Les manifestes sont alignés sur 0.2.11. Les tags publics `v0.2.9` et `v0.2.10`
 désignent des révisions antérieures sans binaires signés et restent inchangés. Les deux
-installateurs contiennent déjà la clé publique. La création du tag `v0.2.11` reste
-le geste du mainteneur après validation de la CI et des preuves de plateforme.
+installateurs contiennent déjà la clé publique. La version `v0.2.11` est
+publiée et signée depuis le 21/12/2026. La création du tag suivant reste le geste
+du mainteneur après validation de la CI et des preuves de plateforme.
 
 ## Conditions préalables
 

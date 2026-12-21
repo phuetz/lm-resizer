@@ -43,16 +43,18 @@ fi
 case "$private" in /*) ;; *) private="$PWD/$private" ;; esac
 
 work="$(mktemp -d)"
+# gh finds the repository from the current directory: always call it from this checkout.
+gh_repo() { (cd "$root" && gh "$@"); }
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 
 if [ -n "$tag" ]; then
-  [ "$(gh release view "$tag" --json isDraft --jq .isDraft)" = "true" ] || {
+  [ "$(gh_repo release view "$tag" --json isDraft --jq .isDraft)" = "true" ] || {
     echo "$tag is not a draft release: sign before publishing" >&2; exit 1;
   }
   [ -n "$installer" ] || { git -C "$root" show "$tag:install.sh" > "$work/install.sh"; installer="$work/install.sh"; }
   dir="$work/assets"
   mkdir "$dir"
-  gh release download "$tag" --dir "$dir" --pattern '*.tar.gz' --pattern '*.zip' \
+  gh_repo release download "$tag" --dir "$dir" --pattern '*.tar.gz' --pattern '*.zip' \
     --pattern '*.sha256' --pattern 'SHA256SUMS'
 fi
 [ -n "$installer" ] || installer="$root/install.sh"
@@ -99,6 +101,6 @@ done
 [ "$signed" -gt 0 ] || { echo "no archive to sign in $dir" >&2; exit 1; }
 
 if [ -n "$tag" ]; then
-  gh release upload "$tag" ./*.sig
+  gh_repo release upload "$tag" "$dir"/*.sig
   echo "Signatures uploaded to the draft $tag. Review its assets, then publish it."
 fi

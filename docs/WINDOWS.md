@@ -19,10 +19,9 @@ Cette version affiche `lm-resizer 0.2.11`, puis la deuxième commande affiche
 le dossier réellement utilisé. Les archives peuvent contenir tout ce qui
 a été imprimé, y compris les lignes absentes de la vue courte.
 
-## Binaire compilé localement, avant publication
+## Binaire compilé localement
 
-La clé publique de `install.ps1` sert à vérifier la signature. Sa présence
-ne garantit pas que l’archive signée soit déjà publiée. Même en local, gardez
+La clé publique de `install.ps1` sert à vérifier la signature. Même en local, gardez
 les fichiers `.sha256` et `.sig` avec l’archive. Pour compiler depuis les sources,
 suivez les prérequis et le bloc PowerShell du [guide](GUIDE.fr.md#install-from-source).
 Pour une copie manuelle après `cargo build --release --locked`, choisissez un
@@ -45,13 +44,19 @@ Pour continuer dans un autre terminal, utilisez le chemin complet, par exemple
 d’accompagnement restent dans `skills/lm-resizer` du projet ou de l’archive.
 Voir [leur copie dans un projet](CLAUDE_CODEX.md#add-project-instructions).
 
-## Installation signée après publication
+## Installation signée
 
-**Aucune archive signée n’est publiée pour les tags v0.2.9 et v0.2.10**, et aucune archive
-signée n’est encore publiée pour `v0.2.11`. Utilisez les sources ci-dessus pour
-tester cette révision préparée.
+Dans PowerShell :
 
-Pour une future version signée, adaptez le numéro dans les exemples de cette
+```powershell
+irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.ps1 | iex
+```
+
+Les archives signées de `v0.2.11` sont sur la [page de la version](https://github.com/phuetz/lm-resizer/releases/tag/v0.2.11).
+L’installation publique reste à vérifier de bout en bout sous Windows.
+**Aucune archive signée n’est publiée pour les tags v0.2.9 et v0.2.10.**
+
+Pour une autre version signée, adaptez le numéro dans les exemples de cette
 section. Utilisez le script du même tag que les trois fichiers correspondants,
 ici nommés à titre d’exemple `lm-resizer-0.2.11-windows-x86_64.zip`, son
 `.zip.sha256` et sa signature `.zip.sig`. Par défaut, le script place le binaire

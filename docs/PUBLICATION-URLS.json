@@ -50,11 +50,11 @@
         },
         {
           "file": "README.fr.md",
-          "line": 59
+          "line": 73
         },
         {
           "file": "README.md",
-          "line": 59
+          "line": 73
         },
         {
           "file": "crates/lm-resizer-core/Cargo.toml",
@@ -82,7 +82,7 @@
         },
         {
           "file": "docs/index.html",
-          "line": 234
+          "line": 241
         },
         {
           "file": "docs/plaquette/source/contenu.mjs",
@@ -136,15 +136,15 @@
       "occurrences": [
         {
           "file": "docs/GUIDE.fr.md",
-          "line": 140
+          "line": 152
         },
         {
           "file": "docs/GUIDE.md",
-          "line": 136
+          "line": 148
         },
         {
           "file": "docs/RELEASE.md",
-          "line": 234
+          "line": 235
         }
       ]
     },
@@ -153,7 +153,7 @@
       "occurrences": [
         {
           "file": "docs/index.html",
-          "line": 213
+          "line": 220
         }
       ]
     },
@@ -279,6 +279,35 @@
       ]
     },
     {
+      "url": "https://github.com/phuetz/lm-resizer/releases/tag/v0.2.11",
+      "occurrences": [
+        {
+          "file": "README.fr.md",
+          "line": 68
+        },
+        {
+          "file": "README.md",
+          "line": 68
+        },
+        {
+          "file": "docs/GUIDE.fr.md",
+          "line": 5
+        },
+        {
+          "file": "docs/GUIDE.md",
+          "line": 5
+        },
+        {
+          "file": "docs/WINDOWS.md",
+          "line": 55
+        },
+        {
+          "file": "docs/index.html",
+          "line": 213
+        }
+      ]
+    },
+    {
       "url": "https://github.com/phuetz/lm-resizer/tree/main/packages/wasm",
       "occurrences": [
         {
@@ -309,12 +338,36 @@
       "url": "https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.ps1",
       "occurrences": [
         {
+          "file": "README.fr.md",
+          "line": 65
+        },
+        {
+          "file": "README.md",
+          "line": 65
+        },
+        {
+          "file": "docs/GUIDE.fr.md",
+          "line": 20
+        },
+        {
+          "file": "docs/GUIDE.md",
+          "line": 20
+        },
+        {
           "file": "docs/RELEASE.md",
           "line": 219
         },
         {
           "file": "docs/WINDOWS.md",
-          "line": 71
+          "line": 52
+        },
+        {
+          "file": "docs/WINDOWS.md",
+          "line": 76
+        },
+        {
+          "file": "docs/index.html",
+          "line": 218
         }
       ]
     },
@@ -322,8 +375,28 @@
       "url": "https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.sh",
       "occurrences": [
         {
+          "file": "README.fr.md",
+          "line": 59
+        },
+        {
+          "file": "README.md",
+          "line": 59
+        },
+        {
+          "file": "docs/GUIDE.fr.md",
+          "line": 14
+        },
+        {
+          "file": "docs/GUIDE.md",
+          "line": 14
+        },
+        {
           "file": "docs/RELEASE.md",
           "line": 211
+        },
+        {
+          "file": "docs/index.html",
+          "line": 216
         }
       ]
     }
@@ -387,11 +460,47 @@
       "file": "README.fr.md",
       "line": 59,
       "kind": "destination_reference",
+      "text": "curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.sh -o install.sh && sh install.sh"
+    },
+    {
+      "file": "README.fr.md",
+      "line": 65,
+      "kind": "destination_reference",
+      "text": "irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.ps1 | iex"
+    },
+    {
+      "file": "README.fr.md",
+      "line": 68,
+      "kind": "destination_reference",
+      "text": "L’installateur contrôle la signature, le SHA-256 et la version avant d’installer quoi que ce soit. Sous Linux et macOS, ajoutez `~/.local/bin` à votre PATH s’il n’y est pas encore. Tous les fichiers sont sur la [page de la version](https://github.com/phuetz/lm-resizer/releases/tag/v0.2.11)."
+    },
+    {
+      "file": "README.fr.md",
+      "line": 73,
+      "kind": "destination_reference",
       "text": "cargo install --locked --git https://github.com/phuetz/lm-resizer lm-resizer"
     },
     {
       "file": "README.md",
       "line": 59,
+      "kind": "destination_reference",
+      "text": "curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.sh -o install.sh && sh install.sh"
+    },
+    {
+      "file": "README.md",
+      "line": 65,
+      "kind": "destination_reference",
+      "text": "irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.ps1 | iex"
+    },
+    {
+      "file": "README.md",
+      "line": 68,
+      "kind": "destination_reference",
+      "text": "The installer checks the signature, the SHA-256 and the version before it installs anything. On Linux and macOS, add `~/.local/bin` to your PATH if it is not there yet. All files are on the [release page](https://github.com/phuetz/lm-resizer/releases/tag/v0.2.11)."
+    },
+    {
+      "file": "README.md",
+      "line": 73,
       "kind": "destination_reference",
       "text": "cargo install --locked --git https://github.com/phuetz/lm-resizer lm-resizer"
     },
@@ -433,13 +542,49 @@
     },
     {
       "file": "docs/GUIDE.fr.md",
-      "line": 140,
+      "line": 5,
+      "kind": "destination_reference",
+      "text": "**Version 0.2.11.** Les archives signées pour Linux x86_64, macOS (x86_64 et arm64) et Windows x86_64 sont sur la [page de la version](https://github.com/phuetz/lm-resizer/releases/tag/v0.2.11). Les anciens tags publics `v0.2.9` et `v0.2.10` ne contiennent que les sources, sans binaires signés. Les deux installeurs contiennent la clé publique de vérification. L’installateur public a été exécuté de bout en bout sous Linux x86_64 ; ce contrôle reste à faire sous macOS et Windows. Les [notes de version 0.2.10](RELEASE-NOTES-0.2.10.md#validation-and-limitations) documentent le tag source précédent. Les [notes de version 0.2.11](RELEASE-NOTES-0.2.11.md#validation-and-limitations) décrivent cette version et ses contrôles de plateforme."
+    },
+    {
+      "file": "docs/GUIDE.fr.md",
+      "line": 14,
+      "kind": "destination_reference",
+      "text": "curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.sh -o install.sh && sh install.sh"
+    },
+    {
+      "file": "docs/GUIDE.fr.md",
+      "line": 20,
+      "kind": "destination_reference",
+      "text": "irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.ps1 | iex"
+    },
+    {
+      "file": "docs/GUIDE.fr.md",
+      "line": 152,
       "kind": "destination_reference",
       "text": "git clone https://github.com/phuetz/lm-resizer.git"
     },
     {
       "file": "docs/GUIDE.md",
-      "line": 136,
+      "line": 5,
+      "kind": "destination_reference",
+      "text": "**Version 0.2.11.** Signed archives for Linux x86_64, macOS (x86_64 and arm64) and Windows x86_64 are on the [release page](https://github.com/phuetz/lm-resizer/releases/tag/v0.2.11). The earlier public tags `v0.2.9` and `v0.2.10` are source-only and have no signed binaries. Both installers contain the public verification key. The public installer has been run end to end on Linux x86_64; that check is still to be done on macOS and Windows. The [0.2.10 release notes](RELEASE-NOTES-0.2.10.md#validation-and-limitations) record the previous source tag. The [0.2.11 release notes](RELEASE-NOTES-0.2.11.md#validation-and-limitations) describe this release and its platform checks."
+    },
+    {
+      "file": "docs/GUIDE.md",
+      "line": 14,
+      "kind": "destination_reference",
+      "text": "curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.sh -o install.sh && sh install.sh"
+    },
+    {
+      "file": "docs/GUIDE.md",
+      "line": 20,
+      "kind": "destination_reference",
+      "text": "irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.ps1 | iex"
+    },
+    {
+      "file": "docs/GUIDE.md",
+      "line": 148,
       "kind": "destination_reference",
       "text": "git clone https://github.com/phuetz/lm-resizer.git"
     },
@@ -493,13 +638,25 @@
     },
     {
       "file": "docs/RELEASE.md",
-      "line": 234,
+      "line": 235,
       "kind": "destination_reference",
       "text": "git clone --branch v0.2.11 https://github.com/phuetz/lm-resizer.git"
     },
     {
       "file": "docs/WINDOWS.md",
-      "line": 71,
+      "line": 52,
+      "kind": "destination_reference",
+      "text": "irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.ps1 | iex"
+    },
+    {
+      "file": "docs/WINDOWS.md",
+      "line": 55,
+      "kind": "destination_reference",
+      "text": "Les archives signées de `v0.2.11` sont sur la [page de la version](https://github.com/phuetz/lm-resizer/releases/tag/v0.2.11)."
+    },
+    {
+      "file": "docs/WINDOWS.md",
+      "line": 76,
       "kind": "destination_reference",
       "text": "node -e \"require('https').get('https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.ps1',{rejectUnauthorized:true},r=>{if(r.statusCode!==200)throw Error('HTTP '+r.statusCode);r.pipe(require('fs').createWriteStream('lm-install-0.2.11.ps1',{flags:'wx'}));}).on('error',e=>{throw e;})\""
     },
@@ -525,11 +682,29 @@
       "file": "docs/index.html",
       "line": 213,
       "kind": "destination_reference",
-      "text": "      <p>Version <code>0.2.11</code> is prepared for source builds (the earlier <code>v0.2.9</code> and <code>v0.2.10</code> tags are source-only). Both installers contain the public verification key, and no signed binaries are published yet. Check the <a href=\"https://github.com/phuetz/lm-resizer/blob/main/docs/GUIDE.md#install-from-source\">source installation prerequisites</a> and run the following commands at the root of your chosen checkout. The <a href=\"RELEASE.md#prepared-installation-text-after-publication\">release checklist</a> covers signed downloads.</p>"
+      "text": "      <p>Version <code>0.2.11</code> has <a href=\"https://github.com/phuetz/lm-resizer/releases/tag/v0.2.11\">signed archives</a> for Linux x86_64, macOS and Windows x86_64. The installers check the signature, the SHA-256 and the version first.</p>"
     },
     {
       "file": "docs/index.html",
-      "line": 234,
+      "line": 216,
+      "kind": "destination_reference",
+      "text": "curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.sh -o install.sh &amp;&amp; sh install.sh</pre>"
+    },
+    {
+      "file": "docs/index.html",
+      "line": 218,
+      "kind": "destination_reference",
+      "text": "irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.11/install.ps1 | iex</pre>"
+    },
+    {
+      "file": "docs/index.html",
+      "line": 220,
+      "kind": "destination_reference",
+      "text": "      <p>To build from source, check the <a href=\"https://github.com/phuetz/lm-resizer/blob/main/docs/GUIDE.md#install-from-source\">source installation prerequisites</a> and run the following commands at the root of your chosen checkout. The <a href=\"RELEASE.md#prepared-installation-text-after-publication\">release checklist</a> explains the checks.</p>"
+    },
+    {
+      "file": "docs/index.html",
+      "line": 241,
       "kind": "destination_reference",
       "text": "    Apache-2.0 · <a href=\"https://github.com/phuetz/lm-resizer\">Source repository</a><br>"
     },

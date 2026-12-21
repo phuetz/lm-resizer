@@ -1,7 +1,7 @@
 # Publication : décisions encore ouvertes
 
 - Le dépôt public existe. Vérifier les anciennes références, les règles de protection et la source du site avant tout changement.
-- Les tags `v0.2.9` et `v0.2.10` existent déjà et restent inchangés. Les manifestes sont alignés sur `0.2.11` ; le tag `v0.2.11` ne sera créé qu'après validation de la CI et des preuves de plateforme.
+- Les tags `v0.2.9` et `v0.2.10` existent déjà et restent inchangés. Les manifestes sont alignés sur `0.2.11` ; la version `v0.2.11` est publiée et signée depuis le 21/12/2026. Reste à vérifier l'installation publique sous macOS et Windows.
 - Les deux installateurs portent la clé publique, remplacée en `0.2.11`. Vérifier son empreinte par un canal indépendant et confirmer la disponibilité de la clé privée hors dépôt.
 
 `PUBLICATION-URLS.json` inventorie les URLs actuelles du dépôt, des téléchargements,
