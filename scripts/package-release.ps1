@@ -38,7 +38,7 @@ foreach ($f in @("GUIDE.md", "GUIDE.fr.md", "FAQ.md", "FAQ.fr.md", "KNOWN-MISSES
   Copy-Item (Join-Path $root "docs\$f") (Join-Path $stage "docs")
 }
 New-Item -ItemType Directory -Force -Path (Join-Path $stage "docs\plaquette") | Out-Null
-Copy-Item (Join-Path $root "docs\plaquette\*.pdf") (Join-Path $stage "docs\plaquette")
+Copy-Item (Join-Path $root "docs\plaquette\*") (Join-Path $stage "docs\plaquette") -Include "*.pdf", "*.webp"
 Copy-Item (Join-Path $root "skills") (Join-Path $stage "skills") -Recurse
 New-Item -ItemType Directory -Force -Path (Join-Path $stage "scripts") | Out-Null
 Copy-Item (Join-Path $root "scripts\install-grok-skill.sh") (Join-Path $stage "scripts")

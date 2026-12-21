@@ -6,6 +6,8 @@ Coding agents read long command outputs, and every line takes up tokens. LM Resi
 
 It is a small program that runs locally. It needs no account and no language model.
 
+![LM Resizer recognizes the format of an output, groups what repeats, keeps the exceptions and preserves the original: 240 jobs as JSON go from 12,735 to 1,340 tokens](docs/plaquette/lm-resizer.en.webp)
+
 ## Before and after
 
 A command returns 240 jobs as JSON. Your agent would have to read 240 blocks like this one:

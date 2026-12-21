@@ -6,6 +6,8 @@ Les agents de code lisent de longues sorties de commandes, et chaque ligne conso
 
 C’est un petit programme qui tourne en local. Il ne demande ni compte ni modèle de langage.
 
+![LM Resizer reconnaît le format d’une sortie, regroupe les répétitions, garde les exceptions et conserve l’original : 240 tâches en JSON passent de 12 735 à 1 340 jetons](docs/plaquette/lm-resizer.fr.webp)
+
 ## Avant et après
 
 Une commande renvoie 240 tâches en JSON. Votre agent devrait lire 240 blocs comme celui-ci :
