@@ -50,10 +50,10 @@ archives to a release.
 ## Commands
 
 The source tag `v0.2.9` already exists. It points to earlier code and has no
-signed binary release. Leave it in place. The next publication needs a new,
-unused version selected by the maintainer. Align all manifests, installer
-defaults, examples, URL inventory and notes with that version. Verify the
-exact public tree and its history before choosing a new tag.
+signed binary release. Leave it in place. The manifests, installer defaults,
+examples, URL inventory and notes are aligned on `0.2.10` without creating the
+tag yet. Verify the exact public tree, its history and all platform CI runs
+before creating `v0.2.10`.
 
 For the approved tag, run **Prepare binary release draft** with that tag
 and `confirm=PREPARE_DRAFT`. The workflow builds four platform archives,
@@ -191,15 +191,15 @@ GitHub Actions:
 
 ## Prepared installation text after publication
 
-This template shows the current manifest version for consistency checking.
-**Do not run these commands against v0.2.9.** That tag has no signed assets.
-Update the examples to the next approved version and verify the downloads
-before including them in the READMEs and website. Keep verification enabled.
+This template shows the prepared manifest version (`0.2.10`) for consistency checking.
+**Do not run these commands against `v0.2.9` or before signed `v0.2.10` assets are published.**
+`v0.2.9` has no signed assets, and `v0.2.10` must be tagged, built, signed and verified
+before including these commands in the READMEs and website. Keep verification enabled.
 
 Linux and macOS:
 
 ~~~sh
-curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.sh -o install.sh && sh install.sh
+curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.10/install.sh -o install.sh && sh install.sh
 export PATH="$HOME/.local/bin:$PATH"
 lm-resizer --version
 ~~~
@@ -207,7 +207,7 @@ lm-resizer --version
 Windows PowerShell:
 
 ~~~powershell
-irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1 | iex
+irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.10/install.ps1 | iex
 ~~~
 
 The installer checks the archive’s SHA-256, its signature with the embedded
@@ -218,11 +218,11 @@ to the shell PATH if needed. Prepared platforms are Linux x86_64, macOS
 x86_64/arm64 and Windows x86_64; a platform is validated only after its own
 installation smoke test passes. A fresh-machine duration has not been measured.
 
-The existing source tag is available independently of signed binaries (the default state
+Once tagged, the source tag is available independently of signed binaries (the default state
 directory is `~/.local/state/lm-resizer`, so a clone at `~/lm-resizer` stays clean):
 
 ~~~sh
-git clone --branch v0.2.9 https://github.com/phuetz/lm-resizer.git
+git clone --branch v0.2.10 https://github.com/phuetz/lm-resizer.git
 cd lm-resizer
 ~~~
 

@@ -27,6 +27,7 @@ for (const [name, actual] of Object.entries(versions)) {
 const installerDefaults = {
   posix: read('install.sh').match(/LM_RESIZER_VERSION:-([^}]+)}/)?.[1],
   powershell: read('install.ps1').match(/else \{ "([^"]+)" \}/)?.[1],
+  localPackageCheck: read('scripts/local-package/check-package.py').match(/== b'lm-resizer ([^']+)'/)?.[1],
 };
 for (const [name, actual] of Object.entries(installerDefaults)) {
   if (actual !== version) throw new Error(`${name} installer default ${actual} differs from ${version}`);

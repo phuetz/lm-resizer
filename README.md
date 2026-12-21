@@ -2,7 +2,7 @@
 
 LM Resizer is a local Rust CLI that reduces noisy command output. It runs commands, builds compact views of supported output and stores the original bytes for later retrieval. It also offers MCP tools and an HTTP proxy. The CLI works without an account or a language model. On the bundled synthetic JSON demonstration, it reduced 36751 bytes to 2700 and 12735 tokens to 1340 (`o200k_base`, exact count), with byte-for-byte recovery. These measurements describe this fixture only; reproduce them with `python3 scripts/demo.py` (see below).
 
-**Version 0.2.9.** Source is available at tag `v0.2.9`. Both installers contain the public verification key. No signed binaries are available for this tag. The [0.2.8 release notes](docs/RELEASE-NOTES-0.2.8.md#validation-and-limitations) record earlier checks. The [0.2.9 release notes](docs/RELEASE-NOTES-0.2.9.md#validation-and-limitations) distinguish the tag from subsequent Windows fixes.
+**Version 0.2.10 (prepared, untagged).** The earlier public tag `v0.2.9` is source-only and has no signed binaries. Both installers contain the public verification key. No signed binaries are published for `0.2.10` yet. The [0.2.9 release notes](docs/RELEASE-NOTES-0.2.9.md#validation-and-limitations) record the previous source tag. The [0.2.10 release notes](docs/RELEASE-NOTES-0.2.10.md#validation-and-limitations) describe the prepared release and its remaining platform checks.
 
 [Français](README.fr.md) · [CLI reference (FR)](docs/CLI-REFERENCE.md) · [Publication gates (FR)](docs/PUBLICATION.md)
 
@@ -52,7 +52,7 @@ v1.0.147 v1.0.147 v1.0.147 62d6e8d6158ccc1608fb57d9a8a73cc8d15f5b2a 62d6e8d6158c
 
 The JSON reports **1585** original tokens and **967** in the view, header included. The view holds the same data, not the same bytes: `lm-resizer tee read e66f04e5ad57` returns the original byte for byte (`lm-resizer tee read e66f04e5ad57 | cmp - fixtures/json-real/github-tags.json` prints nothing in Bash with `cmp` installed). For Windows binary capture without `cmp`, see [Windows recovery](docs/WINDOWS.md#commandes-et-octets).
 
-Since 0.2.7, recognized test runners keep their raw output on success and failure. This preserves a relayed `git log` or a warning printed by a test. The following captures were replayed with the 0.2.9 binary and `o200k_base`.
+Since 0.2.7, recognized test runners keep their raw output on success and failure. This preserves a relayed `git log` or a warning printed by a test. The following captures were replayed with the 0.2.10 binary and `o200k_base`.
 
 | Capture | `--command`, `--exit-code` | Original | Output | Why |
 |---|---|---:|---:|---|
@@ -78,7 +78,7 @@ On Windows, the first command is `lm-resizer exec -- cmd.exe /d /c echo hello`. 
 
 ## Recover the exact output
 
-Read an identifier from the output, the JSON `tee_hint`, or `tee list`, then run `lm-resizer tee read <id>`. A JSON hint looks like `[raw: 5891b5b522d5]`; archives use `.log`. `lm-resizer --version` reports `lm-resizer 0.2.9`.
+Read an identifier from the output, the JSON `tee_hint`, or `tee list`, then run `lm-resizer tee read <id>`. A JSON hint looks like `[raw: 5891b5b522d5]`; archives use `.log`. `lm-resizer --version` reports `lm-resizer 0.2.10`.
 
 ~~~bash
 lm-resizer tee read <id> --lines 120:140
@@ -130,10 +130,10 @@ sudo apt-get install -y --no-install-recommends ca-certificates curl git gcc g++
 
 Earlier candidate builds and source installation were checked on Linux x86_64 and Windows x86_64 with Rust 1.95.0. This is separate from signed installation; see the validation details above. Other platforms have not been reverified.
 
-To reproduce the public version, fetch the tagged source from any parent directory. If you already have the revision you want to test, skip to the build commands.
+Run from an existing checkout of the prepared revision, or clone the repository from any parent directory (the tagged `v0.2.10` checkout command stays in the [release guide](docs/RELEASE.md#prepared-installation-text-after-publication) until the maintainer creates the tag).
 
 ~~~sh
-git clone --branch v0.2.9 https://github.com/phuetz/lm-resizer.git
+git clone https://github.com/phuetz/lm-resizer.git
 cd lm-resizer
 ~~~
 

@@ -1,7 +1,7 @@
 # Publication : décisions encore ouvertes
 
 - Le dépôt public existe. Vérifier les anciennes références, les règles de protection et la source du site avant tout changement.
-- Le tag `v0.2.9` existe déjà. Choisir un numéro libre pour les changements suivants.
+- Le tag `v0.2.9` existe déjà et reste inchangé. Les manifestes sont alignés sur `0.2.10` ; le tag `v0.2.10` ne sera créé par le mainteneur qu'après validation de la CI et des preuves de plateforme.
 - Les deux installateurs portent la clé publique. Vérifier son empreinte par un canal indépendant et confirmer la disponibilité de la clé privée hors dépôt.
 
 `PUBLICATION-URLS.json` inventorie les URLs actuelles du dépôt, des téléchargements,

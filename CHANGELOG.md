@@ -1,6 +1,18 @@
 # Changelog
 
-## Unreleased
+## [0.2.10] - Unreleased
+
+Prepared release following the source-only public tag `v0.2.9` (kept untouched).
+No `v0.2.10` tag or signed binaries have been published yet. See the
+[0.2.10 release notes](docs/RELEASE-NOTES-0.2.10.md).
+
+### Version and release preparation
+
+- Align workspace manifests, `Cargo.lock`, npm WASM metadata, plugin manifests,
+  installer defaults, local package checks and prepared release documentation
+  on `0.2.10` without rewriting `v0.2.9`.
+- Keep signed download commands in `docs/RELEASE.md` until signed `v0.2.10`
+  assets are published and verified on all target platforms.
 
 ### Windows changes after v0.2.9
 

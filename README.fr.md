@@ -2,7 +2,7 @@
 
 LM Resizer est un CLI Rust local qui réduit les sorties de commande bruyantes. Il lance les commandes, construit des vues compactes des formats reconnus et conserve les octets originaux pour les relire. Il propose aussi des outils MCP et un proxy HTTP. Le CLI fonctionne sans compte ni modèle de langage. Sur la démonstration JSON synthétique fournie, il réduit 36751 octets à 2700 et 12735 jetons à 1340 (`o200k_base`, comptage exact), avec récupération identique à l’octet. Ces mesures décrivent uniquement cette fixture ; elles se reproduisent avec `python3 scripts/demo.py` (voir plus bas).
 
-**Version 0.2.9.** Les sources du tag `v0.2.9` sont publiques. Les deux installeurs contiennent la clé publique de vérification. Aucun binaire signé n’est disponible pour ce tag. Les [notes de version 0.2.8](docs/RELEASE-NOTES-0.2.8.md#validation-and-limitations) décrivent les essais précédents. Les [notes de version 0.2.9](docs/RELEASE-NOTES-0.2.9.md#validation-and-limitations) distinguent le tag des correctifs Windows plus récents.
+**Version 0.2.10 (préparée, non taguée).** L’ancien tag public `v0.2.9` ne contient que les sources, sans binaires signés. Les deux installeurs contiennent la clé publique de vérification. Aucun binaire signé n’est encore publié pour `0.2.10`. Les [notes de version 0.2.9](docs/RELEASE-NOTES-0.2.9.md#validation-and-limitations) documentent le tag source précédent. Les [notes de version 0.2.10](docs/RELEASE-NOTES-0.2.10.md#validation-and-limitations) décrivent la version préparée et les contrôles de plateforme restants.
 
 [English](README.md) · [Référence CLI](docs/CLI-REFERENCE.md) · [Conditions de publication](docs/PUBLICATION.md)
 
@@ -52,7 +52,7 @@ v1.0.147 v1.0.147 v1.0.147 62d6e8d6158ccc1608fb57d9a8a73cc8d15f5b2a 62d6e8d6158c
 
 Le JSON compte **1585** jetons d'origine et **967** dans la vue, en-tête compris. La vue porte les mêmes données, pas les mêmes octets : `lm-resizer tee read e66f04e5ad57` rend l'original octet pour octet (`lm-resizer tee read e66f04e5ad57 | cmp - fixtures/json-real/github-tags.json` n'affiche rien sous Bash avec `cmp` installé). Pour une capture binaire Windows sans `cmp`, voir [la récupération Windows](docs/WINDOWS.md#commandes-et-octets).
 
-Depuis la 0.2.7, les lanceurs de tests reconnus conservent leur sortie brute en cas de succès comme d’échec. On peut ainsi relire un `git log` relayé ou un avertissement imprimé par un test. Les mesures suivantes ont été rejouées avec le binaire 0.2.9 et `o200k_base`.
+Depuis la 0.2.7, les lanceurs de tests reconnus conservent leur sortie brute en cas de succès comme d’échec. On peut ainsi relire un `git log` relayé ou un avertissement imprimé par un test. Les mesures suivantes ont été rejouées avec le binaire 0.2.10 et `o200k_base`.
 
 | Capture | `--command`, `--exit-code` | Origine | Sortie | Pourquoi |
 |---|---|---:|---:|---|
@@ -80,7 +80,7 @@ Sous Windows, la première commande est `lm-resizer exec -- cmd.exe /d /c echo h
 
 ## Récupérer la sortie exacte
 
-Prenez un identifiant dans la sortie, dans le champ JSON `tee_hint` ou dans `tee list`, puis lancez `lm-resizer tee read <id>`. Un rappel JSON ressemble à `[raw: 5891b5b522d5]` ; les archives portent l'extension `.log`. `lm-resizer --version` affiche `lm-resizer 0.2.9`.
+Prenez un identifiant dans la sortie, dans le champ JSON `tee_hint` ou dans `tee list`, puis lancez `lm-resizer tee read <id>`. Un rappel JSON ressemble à `[raw: 5891b5b522d5]` ; les archives portent l'extension `.log`. `lm-resizer --version` affiche `lm-resizer 0.2.10`.
 
 ~~~bash
 lm-resizer tee read <id> --lines 120:140
@@ -134,10 +134,10 @@ sudo apt-get install -y --no-install-recommends ca-certificates curl git gcc g++
 
 Des compilations et installations antérieures de la candidate sont vérifiées sous Linux x86_64 et Windows x86_64 avec Rust 1.95.0. Ce parcours est distinct de l’installation signée ; voir le détail de validation ci-dessus. Les autres plateformes restent à vérifier.
 
-Pour reproduire la version publique, récupérez les sources du tag dans le dossier parent de votre choix. Si vous avez déjà la révision à tester, passez directement aux commandes de compilation.
+Exécutez les commandes depuis un checkout existant de la révision préparée, ou clonez le dépôt dans le dossier parent de votre choix (la commande `v0.2.10` taguée reste dans le [guide de publication](docs/RELEASE.md#prepared-installation-text-after-publication) tant que le mainteneur n'a pas créé le tag).
 
 ~~~sh
-git clone --branch v0.2.9 https://github.com/phuetz/lm-resizer.git
+git clone https://github.com/phuetz/lm-resizer.git
 cd lm-resizer
 ~~~
 

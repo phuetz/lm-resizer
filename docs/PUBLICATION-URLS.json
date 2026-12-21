@@ -289,12 +289,12 @@
       "occurrences": [
         {
           "file": "scripts/check-release-version.cjs",
-          "line": 67
+          "line": 68
         }
       ]
     },
     {
-      "url": "https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1",
+      "url": "https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.10/install.ps1",
       "occurrences": [
         {
           "file": "docs/RELEASE.md",
@@ -307,7 +307,7 @@
       ]
     },
     {
-      "url": "https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.sh",
+      "url": "https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.10/install.sh",
       "occurrences": [
         {
           "file": "docs/RELEASE.md",
@@ -375,13 +375,13 @@
       "file": "README.fr.md",
       "line": 140,
       "kind": "destination_reference",
-      "text": "git clone --branch v0.2.9 https://github.com/phuetz/lm-resizer.git"
+      "text": "git clone https://github.com/phuetz/lm-resizer.git"
     },
     {
       "file": "README.md",
       "line": 136,
       "kind": "destination_reference",
-      "text": "git clone --branch v0.2.9 https://github.com/phuetz/lm-resizer.git"
+      "text": "git clone https://github.com/phuetz/lm-resizer.git"
     },
     {
       "file": "crates/lm-resizer-core/Cargo.toml",
@@ -459,25 +459,25 @@
       "file": "docs/RELEASE.md",
       "line": 202,
       "kind": "destination_reference",
-      "text": "curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.sh -o install.sh && sh install.sh"
+      "text": "curl -fsSL https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.10/install.sh -o install.sh && sh install.sh"
     },
     {
       "file": "docs/RELEASE.md",
       "line": 210,
       "kind": "destination_reference",
-      "text": "irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1 | iex"
+      "text": "irm https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.10/install.ps1 | iex"
     },
     {
       "file": "docs/RELEASE.md",
       "line": 225,
       "kind": "destination_reference",
-      "text": "git clone --branch v0.2.9 https://github.com/phuetz/lm-resizer.git"
+      "text": "git clone --branch v0.2.10 https://github.com/phuetz/lm-resizer.git"
     },
     {
       "file": "docs/WINDOWS.md",
       "line": 71,
       "kind": "destination_reference",
-      "text": "node -e \"require('https').get('https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.9/install.ps1',{rejectUnauthorized:true},r=>{if(r.statusCode!==200)throw Error('HTTP '+r.statusCode);r.pipe(require('fs').createWriteStream('lm-install-0.2.9.ps1',{flags:'wx'}));}).on('error',e=>{throw e;})\""
+      "text": "node -e \"require('https').get('https://raw.githubusercontent.com/phuetz/lm-resizer/v0.2.10/install.ps1',{rejectUnauthorized:true},r=>{if(r.statusCode!==200)throw Error('HTTP '+r.statusCode);r.pipe(require('fs').createWriteStream('lm-install-0.2.10.ps1',{flags:'wx'}));}).on('error',e=>{throw e;})\""
     },
     {
       "file": "docs/index.html",
@@ -501,7 +501,7 @@
       "file": "docs/index.html",
       "line": 213,
       "kind": "destination_reference",
-      "text": "      <p>The <code>v0.2.9</code> source tag is public. Both installers contain the public verification key. No signed binaries are available for this tag. Check the <a href=\"https://github.com/phuetz/lm-resizer/blob/main/README.md#install-from-source\">source installation prerequisites</a> and run the following commands at the root of your chosen checkout. The <a href=\"RELEASE.md#prepared-installation-text-after-publication\">release checklist</a> covers signed downloads.</p>"
+      "text": "      <p>Version <code>0.2.10</code> is prepared for source builds (the earlier <code>v0.2.9</code> tag is source-only). Both installers contain the public verification key, and no signed binaries are published yet. Check the <a href=\"https://github.com/phuetz/lm-resizer/blob/main/README.md#install-from-source\">source installation prerequisites</a> and run the following commands at the root of your chosen checkout. The <a href=\"RELEASE.md#prepared-installation-text-after-publication\">release checklist</a> covers signed downloads.</p>"
     },
     {
       "file": "docs/index.html",
@@ -613,13 +613,13 @@
     },
     {
       "file": "scripts/check-release-version.cjs",
-      "line": 67,
+      "line": 68,
       "kind": "destination_reference",
       "text": "  installer => `https://raw.githubusercontent.com/phuetz/lm-resizer/v${version}/${installer}`,"
     },
     {
       "file": "scripts/check-release-version.cjs",
-      "line": 69,
+      "line": 70,
       "kind": "verification_pattern",
       "text": "const download = /https?:\\/\\/raw\\.githubusercontent\\.com\\/phuetz\\/lm-resizer\\/[^\\s\"'<]+?\\/install\\.(?:sh|ps1)\\b/g;"
     },
