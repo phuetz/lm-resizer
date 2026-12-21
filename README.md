@@ -1,6 +1,6 @@
 # LM Resizer
 
-[Français](README.fr.md)
+[Français](README.fr.md) · [Two-page overview (PDF)](docs/plaquette/lm-resizer.en.pdf)
 
 Coding agents read long command outputs, and every line takes up tokens. LM Resizer shows them a shorter version and keeps the original on your computer, one command away.
 

@@ -85,6 +85,10 @@
           "line": 234
         },
         {
+          "file": "docs/plaquette/source/contenu.mjs",
+          "line": 20
+        },
+        {
           "file": "fixtures/json-real/cargo-metadata.json",
           "line": 1
         },
@@ -528,6 +532,24 @@
       "line": 234,
       "kind": "destination_reference",
       "text": "    Apache-2.0 · <a href=\"https://github.com/phuetz/lm-resizer\">Source repository</a><br>"
+    },
+    {
+      "file": "docs/plaquette/source/contenu.mjs",
+      "line": 20,
+      "kind": "destination_reference",
+      "text": "const install = 'cargo install --locked --git \\\\\\n  https://github.com/phuetz/lm-resizer \\\\\\n  lm-resizer'"
+    },
+    {
+      "file": "docs/plaquette/source/contenu.mjs",
+      "line": 26,
+      "kind": "destination_reference",
+      "text": "  depot: 'github.com/phuetz/lm-resizer',"
+    },
+    {
+      "file": "docs/plaquette/source/contenu.mjs",
+      "line": 39,
+      "kind": "destination_reference",
+      "text": "  depot: 'github.com/phuetz/lm-resizer',"
     },
     {
       "file": "fixtures/json-real/cargo-metadata.json",

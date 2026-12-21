@@ -18,7 +18,7 @@ function tokens(text, english) {
   const out = [];
   const re = /`[^`\n]+`|\]\([^)\s]+\)|\d+(?:\.\d+)?[ ]?%?|\b\d+(?:\.\d+)*\b/g;
   for (const m of text.matchAll(re)) {
-    const t = m[0].replace(/^(\]\([^)]*)\.fr\.md(?=[#)])/, '$1.md');
+    const t = m[0].replace(/^(\]\([^)]*)\.fr\.md(?=[#)])/, '$1.md').replace(/^(\]\([^)]*)\.(?:fr|en)\.pdf(?=\))/, '$1.pdf');
     if (t === '](README.md)' || t === '](GUIDE.md)') continue;
     out.push(t.startsWith('`') || t.startsWith('](') ? t : t.replace(/ /g, ''));
   }

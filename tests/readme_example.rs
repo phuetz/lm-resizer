@@ -153,7 +153,27 @@ fn short_readme_example_and_figures_are_replayed() {
                 grouped(&report["compressed_tokens"], separator),
             )
         };
+        let sheet = std::fs::read_to_string(format!(
+            "{}/docs/plaquette/source/contenu.mjs",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        let on_sheet = |before: &str, after: &str| {
+            let cells = format!("{before}</td><td class=\"n\">{after}</td>");
+            assert!(sheet.contains(&cells), "plaquette: {before} et {after}");
+        };
+        let short = std::fs::read_to_string(format!(
+            "{}/docs/plaquette/source/sortie-courte.txt",
+            env!("CARGO_MANIFEST_DIR")
+        ))
+        .unwrap();
+        assert_eq!(
+            shown.trim_end(),
+            short.trim_end(),
+            "plaquette: sortie courte"
+        );
         let (before, after) = figures(producer, "0", input.trim());
+        on_sheet(&before, &after);
         let sentence = text
             .lines()
             .find(|line| line.contains(&before) && line.contains(&after));
@@ -174,6 +194,7 @@ fn short_readme_example_and_figures_are_replayed() {
             let (before, after) = figures(command, exit_code, input);
             let row = format!("]({input}) | {before} | {after} |");
             assert!(text.contains(&row), "{name}: ligne attendue {row}");
+            on_sheet(&before, &after);
         }
     }
 }

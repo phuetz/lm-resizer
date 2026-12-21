@@ -1,6 +1,6 @@
 # LM Resizer
 
-[English](README.md)
+[English](README.md) · [Plaquette de deux pages (PDF)](docs/plaquette/lm-resizer.fr.pdf)
 
 Les agents de code lisent de longues sorties de commandes, et chaque ligne consomme des jetons. LM Resizer leur montre une version plus courte et garde l’original sur votre ordinateur, à une commande de distance.
 
