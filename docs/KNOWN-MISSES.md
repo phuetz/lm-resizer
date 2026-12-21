@@ -49,4 +49,4 @@ Evidence: `tests/test_runner_raw.rs` runs real Cargo and Git over 23 commits and
 
 Other limits: configuration is read where `lm-resizer` runs; body lines are cut at 100 characters in the view, the title never is; the content guard (`commit <hash>` or a word of 4 to 40 hexadecimal digits at the start of a line, and its subject) remains a last line of defence on the shortened paths, recognises a hash at the start of a line (also indented, or followed by a NUL: `%H%x00%s`) or at the end of a line after a subject (`%s %H`, 7 to 40 digits); message prose in the default format is not read. A word such as `added` or `face` at the start of a line can make it return the raw output (less compression, never a loss).
 
-The 61-capture comparison is historical and is not reproducible from this public tree. Current bundled examples and failure checks are documented in the README; recognized test runners preserve their full body.
+The 61-capture comparison is historical and is not reproducible from this public tree. Current bundled examples and failure checks are documented in the [guide](GUIDE.md); recognized test runners preserve their full body.

@@ -7,8 +7,8 @@ cd "$root"
 fail=0
 
 for phrase in "after the v0.2.3 release" "Once the v0.2.3 release" "Build from source now" "après la publication de v0.2.3" "Une fois la release v0.2.3"; do
-    if grep -qF "$phrase" README.md README.fr.md 2>/dev/null; then
-        printf "Erreur : la phrase '%s' a été trouvée dans README.md ou README.fr.md.\n" "$phrase" >&2
+    if grep -qF "$phrase" README.md README.fr.md docs/GUIDE.md docs/GUIDE.fr.md 2>/dev/null; then
+        printf "Erreur : la phrase '%s' a été trouvée dans le README ou le guide.\n" "$phrase" >&2
         fail=1
     fi
 done

@@ -10,12 +10,12 @@ const clonePattern = new RegExp(`git clone --branch v${versionPattern} https://g
 const branchClone = /\bgit\s+clone\s+--branch\b/;
 // Before a candidate has a key, the clone command belongs only in the release guide.
 if (/^release_spki_der=''\r?$/m.test(fs.readFileSync('install.sh', 'utf8'))) {
-  for (const file of ['README.md', 'README.fr.md', 'docs/index.html']) {
+  for (const file of ['README.md', 'README.fr.md', 'docs/GUIDE.md', 'docs/GUIDE.fr.md', 'docs/index.html']) {
     assert.doesNotMatch(fs.readFileSync(file, 'utf8'), branchClone,
       `${file}: unpublished candidate must use an existing checkout`);
   }
 }
-for (const file of ['README.md', 'README.fr.md', 'docs/CLAUDE_CODEX.md']) {
+for (const file of ['docs/GUIDE.md', 'docs/GUIDE.fr.md', 'docs/CLAUDE_CODEX.md']) {
   const doc = fs.readFileSync(file, 'utf8');
   const blocks = [...doc.matchAll(/(?:```|~~~)powershell\r?\n([\s\S]*?)(?:```|~~~)/g)].map(m => m[1]);
   const source = blocks.find(b => b.includes('cargo install'));
@@ -34,7 +34,7 @@ const channel = pin.match(/channel\s*=\s*"([0-9.]+)"/)?.[1];
 assert.ok(channel, "numeric pinned toolchain required");
 assert.match(pin, /profile\s*=\s*"minimal"/);
 for (const component of ['rustfmt', 'clippy']) assert.ok(pin.includes(`"${component}"`));
-for (const file of ['README.md', 'README.fr.md']) {
+for (const file of ['docs/GUIDE.md', 'docs/GUIDE.fr.md']) {
   const doc = fs.readFileSync(file, 'utf8');
   assert.match(doc, /https:\/\/sh\.rustup\.rs/);
   assert.match(doc, /https:\/\/static\.rust-lang\.org\/rustup\/dist\/x86_64-pc-windows-msvc\/rustup-init\.exe/);

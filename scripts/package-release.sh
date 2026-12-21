@@ -69,7 +69,7 @@ for f in LICENSE THIRD-PARTY-NOTICES README.md README.fr.md CHANGELOG.md CONTRIB
   cp "$root/$f" "$stage/"
 done
 mkdir -p "$stage/docs" "$stage/scripts"
-for f in FAQ.md FAQ.fr.md KNOWN-MISSES.md KNOWN-MISSES.fr.md CLAUDE_CODEX.md CLI-REFERENCE.md AGENT_HOOKS.md WINDOWS.md TOKEN-STATISTICS.md PROXY-MCP.md; do
+for f in GUIDE.md GUIDE.fr.md FAQ.md FAQ.fr.md KNOWN-MISSES.md KNOWN-MISSES.fr.md CLAUDE_CODEX.md CLI-REFERENCE.md AGENT_HOOKS.md WINDOWS.md TOKEN-STATISTICS.md PROXY-MCP.md; do
   cp "$root/docs/$f" "$stage/docs/"
 done
 cp -R "$root/skills" "$stage/"

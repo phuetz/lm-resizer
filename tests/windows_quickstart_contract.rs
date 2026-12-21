@@ -6,8 +6,8 @@ use support::*;
 #[cfg(windows)] // echo is a cmd.exe builtin, rather than a Windows executable.
 #[test]
 fn windows_quickstart_invokes_echo_through_cmd() {
-    let readme = include_str!("../README.md");
-    assert!(readme.contains("lm-resizer exec -- cmd.exe /d /c echo hello"));
+    let guide = include_str!("../docs/GUIDE.md");
+    assert!(guide.contains("lm-resizer exec -- cmd.exe /d /c echo hello"));
     let dir = sandbox();
     let out = lm(dir.path())
         .args(["exec", "--", "cmd.exe", "/d", "/c", "echo", "hello"])

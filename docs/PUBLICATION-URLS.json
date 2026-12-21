@@ -49,6 +49,14 @@
           "line": 40
         },
         {
+          "file": "README.fr.md",
+          "line": 57
+        },
+        {
+          "file": "README.md",
+          "line": 57
+        },
+        {
           "file": "crates/lm-resizer-core/Cargo.toml",
           "line": 10
         },
@@ -123,11 +131,11 @@
       "url": "https://github.com/phuetz/lm-resizer.git",
       "occurrences": [
         {
-          "file": "README.fr.md",
+          "file": "docs/GUIDE.fr.md",
           "line": 140
         },
         {
-          "file": "README.md",
+          "file": "docs/GUIDE.md",
           "line": 136
         },
         {
@@ -137,20 +145,20 @@
       ]
     },
     {
-      "url": "https://github.com/phuetz/lm-resizer/blob/main/README.md",
-      "occurrences": [
-        {
-          "file": "docs/index.html",
-          "line": 176
-        }
-      ]
-    },
-    {
-      "url": "https://github.com/phuetz/lm-resizer/blob/main/README.md#install-from-source",
+      "url": "https://github.com/phuetz/lm-resizer/blob/main/docs/GUIDE.md#install-from-source",
       "occurrences": [
         {
           "file": "docs/index.html",
           "line": 213
+        }
+      ]
+    },
+    {
+      "url": "https://github.com/phuetz/lm-resizer/blob/main/docs/GUIDE.md#see-it-work",
+      "occurrences": [
+        {
+          "file": "docs/index.html",
+          "line": 176
         }
       ]
     },
@@ -373,15 +381,15 @@
     },
     {
       "file": "README.fr.md",
-      "line": 140,
+      "line": 57,
       "kind": "destination_reference",
-      "text": "git clone https://github.com/phuetz/lm-resizer.git"
+      "text": "cargo install --locked --git https://github.com/phuetz/lm-resizer lm-resizer"
     },
     {
       "file": "README.md",
-      "line": 136,
+      "line": 57,
       "kind": "destination_reference",
-      "text": "git clone https://github.com/phuetz/lm-resizer.git"
+      "text": "cargo install --locked --git https://github.com/phuetz/lm-resizer lm-resizer"
     },
     {
       "file": "crates/lm-resizer-core/Cargo.toml",
@@ -418,6 +426,18 @@
       "line": 6,
       "kind": "destination_reference",
       "text": "[`packages/wasm`](https://github.com/phuetz/lm-resizer/tree/main/packages/wasm)."
+    },
+    {
+      "file": "docs/GUIDE.fr.md",
+      "line": 140,
+      "kind": "destination_reference",
+      "text": "git clone https://github.com/phuetz/lm-resizer.git"
+    },
+    {
+      "file": "docs/GUIDE.md",
+      "line": 136,
+      "kind": "destination_reference",
+      "text": "git clone https://github.com/phuetz/lm-resizer.git"
     },
     {
       "file": "docs/PROXY-MCP.md",
@@ -495,13 +515,13 @@
       "file": "docs/index.html",
       "line": 176,
       "kind": "destination_reference",
-      "text": "      <p class=\"lead\">The same command can save space on a JSON response and leave test output unchanged. These token counts describe only the bundled captures. The <a href=\"https://github.com/phuetz/lm-resizer/blob/main/README.md\">README</a> explains how to replay each one.</p>"
+      "text": "      <p class=\"lead\">The same command can save space on a JSON response and leave test output unchanged. These token counts describe only the bundled captures. The <a href=\"https://github.com/phuetz/lm-resizer/blob/main/docs/GUIDE.md#see-it-work\">guide</a> explains how to replay each one.</p>"
     },
     {
       "file": "docs/index.html",
       "line": 213,
       "kind": "destination_reference",
-      "text": "      <p>Version <code>0.2.10</code> is prepared for source builds (the earlier <code>v0.2.9</code> tag is source-only). Both installers contain the public verification key, and no signed binaries are published yet. Check the <a href=\"https://github.com/phuetz/lm-resizer/blob/main/README.md#install-from-source\">source installation prerequisites</a> and run the following commands at the root of your chosen checkout. The <a href=\"RELEASE.md#prepared-installation-text-after-publication\">release checklist</a> covers signed downloads.</p>"
+      "text": "      <p>Version <code>0.2.10</code> is prepared for source builds (the earlier <code>v0.2.9</code> tag is source-only). Both installers contain the public verification key, and no signed binaries are published yet. Check the <a href=\"https://github.com/phuetz/lm-resizer/blob/main/docs/GUIDE.md#install-from-source\">source installation prerequisites</a> and run the following commands at the root of your chosen checkout. The <a href=\"RELEASE.md#prepared-installation-text-after-publication\">release checklist</a> covers signed downloads.</p>"
     },
     {
       "file": "docs/index.html",

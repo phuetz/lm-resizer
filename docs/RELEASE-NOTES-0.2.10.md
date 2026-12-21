@@ -4,7 +4,7 @@
 public tag `v0.2.10` has not been created yet, and no signed binary archives
 are published for `0.2.10`. The earlier public tag `v0.2.9`
 (`8a039a75fbb739933ca421afde0da4cfe564726d`) remains untouched as a source-only
-tag with no signed binaries. [Build from source](../README.md#install-from-source)
+tag with no signed binaries. [Build from source](GUIDE.md#install-from-source)
 until signed `v0.2.10` assets are published.
 
 ## Signing and installation

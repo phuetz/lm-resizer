@@ -34,7 +34,7 @@ foreach ($f in @("LICENSE", "THIRD-PARTY-NOTICES", "README.md", "README.fr.md", 
   Copy-Item (Join-Path $root $f) $stage
 }
 New-Item -ItemType Directory -Force -Path (Join-Path $stage "docs") | Out-Null
-foreach ($f in @("FAQ.md", "FAQ.fr.md", "KNOWN-MISSES.md", "KNOWN-MISSES.fr.md", "CLAUDE_CODEX.md", "CLI-REFERENCE.md", "AGENT_HOOKS.md", "WINDOWS.md", "TOKEN-STATISTICS.md", "PROXY-MCP.md")) {
+foreach ($f in @("GUIDE.md", "GUIDE.fr.md", "FAQ.md", "FAQ.fr.md", "KNOWN-MISSES.md", "KNOWN-MISSES.fr.md", "CLAUDE_CODEX.md", "CLI-REFERENCE.md", "AGENT_HOOKS.md", "WINDOWS.md", "TOKEN-STATISTICS.md", "PROXY-MCP.md")) {
   Copy-Item (Join-Path $root "docs\$f") (Join-Path $stage "docs")
 }
 Copy-Item (Join-Path $root "skills") (Join-Path $stage "skills") -Recurse

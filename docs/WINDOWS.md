@@ -24,7 +24,7 @@ a été imprimé, y compris les lignes absentes de la vue courte.
 La clé publique de `install.ps1` sert à vérifier la signature. Sa présence
 ne garantit pas que l’archive signée soit déjà publiée. Même en local, gardez
 les fichiers `.sha256` et `.sig` avec l’archive. Pour compiler depuis les sources,
-suivez les prérequis et le bloc PowerShell du [README](../README.fr.md#install-from-source).
+suivez les prérequis et le bloc PowerShell du [guide](GUIDE.fr.md#install-from-source).
 Pour une copie manuelle après `cargo build --release --locked`, choisissez un
 dossier dédié. Ce bloc vérifie que la destination est libre et modifie uniquement
 le PATH du terminal courant.
@@ -108,14 +108,14 @@ exiger sa configuration habituelle de proxy ou d’autorité de certification.
    avec `--version`. Déplacez l’ancien fichier dans un dossier de sauvegarde
    hors du PATH, puis copiez le nouveau au même emplacement. Si le contrôle
    échoue, remettez l’ancienne copie en place. Pour une installation Cargo,
-   gardez le même préfixe et suivez le [parcours Cargo](../README.fr.md#install-from-source).
+   gardez le même préfixe et suivez le [parcours Cargo](GUIDE.fr.md#install-from-source).
 4. Ouvrez un nouveau terminal et vérifiez `where.exe lm-resizer` et la version
    du fichier retenu. Une modification de `$env:PATH` seule expire à la fermeture
    du terminal.
 
 ### Retirer le binaire installé par `install.ps1`
 
-Suivez d’abord le [retrait des intégrations et des données](../README.fr.md#désinstaller).
+Suivez d’abord le [retrait des intégrations et des données](GUIDE.fr.md#désinstaller).
 La commande `lm-resizer uninstall` retire des entrées MCP et laisse le binaire
 en place. Fermez les processus qui l’utilisent. Dans le dossier affiché par
 l’installeur, retirez uniquement `lm-resizer.exe`. Pour garder une copie,

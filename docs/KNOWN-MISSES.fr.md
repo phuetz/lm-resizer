@@ -49,4 +49,4 @@ Preuves : `tests/test_runner_raw.rs` lance un vrai Cargo et un vrai Git, sur 23 
 
 Autres limites : la configuration est lue là où `lm-resizer` s'exécute ; les lignes de corps sont coupées à 100 caractères dans la vue, le titre ne l'est jamais ; la garde de contenu (`commit <hash>` ou mot de 4 à 40 chiffres hexadécimaux en début de ligne, et son sujet) reste un dernier rempart sur les voies réduites, reconnaît un hash en début de ligne (même indenté, ou suivi d'un NUL : `%H%x00%s`) ou en fin de ligne après un sujet (`%s %H`, 7 à 40 chiffres) ; la prose des messages au format par défaut n'est pas lue. Un mot comme `added` ou `face` en début de ligne peut lui faire rendre le brut (moins de compression, jamais de perte).
 
-Le comparatif de 61 captures est historique et non rejouable depuis cet arbre public. Le README décrit les exemples et contrôles fournis ; les lanceurs de tests reconnus conservent leur corps intégral.
+Le comparatif de 61 captures est historique et non rejouable depuis cet arbre public. Le [guide](GUIDE.fr.md) décrit les exemples et contrôles fournis ; les lanceurs de tests reconnus conservent leur corps intégral.
