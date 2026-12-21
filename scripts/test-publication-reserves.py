@@ -331,6 +331,20 @@ class EncodedPrivacy(unittest.TestCase):
             with self.subTest(content=content):
                 self.assertEqual(self.scan_bytes(content), 0)
 
+    def test_business_contact_is_accepted_only_on_the_overview(self):
+        module = load('overview_privacy', 'check-public-tree.py')
+        contact = 'contact' + '@' + 'agile-up.com'
+        other = 'person' + '@' + 'agile-up.com'
+        cases = [('docs/plaquette/page.txt', contact, 0), ('docs/plaquette/page.txt', other, 1),
+                 ('docs/plaquette/page.txt', 'x' + contact, 1), ('docs/page.txt', contact, 1),
+                 ('README.md', contact, 1)]
+        for name, address, expected in cases:
+            with self.subTest(name=name, address=address), tempfile.TemporaryDirectory() as folder:
+                target = Path(folder) / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text('mail: ' + address)
+                self.assertEqual(module.scan(Path(folder))[0]['findings'], expected)
+
 
 if __name__ == '__main__':
     unittest.main()

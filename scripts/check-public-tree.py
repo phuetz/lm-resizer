@@ -39,6 +39,10 @@ EMAIL = re.compile(r'[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})')
 # Reserved/example fixture domains and Python decorators in escaped source strings.
 EXAMPLE_DOMAINS = {'example.com', 'example.org', 'example.net', 'sub.example.io',
                    'example.iam.gserviceaccount.com', 'app.get', 'app.post', 'app.delete'}
+# The maintainer's public business contact, printed on the overview. Exact address and
+# folder only: any other address there, or this one elsewhere, is still reported.
+OVERVIEW = 'docs/plaquette/'
+OVERVIEW_CONTACT = 'contact' + '@' + 'agile-up.com'
 MEDIA = {'.png', '.webp', '.jpg', '.jpeg', '.gif', '.tif', '.tiff', '.bmp'}
 
 def text_views(data):
@@ -85,7 +89,8 @@ def scan(root, source=False):
         raise ValueError('source export is empty')
     if any(p.is_symlink() for p in paths):
         raise ValueError('source export contains a symbolic link')
-    counts = Counter(files=0, gzip=0, ocr=0, findings=0, example_addresses=0)
+    counts = Counter(files=0, gzip=0, ocr=0, findings=0, example_addresses=0,
+                     overview_contact=0)
     findings = []
     # Only exact generated upstream notice bytes are public third-party data.
     # No file-name-only or address-domain exception can suppress private data.
@@ -129,6 +134,8 @@ def scan(root, source=False):
             domain = match[1].lower()
             if domain in EXAMPLE_DOMAINS or domain.endswith(('.test', '.invalid', '.example')):
                 counts['example_addresses'] += 1
+            elif relative.startswith(OVERVIEW) and match[0] == OVERVIEW_CONTACT:
+                counts['overview_contact'] += 1
             else:
                 findings.append({'file': str(path.relative_to(root)), 'category': 'unclassified_address'})
     counts['findings'] = len(findings)
