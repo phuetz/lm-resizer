@@ -28,7 +28,7 @@ tracing = { workspace = true }
 # below so the crate builds for `wasm32-unknown-unknown` (onig/oniguruma is C).
 # `md5` for the CCR cache_key. Python's compression_store hashes the original
 # diff with MD5 truncated to 24 hex chars; we must match byte-for-byte.
-md-5 = "0.10"
+md-5 = "0.11"
 # `sha2` for `_hash_field_name` in smart_crusher (SHA256 truncated to 16
 # hex chars). Python uses `hashlib.sha256` so we need byte-exact parity.
 sha2 = "0.10"
