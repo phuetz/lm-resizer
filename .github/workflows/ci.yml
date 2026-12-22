@@ -99,7 +99,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Download Linux release archive
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-evidence-ubuntu-latest
           path: dist
@@ -157,7 +157,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Download macOS release archive
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-evidence-${{ matrix.runner }}
           path: dist
@@ -217,7 +217,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Download Windows release archive
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-evidence-windows-latest
           path: dist

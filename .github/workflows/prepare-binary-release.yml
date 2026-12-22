@@ -148,7 +148,7 @@ jobs:
           ref: ${{ inputs.tag }}
 
       - name: Download all platform archives
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: binary-*
           path: dist
