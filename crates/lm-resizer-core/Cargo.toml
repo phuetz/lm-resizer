@@ -105,7 +105,7 @@ hf-hub = { version = "0.4", optional = true, default-features = false, features 
 rayon = "1"
 rusqlite = { version = "0.43", features = ["bundled"] }
 tiktoken-rs = "=0.11.0"
-fancy-regex = "0.17"
+fancy-regex = "0.21"
 rustc-hash = "1"
 # `tokenizers` default features pull in `onig` (vendors oniguruma, builds
 # without a system dep on macOS/Linux); C, so native-only.
