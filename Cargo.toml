@@ -80,7 +80,7 @@ tokio = { workspace = true }
 tokio-tungstenite = "0.24"
 toml = "0.8"
 toml_edit = "0.22"
-walkdir = "2"
+walkdir = "3"
 
 [target.'cfg(unix)'.dependencies]
 rustix = { version = "1", features = ["fs", "process"] }
